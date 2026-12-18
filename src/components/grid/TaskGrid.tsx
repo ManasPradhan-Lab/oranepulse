@@ -9,6 +9,7 @@ import {
 } from "@/lib/grid";
 import { expectedPct } from "@/lib/progress";
 import { isoDate } from "@/lib/dates";
+import { RelationDialog, type Mode, type Place } from "@/components/tasks/Relations";
 import { deleteView, saveGrid, saveView, setDefaultView, type SavePayload, type ViewConfig } from "@/server/grid/actions";
 
 type Stream = { id: string; name: string; modules: { id: string; code: string; name: string }[] };
@@ -17,7 +18,7 @@ type View = { id: string; name: string; shared: boolean; mine: boolean; config: 
 type Props = {
   code: string; rows: GridRow[]; streams: Stream[]; milestones: Milestone[]; people: string[];
   views: View[]; defaultViewId: string | null; initial: ViewConfig; userName: string; userId: string;
-  canStructure: boolean; canEditAll: boolean; canPublish: boolean; asOf: string;
+  canStructure: boolean; canEditAll: boolean; canPublish: boolean; asOf: string; autoDefault: boolean;
 };
 type Pos = { r: number; c: number };
 
@@ -44,6 +45,9 @@ export function TaskGrid(p: Props) {
   const [height, setHeight] = useState(600);
   const [saving, startSave] = useTransition();
   const box = useRef<HTMLDivElement>(null);
+  // Right-click menu (Manas, 18 Dec): Open Task, Add Dependency, Link to Another Place.
+  const [menu, setMenu] = useState<{ x: number; y: number; row: GridRow } | null>(null);
+  const [rel, setRel] = useState<{ mode: Mode; row: GridRow } | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
   // Server data replaced after a save (router.refresh) -> take it when nothing is pending
@@ -72,7 +76,7 @@ export function TaskGrid(p: Props) {
   const view = useMemo(() => {
     const q = cfg.q?.trim().toLowerCase();
     let out = rows.filter((r) =>
-      (!cfg.streamId || r.streamId === cfg.streamId) && (!cfg.moduleId || r.moduleId === cfg.moduleId) &&
+      (!cfg.streamId || r.streamId === cfg.streamId) && (!cfg.moduleId || r.moduleId === cfg.moduleId || !!r.linkedTo?.includes(cfg.moduleId)) &&
       (!cfg.status || (cfg.status === "LATE" ? r.kind === "TASK" && r.pct < 1 && !!r.plannedEnd && r.plannedEnd < p.asOf : r.status === cfg.status && r.kind === "TASK")) &&
       (!cfg.owner || (cfg.owner === "__me" ? r.owner === p.userName : r.owner === cfg.owner)) &&
       (!q || `${r.ref ?? ""} ${r.title} ${r.owner ?? ""} ${r.gaps}`.toLowerCase().includes(q)));
@@ -301,6 +305,11 @@ export function TaskGrid(p: Props) {
     if (mod && e.key.toLowerCase() === "d") { e.preventDefault(); fillDown(); return; }
     if (mod && e.key === "Enter") { e.preventDefault(); addRow(); return; }
     if (e.altKey && e.shiftKey && (e.key === "ArrowRight" || e.key === "ArrowLeft")) { e.preventDefault(); indent(e.key === "ArrowRight" ? 1 : -1); return; }
+    if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+      e.preventDefault(); const r = view[sel.r]; if (!r) return;
+      const b = box.current!.getBoundingClientRect();
+      setMenu({ x: b.left + 120, y: b.top + 40 + (sel.r + 1) * ROW_H - box.current!.scrollTop, row: r }); return;
+    }
     if (mod) return; // let copy/paste events through
     switch (e.key) {
       case "ArrowUp": e.preventDefault(); move(-1, 0, e.shiftKey); return;
@@ -364,6 +373,27 @@ export function TaskGrid(p: Props) {
     if (!res.ok) { setMsg({ text: res.error, bad: true }); return; }
     setViewId(res.id); setMsg({ text: `View "${name}" saved.` }); router.refresh();
   };
+
+  // ---- right-click menu and the relation dialog
+  function openMenu(e: React.MouseEvent, ri: number, r: GridRow) {
+    e.preventDefault();
+    if (sel.r !== ri) setSel((s) => ({ r: ri, c: s.c }));
+    setMenu({ x: e.clientX, y: e.clientY, row: r });
+  }
+  function placesFor(r: GridRow): Place[] {
+    const linked = new Set(r.linkedTo ?? []);
+    const mods = p.streams.flatMap((s) => s.modules).filter((m) => m.id !== r.moduleId && !linked.has(m.id)).map((m) => ({ type: "MODULE" as const, id: m.id, label: `${m.code} · ${m.name}` }));
+    const ms = p.milestones.filter((m) => m.code !== r.milestone && (!m.streamId || m.streamId === r.streamId)).map((m) => ({ type: "MILESTONE" as const, id: m.id, label: `${m.code} · ${m.name}` }));
+    return [...mods, ...ms];
+  }
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    // Close on a click elsewhere or the wheel (not on "scroll": selecting the row may scroll it into view).
+    window.addEventListener("mousedown", close);
+    window.addEventListener("wheel", close, { passive: true });
+    return () => { window.removeEventListener("mousedown", close); window.removeEventListener("wheel", close); };
+  }, [menu]);
 
   // ---- milestone strip for the current scope
   const strip = useMemo(() => {
@@ -468,7 +498,7 @@ export function TaskGrid(p: Props) {
             return (
               <div key={r.id} role="row" aria-rowindex={ri + 1} className={`tg-row ${r.kind === "SECTION" ? "sec" : ""} ${errors[r.id] ? "err" : ""} ${isNew ? "new" : ""}`}
                 style={{ top: ri * ROW_H, gridTemplateColumns: tmpl }} title={errors[r.id]}>
-                <div className="tg-num">{ri + 1}</div>
+                <div className="tg-num" onContextMenu={(e) => openMenu(e, ri, r)}>{ri + 1}</div>
                 {cols.map((c, ci) => {
                   const on = ri >= r0 && ri <= r1 && ci >= c0 && ci <= c1; const active = ri === sel.r && ci === sel.c;
                   const isEdit = edit && edit.pos.r === ri && edit.pos.c === ci;
@@ -478,7 +508,7 @@ export function TaskGrid(p: Props) {
                       className={`tg-cell ${c.key} ${on ? "sel" : ""} ${active ? "act" : ""} ${dk?.has(c.key) ? "dirty" : ""} ${ro ? "ro" : ""} ${c.key === "status" ? `st-${r.status}` : ""}`}
                       style={c.key === "title" ? { paddingLeft: 8 + r.depth * 18 } : undefined}
                       onMouseDown={(e) => { if (edit) { if (!commitText(edit.pos, edit.text)) return; setEdit(null); } if (e.shiftKey) setAnchor((a) => a ?? sel); else setAnchor(null); setSel({ r: ri, c: ci }); box.current?.focus(); }}
-                      onDoubleClick={() => startEdit()}>
+                      onDoubleClick={() => startEdit()} onContextMenu={(e) => { if (!isEdit) { setSel({ r: ri, c: ci }); openMenu(e, ri, r); } }}>
                       {isEdit ? (
                         <input ref={input} className="tg-input" value={edit.text} list={c.key === "owner" ? "tg-people" : c.key === "status" ? "tg-status" : undefined}
                           placeholder={DATE_COLS.includes(c.key) ? "DDMM" : undefined}
@@ -489,7 +519,11 @@ export function TaskGrid(p: Props) {
                       ) : c.key === "pct" && r.kind === "TASK" ? (
                         <span className="tg-pct"><i style={{ width: `${r.pct * 100}%` }} /><b>{Math.round(r.pct * 100)}%</b></span>
                       ) : c.key === "title" && r.kind === "TASK" && !isNew ? (
-                        <span className="tg-title">{r.title || <em className="muted">New task</em>}</span>
+                        <span className={`tg-title ${cfg.moduleId && r.moduleId !== cfg.moduleId ? "tg-linked" : ""}`}>
+                          {r.title || <em className="muted">New task</em>}
+                          {cfg.moduleId && r.moduleId !== cfg.moduleId && <span className="small" title={`Lives in ${r.moduleCode}; shown here as a link. Complete it here and it is complete there.`}> · linked from {r.moduleCode}</span>}
+                          {!!r.waiting && r.status !== "COMPLETE" && <span className="loz risk tg-wait" title={`Waiting on ${r.waiting} item(s). Open the task to see why.`}>Waiting {r.waiting}</span>}
+                        </span>
                       ) : (
                         cellText(r, c.key) || (c.key === "title" ? <em className="muted">New task</em> : "")
                       )}
@@ -502,11 +536,42 @@ export function TaskGrid(p: Props) {
         </div>
         {!total && <p className="muted tg-empty">No rows in this view.</p>}
       </div>
+      {menu && (
+        <div className="ctx-menu" role="menu" style={{ left: Math.min(menu.x, window.innerWidth - 230), top: Math.min(menu.y, window.innerHeight - 200) }}
+          onMouseDown={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") { setMenu(null); box.current?.focus(); return; }
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+              const i = items.indexOf(document.activeElement as HTMLButtonElement);
+              items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+            }
+          }}>
+          {(() => {
+            const r = menu.row; const unsaved = created.has(r.id); const isTask = r.kind === "TASK";
+            const go = (mode: Mode) => { setMenu(null); setRel({ mode, row: r }); };
+            const why = unsaved ? "Save the new row first" : !isTask ? "Sections have no dependencies" : undefined;
+            return (<>
+              <button role="menuitem" autoFocus disabled={unsaved} title={why} onClick={() => { setMenu(null); router.push(`/tasks/${encodeURIComponent(r.id)}`); }}>Open Task <span className="muted small">Shift+Enter</span></button>
+              <hr />
+              <button role="menuitem" disabled={!!why} title={why} onClick={() => go("blocker")}>Add Dependency (Waiting On)…</button>
+              <button role="menuitem" disabled={!!why} title={why} onClick={() => go("blocks")}>Holds Up Another Task…</button>
+              <button role="menuitem" disabled={!!why} title={why} onClick={() => go("link")}>Link to Another Place…</button>
+            </>);
+          })()}
+        </div>
+      )}
+      {rel && (
+        <RelationDialog taskId={rel.row.id} taskLabel={rel.row.ref ?? "this task"} mode={rel.mode} autoDefault={p.autoDefault}
+          places={placesFor(rel.row)} onClose={() => { setRel(null); box.current?.focus(); }}
+          onDone={(n) => setMsg({ text: n ?? (rel.mode === "link" ? "Linked. The task now also shows in that place." : "Dependency added.") })} />
+      )}
       <datalist id="tg-people">{p.people.map((n) => <option key={n} value={n} />)}</datalist>
       <datalist id="tg-status">{Object.values(STATUS_LABEL).map((s) => <option key={s} value={s} />)}</datalist>
       <p className="small muted tg-help">
         Type to edit · Enter edit/next · Shift+Enter open task · Tab next cell · Shift+arrows select · Ctrl/Cmd+C/V copy and paste with Excel · Ctrl/Cmd+D fill down ·
-        Delete clears · Shift+Delete deletes rows · Ctrl/Cmd+Enter new row · Alt+Shift+→/← indent · Ctrl/Cmd+S save · Dates: DDMM.
+        Delete clears · Shift+Delete deletes rows · Right-click (or Shift+F10) for dependencies and links · Ctrl/Cmd+Enter new row · Alt+Shift+→/← indent · Ctrl/Cmd+S save · Dates: DDMM.
       </p>
     </div>
   );

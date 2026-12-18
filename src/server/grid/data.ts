@@ -7,7 +7,7 @@ import { treeOrder, type GridRow } from "@/lib/grid";
 export async function gridData(programId: string) {
   const streams = await db.stream.findMany({
     where: { programId }, orderBy: [{ weightPct: "desc" }, { name: "asc" }],
-    include: { modules: { orderBy: { code: "asc" }, include: { tasks: { include: { gaps: { include: { gap: { select: { gapCode: true } } } }, milestone: { select: { code: true } }, owner: { select: { name: true } } } } } } },
+    include: { modules: { orderBy: { code: "asc" }, include: { tasks: { include: { links: { where: { placeType: "MODULE" }, select: { placeId: true } }, waitsOn: { select: { blocker: { select: { status: true } } } }, depLinks: { select: { dependency: { select: { status: true } } } }, dependencies: { select: { status: true } }, gaps: { include: { gap: { select: { gapCode: true } } } }, milestone: { select: { code: true } }, owner: { select: { name: true } } } } } } },
   });
   const moduleOrder = streams.flatMap((s) => s.modules.map((m) => m.id));
   const d = (x: Date | null) => (x ? isoDate(x) : null);
@@ -17,6 +17,8 @@ export async function gridData(programId: string) {
     owner: t.owner?.name ?? t.ownerName ?? null, ownerId: t.ownerId, milestone: t.milestone?.code ?? null,
     plannedStart: d(t.plannedStart), plannedEnd: d(t.plannedEnd), actualStart: d(t.actualStart), actualEnd: d(t.actualEnd),
     pct: t.pctComplete, status: t.status, gaps: t.gaps.map((g) => g.gap.gapCode).join(", "), sortOrder: t.sortOrder,
+    waiting: t.waitsOn.filter((w) => w.blocker.status !== "COMPLETE").length + t.depLinks.filter((x) => x.dependency.status !== "CLOSED").length + t.dependencies.filter((x) => x.status !== "CLOSED").length,
+    linkedTo: t.links.length ? t.links.map((l) => l.placeId) : undefined,
   } satisfies GridRow))));
   const milestones = await db.milestone.findMany({ where: { programId }, orderBy: [{ due: "asc" }, { code: "asc" }], select: { id: true, code: true, name: true, due: true, streamId: true } });
   const people = await db.user.findMany({ where: { active: true, memberships: { some: { programId } } }, select: { name: true }, orderBy: { name: "asc" } });

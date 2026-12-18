@@ -103,6 +103,12 @@ export const SETTINGS = [
   },
   { key: "finance.companyOverheadPct", module: "Finance", type: "number", default: 12, min: 0, max: 100, unit: "%", label: "Company Overhead %" },
   { key: "finance.companyOverheadFixed", module: "Finance", type: "number", default: null, min: 0, unit: "per month", label: "Company Overhead per Month (If Fixed)" },
+  // Tasks: dependencies (Manas, 18 Dec: Asana-style, auto-complete when the blocker completes).
+  {
+    key: "tasks.autoCompleteDefault", module: "Tasks", type: "bool", default: true,
+    label: "New Dependencies Auto-Complete By Default",
+    help: "On (default): when you add \"waiting on\", the Auto box starts ticked, so the task completes itself once everything it waits on is complete. Each dependency can still be switched.",
+  },
   { key: "finance.forecastWindowDays", module: "Finance", type: "number", default: 90, min: 14, max: 365, unit: "days", label: "Forecast Finish Uses The Last" },
 ] as const satisfies readonly SettingDef[];
 

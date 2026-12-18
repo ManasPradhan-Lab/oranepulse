@@ -1,6 +1,7 @@
 "use server";
 // Saves a batch of grid edits in one transaction: cell updates, new rows, indent/outdent, row order and deletes.
 // Every row is checked against the permission matrix (O-level roles edit only their own tasks; structure changes need E).
+import { cascadeAutoComplete } from "@/server/tasks/deps";
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -116,6 +117,9 @@ export async function saveGrid(input: SavePayload): Promise<SaveResult> {
   try {
     await db.$transaction(async (tx) => {
       for (const u of updates) await tx.task.update({ where: { id: u.id }, data: u.data });
+      // Rows set to Complete in this save complete the tasks waiting on them with auto-complete.
+      const completed = updates.filter((u) => (u.data.status === "COMPLETE" || u.data.pctComplete === 1) && byId.get(u.id)?.status !== "COMPLETE").map((u) => u.id);
+      for (const a of await cascadeAutoComplete(tx, completed)) logs.push({ kind: "UPDATE", ref: a.ref, entityId: a.taskId, summary: a.summary });
       const taskCreates = v.creates.filter((c) => c.kind === "TASK");
       let n = taskCreates.length ? await reserveRefs(tx, program.id, "TSK", taskCreates.length) : 0;
       // parents before children so the foreign key holds

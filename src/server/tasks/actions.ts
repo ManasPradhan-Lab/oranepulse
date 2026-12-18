@@ -9,6 +9,7 @@ import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { formatDate } from "@/lib/dates";
 import { canEditItem, roleIn } from "@/lib/permissions";
+import { cascadeAutoComplete } from "./deps";
 
 const isoOrEmpty = z.union([z.literal(""), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).transform((s) => (s ? new Date(s + "T00:00:00Z") : null));
 
@@ -41,7 +42,11 @@ export async function updateTask(form: FormData) {
   const actualEnd = status === "COMPLETE" ? v.actualEnd ?? new Date(new Date().toISOString().slice(0, 10)) : v.actualEnd;
 
   const data = { status, pctComplete: pct, plannedStart: v.plannedStart, plannedEnd: v.plannedEnd, actualStart: v.actualStart, actualEnd };
-  await db.task.update({ where: { id: t.id }, data });
+  // Completing a task completes the tasks that wait on it with auto-complete (and their chains).
+  const auto = await db.$transaction(async (tx) => {
+    await tx.task.update({ where: { id: t.id }, data });
+    return status === "COMPLETE" && t.status !== "COMPLETE" ? cascadeAutoComplete(tx, [t.id]) : [];
+  });
   const title = (s: string) => s.toLowerCase().split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
   const pctTxt = (x: number) => `${Math.round(x * 100)}%`;
   const day = (x: Date | null) => (x ? formatDate(x) : "blank");
@@ -58,6 +63,7 @@ export async function updateTask(form: FormData) {
     summary: `changed ${t.ref ?? "a task"}${diffs.length ? ": " + diffs.join(", ") : ""}`,
     detail: { ref: t.ref, from: { status: t.status, pct: t.pctComplete }, to: { status, pct } },
   });
+  for (const a of auto) await audit("TASK_AUTO_COMPLETED", { userId: user.id, entity: "Task", entityId: a.taskId, programId: t.module.stream.programId, ref: a.ref, summary: a.summary });
   revalidatePath(`/tasks/${t.id}`);
   redirect(`/tasks/${encodeURIComponent(t.id)}?saved=1`);
 }

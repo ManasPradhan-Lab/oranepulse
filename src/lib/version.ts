@@ -9,6 +9,11 @@ export const VERSIONS: Release[] = [
     changes: [
       "Timeline: planned vs actual bars from the Plan Grid, rolled up by stream and module or task by task, with milestone diamonds, the report date line and Weeks, Months or Quarters zoom.",
       "Milestones page: due dates (DDMM) and weights per milestone; empty weights share what is left of 100% by value; changes go to the Project Log.",
+      "Task dependencies (Asana-style): a task can wait on other tasks; with Auto on it completes itself once everything it waits on is complete and no customer dependency is open (also when that customer dependency is closed). Loops are refused. Program setting: New Dependencies Auto-Complete By Default.",
+      "One task in many places: link a task into another module or milestone; it shows there in the grid as \"linked from\" and completing it anywhere completes it everywhere. Progress counts only in its home module and milestone.",
+      "Task page rebuilt: why it's waiting first (blockers, customer dependencies, Late marks), what it holds up and where else it is shown, a compact Planned/Actual table, the rest under More Details.",
+      "Plan Grid: right-click (or Shift+F10) for Open Task, Add Dependency, Holds Up and Link to Another Place; a Waiting chip on tasks with open blockers.",
+      "Paper White now follows the paper look of Manas's Nivi app with Kindle-style Literata type: warm grained paper, near-black ink, hairline rules, 4px corners.",
     ],
   },
   {

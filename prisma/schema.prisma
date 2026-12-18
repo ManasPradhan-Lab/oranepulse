@@ -292,6 +292,8 @@ model Task {
   gaps          TaskGap[]
   links         TaskLink[]
   tsLines       TimesheetLine[] // M4
+  waitsOn       TaskDependency[] @relation("TaskWaits")
+  blocks        TaskDependency[] @relation("TaskBlocks")
 
   @@index([moduleId])
   @@index([milestoneId])
@@ -304,6 +306,22 @@ model TaskGap {
   gap    Gap    @relation(fields: [gapId], references: [id], onDelete: Cascade)
 
   @@id([taskId, gapId])
+}
+
+/// Task waits on another task (Asana-style "blocked by"). autoComplete: once every task blocker is Complete
+/// and no customer dependency on the task is open, the waiting task completes itself (Manas, 18 Dec).
+model TaskDependency {
+  id           String   @id @default(cuid())
+  taskId       String // the waiting task
+  blockerId    String // the task it waits on
+  autoComplete Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  createdById  String?
+  task         Task     @relation("TaskWaits", fields: [taskId], references: [id], onDelete: Cascade)
+  blocker      Task     @relation("TaskBlocks", fields: [blockerId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, blockerId])
+  @@index([blockerId])
 }
 
 /// One task shown in many places (multi-homing). Completing it anywhere completes it everywhere.

@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { canEdit, canManageProgram, canView, ownOnly, roleIn } from "@/lib/permissions";
 import { isoDate } from "@/lib/dates";
+import { getSetting } from "@/lib/settings";
 import { gridData } from "@/server/grid/data";
 import { TaskGrid } from "@/components/grid/TaskGrid";
 import type { ViewConfig } from "@/server/grid/actions";
@@ -18,10 +19,11 @@ export default async function GridPage({ params, searchParams }: { params: Promi
   if (!program) notFound();
   const role = roleIn(user, program.id);
   if (!role || !canView(role, "PLAN")) redirect(`/programs/${program.code}`);
-  const [data, views, def] = await Promise.all([
+  const [data, views, def, autoDefault] = await Promise.all([
     gridData(program.id),
     db.gridView.findMany({ where: { programId: program.id, OR: [{ shared: true }, { ownerId: user.id }] }, orderBy: [{ shared: "desc" }, { name: "asc" }] }),
     db.gridViewDefault.findUnique({ where: { userId_programId: { userId: user.id, programId: program.id } } }),
+    getSetting(program.id, "tasks.autoCompleteDefault"),
   ]);
   // ?module=PS or ?stream=<id> links (from the program page) open that view of the one master sheet
   const mod = sp.module ? data.streams.flatMap((s) => s.modules).find((m) => m.code === sp.module || m.id === sp.module) : undefined;
@@ -37,7 +39,7 @@ export default async function GridPage({ params, searchParams }: { params: Promi
         defaultViewId={mod || sp.stream ? null : defView?.id ?? null} initial={initial}
         userName={user.name} userId={user.id}
         canStructure={canEdit(role, "PLAN")} canEditAll={canEdit(role, "PLAN") && !ownOnly(role, "PLAN")} canPublish={canManageProgram(role)}
-        asOf={isoDate(program.reportDate ?? new Date())}
+        asOf={isoDate(program.reportDate ?? new Date())} autoDefault={autoDefault}
       />
     </>
   );

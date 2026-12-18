@@ -9,6 +9,8 @@ export type GridRow = {
   owner: string | null; ownerId: string | null; milestone: string | null;
   plannedStart: string | null; plannedEnd: string | null; actualStart: string | null; actualEnd: string | null; // ISO yyyy-mm-dd
   pct: number; status: GridStatus; gaps: string; sortOrder: number;
+  waiting?: number; // open blockers (tasks not complete + open customer dependencies)
+  linkedTo?: string[]; // other module ids this task is also shown in (TaskLink)
 };
 export type ColKey = "ref" | "title" | "module" | "owner" | "milestone" | "plannedStart" | "plannedEnd" | "actualStart" | "actualEnd" | "pct" | "status" | "gaps";
 export type Col = { key: ColKey; label: string; width: number; edit: boolean; sectionEdit?: boolean };

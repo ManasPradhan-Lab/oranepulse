@@ -458,3 +458,47 @@ html[data-theme="paper"] .tg-row.err .tg-num { background: var(--surface); }
 .tl-today { position: absolute; top: 0; width: 0; border-left: 2px solid var(--r); z-index: 2; pointer-events: none; }
 .tl-grid { position: absolute; top: 0; width: 0; border-left: 1px dashed var(--row); pointer-events: none; }
 .err { color: var(--r); }
+
+/* ---- Task relations: dependencies + links (task page, grid right-click) */
+.rel header { display: flex; align-items: center; gap: 8px; } .rel-add { margin-left: auto; display: flex; gap: 6px; }
+.rel h6 { margin: 12px 0 4px; font-size: 11px; text-transform: uppercase; color: var(--muted); letter-spacing: .04em; display: flex; gap: 8px; align-items: center; }
+.rel-list { list-style: none; margin: 0; padding: 0; } .rel-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 0; border-bottom: 1px solid var(--border); }
+.rel-list li.done a { text-decoration: line-through; color: var(--muted); } .rel-autotoggle { margin-left: auto; }
+.rel-back { position: fixed; inset: 0; background: rgba(9,30,66,.35); z-index: 60; display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh; }
+.rel-dlg { width: min(620px, 94vw); background: var(--surface); border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 12px 32px rgba(9,30,66,.25); padding: 12px 16px; }
+.rel-dlg header { font-weight: 600; margin-bottom: 8px; } .rel-dlg footer { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
+.rel-pick input { width: 100%; font: inherit; border: 1px solid var(--border); border-radius: 3px; padding: 6px 8px; background: var(--surface); color: inherit; }
+.rel-pick ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 300px; overflow: auto; }
+.rel-pick li { padding: 5px 8px; border-radius: 3px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rel-pick li.on { background: var(--sel, #deebff); } .rel-auto { display: block; margin-top: 8px; }
+.ctx-menu { position: fixed; z-index: 70; min-width: 210px; background: var(--surface); border: 1px solid var(--border); border-radius: 3px; box-shadow: 0 8px 24px rgba(9,30,66,.2); padding: 4px 0; }
+.ctx-menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 6px 12px; font: inherit; color: inherit; cursor: pointer; }
+.ctx-menu button:hover, .ctx-menu button:focus { background: var(--sel, #deebff); outline: none; } .ctx-menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
+.tg-wait { margin-left: 6px; font-size: 10px; } .tg-linked { color: var(--muted); font-style: italic; }
+/* task page */
+.task-dates { border-collapse: collapse; font-size: 13px; } .task-dates th, .task-dates td { padding: 4px 8px; text-align: left; border-bottom: 1px solid var(--border); }
+.task-dates th[scope=row] { color: var(--muted); font-weight: 600; } .task-top { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+@media (max-width: 900px) { .task-top { grid-template-columns: 1fr; } }
+details.more { margin-top: 12px; } details.more > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+
+/* ==== Paper White = Nivi's paper skin (Manas, 18 Dec: "paperwhite is nivi") ====
+   Overrides the e-ink base above with the "nv-paper" skin of Manas's Nivi app: warm paper with a fine dot grain,
+   Nivi's ink, rule and status colours, 4px corners. Kindle-style reading type (Manas: "kindle style minimalistic design
+   and font with eink style"): Literata, the open book face closest to Kindle's Bookerly, for all text, calm weights. */
+html[data-theme="paper"] {
+  --text: #1d1c19; --text2: #3a3833; --muted: #5d5a52; --border: #d6d0c1; --row: #ebe5d6; --bg: #f1ede3; --surface: #f4f1e8;
+  --brand: #1d1c19; --link: #1d1c19; --sel: #ebe5d6; --g: #2f5c3c; --a: #7a6331; --r: #8f3125; --n: #a29c8d;
+}
+html[data-theme="paper"] body {
+  font-family: var(--font-literata), Literata, Bookerly, Georgia, serif; font-size: 14.5px; line-height: 1.5;
+  background-color: var(--bg); background-image: radial-gradient(rgba(70,60,40,.06) 1px, transparent 1px) !important; background-size: 3px 3px;
+}
+html[data-theme="paper"] h1, html[data-theme="paper"] h2, html[data-theme="paper"] h3, html[data-theme="paper"] .widget > header {
+  font-family: var(--font-literata), Literata, Georgia, serif; font-weight: 600; letter-spacing: 0;
+}
+html[data-theme="paper"] .widget, html[data-theme="paper"] .tile, html[data-theme="paper"] .btn, html[data-theme="paper"] .pop, html[data-theme="paper"] .rel-dlg,
+html[data-theme="paper"] .ctx-menu, html[data-theme="paper"] input, html[data-theme="paper"] select, html[data-theme="paper"] textarea, html[data-theme="paper"] .loz { border-radius: 4px; }
+html[data-theme="paper"] .top, html[data-theme="paper"] .side, html[data-theme="paper"] .statusbar { background: var(--surface); }
+html[data-theme="paper"] input, html[data-theme="paper"] select, html[data-theme="paper"] textarea, html[data-theme="paper"] button { font-family: inherit; }
+html[data-theme="paper"] .tg-cell, html[data-theme="paper"] .tg-th { font-variant-numeric: lining-nums tabular-nums; }
+html[data-theme="paper"] b, html[data-theme="paper"] strong, html[data-theme="paper"] th { font-weight: 600; }

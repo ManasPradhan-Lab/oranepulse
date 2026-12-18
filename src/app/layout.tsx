@@ -1,7 +1,12 @@
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import { THEME_COOKIE } from "@/lib/prefs";
+import { Literata } from "next/font/google";
 import "./globals.css";
+
+// Paper White (Manas, 18 Dec): Nivi's paper look with Kindle-style reading type. Literata is self-hosted by next/font
+// at build time; only Paper White uses it (Default keeps the system font).
+const literata = Literata({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-literata", display: "swap" });
 
 export const metadata: Metadata = {
   title: "Orane Pulse",
@@ -13,9 +18,10 @@ export const viewport: Viewport = { themeColor: "#0073B1" };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   // Paper White (e-ink) theme is a per-device choice (status bar); every module inherits it through the CSS tokens.
-  const paper = (await cookies()).get(THEME_COOKIE)?.value === "paper";
+  const theme = (await cookies()).get(THEME_COOKIE)?.value;
+  const paper = theme === "paper";
   return (
-    <html lang="en" data-theme={paper ? "paper" : undefined}>
+    <html lang="en" data-theme={paper ? "paper" : undefined} className={literata.variable}>
       <body>
         {children}
         <script dangerouslySetInnerHTML={{ __html: `if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js')` }} />
