@@ -11,7 +11,7 @@ const KEYS: [string, string][] = [
 export const GO: Record<string, [string, string]> = {
   w: ["/", "MyPulse"], d: ["/dashboards", "Dashboards"], p: ["/programs", "Programs"], t: ["/tasks", "Tasks"], r: ["/requirements", "Requirements"],
   e: ["/dependencies", "Dependencies"], m: ["/meetings", "Meetings"], o: ["/documents", "Documents"], k: ["/tickets", "Tickets"], c: ["/change-board", "Change Board"],
-  u: ["/resources", "Resources"], s: ["/timesheets", "Timesheets"], h: ["/hr", "HR"], v: ["/vault", "Vault"], i: ["/reports", "Reports"], l: ["/pnl", "P&L"], a: ["/admin", "Admin"],
+  u: ["/resources", "Resources"], s: ["/timesheets", "Timesheets"], h: ["/hr", "HR"], v: ["/vault", "Vault"], i: ["/reports", "Reports"], l: ["/pnl", "P&L"], x: ["/admin", "Admin"], // A alone opens Ask Pulse (M6)
 };
 const CODES: [string, string][] = [
   ["Project number", "4 digits; first digit = engagement type: 1 Product Development, 2 Digital Transformation, 3 AMS, 4 Internal (EEP 2001, EEP AMS 3001)"],
