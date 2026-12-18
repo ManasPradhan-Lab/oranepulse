@@ -5,7 +5,7 @@ export type Release = { version: string; date: string; title: string; changes: s
 
 export const VERSIONS: Release[] = [
   {
-    version: "Unreleased", date: "", title: "Next",
+    version: "1.1.0", date: "2026-12-18", title: "Plan Grid and per-program settings",
     changes: [
       "Plan Grid: the program's master task sheet with module and stream views, saved views (private or shared), Excel-style editing, paste from Excel, fill down, add rows and sections, indent, sort and a milestone progress strip.",
       "Change Board approval limits are per-program settings in the program's currency (Program Settings > Change Board).",
@@ -13,7 +13,6 @@ export const VERSIONS: Release[] = [
       "Timesheet steps, allocations, releases and resource requests show in the Project Log.",
       "Meetings: time zone per program (Local Office Time by default) used in invites and minutes; meeting actions become tasks for their owner even without a module (Manas), with Only With a Module and Never as options; settings live in Program Settings.",
       "Admin > Settings: personal vault unlock (Passphrase, or Passphrase + Emailed Code) and the time zone of General meetings.",
-    version: "Unreleased", date: "", title: "Next release",
       "Delivery settings per program: whether Program Managers edit Gaps, whether customers see risks, whether Internal folders are hidden, and the days assumed when a dependency has no Needed By date.",
       "P&L: employee overhead per FTE and company overhead (% or fixed per month) added to cost and margin; standard values until changed.",
       "Program Settings › Finance: earned value method, forecast cost method, overheads on or off, overhead rates and forecast window per program.",
