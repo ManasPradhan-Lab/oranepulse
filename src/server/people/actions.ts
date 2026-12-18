@@ -12,6 +12,7 @@ import {
   utcDate, workingDays, addDaysIso, type AttCode,
 } from "@/lib/people";
 import { asPerson, loadViewer, todayIso } from "./context";
+import { getSetting, setSetting, settingDef, type SettingKey } from "@/lib/settings";
 
 const iso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const loadPerson = (id: string) => db.resource.findUnique({ where: { id }, include: { allocations: true } });
@@ -181,7 +182,7 @@ export async function setAllocation(form: FormData) {
   await db.allocation.upsert({ where: { resourceId_programId: { resourceId, programId } }, update: { pct, moduleId }, create: { resourceId, programId, pct, moduleId } });
   await db.resource.update({ where: { id: resourceId }, data: { status: "ACTIVE", benchFrom: null } }).catch(() => null);
   await slog(resourceId, `Allocated ${pct}% to ${p?.code}`, user.id);
-  await audit("ALLOCATION_SET", { userId: user.id, entity: "Resource", entityId: resourceId, detail: { programId, pct, moduleId } });
+  await audit("ALLOCATION_SET", { userId: user.id, entity: "Resource", entityId: resourceId, programId, detail: { programId, pct, moduleId }, summary: `allocated ${(await db.resource.findUnique({ where: { id: resourceId } }))?.name ?? resourceId} ${pct}% to ${p?.code}` });
   toRes(resourceId, "ok=" + encodeURIComponent("Allocation saved."));
 }
 
@@ -206,7 +207,7 @@ export async function releaseFromProgram(form: FormData) {
     }
     await tx.staffLog.create({ data: { resourceId, byId: user.id, what: `Released from ${p.code}${reason ? ": " + reason : ""}${r.allocations.length === 1 ? ". Now on the bench." : ""}${replace ? " Replacement requested." : ""}` } });
   });
-  await audit("RESOURCE_RELEASED", { userId: user.id, entity: "Resource", entityId: resourceId, detail: { programId, reason } });
+  await audit("RESOURCE_RELEASED", { userId: user.id, entity: "Resource", entityId: resourceId, programId, detail: { programId, reason }, summary: `released ${r.name} from ${p.code}${reason ? `: ${reason}` : ""}` });
   toRes(resourceId, "ok=" + encodeURIComponent("Released."));
 }
 
@@ -275,7 +276,7 @@ export async function raiseResourceRequest(form: FormData) {
     });
     return ref;
   });
-  await audit("REQ_RAISED", { userId: user.id, entity: "ResourceRequest", entityId: ref });
+  await audit("REQ_RAISED", { userId: user.id, entity: "ResourceRequest", entityId: ref, programId, ref, summary: `raised ${ref}: ${type.toLowerCase()} ${designation}` });
   redirect("/hr?tab=requests&ok=" + encodeURIComponent(`${ref} raised. HR will pick it up.`));
 }
 
@@ -297,4 +298,29 @@ export async function fillFromBench(form: FormData) {
     db.staffLog.create({ data: { resourceId, byId: user.id, what: `Filled ${q.ref} from the bench (${q.pct}%)` } }),
   ]);
   redirect("/hr?tab=requests&ok=" + encodeURIComponent(`${q.ref} filled from the bench.`));
+}
+
+// ---------------------------------------------------------------- per-program People settings
+/** Program Manager of the program, Portfolio Manager or Admin. */
+export async function savePeopleSettings(form: FormData) {
+  const user = await requireUser();
+  const programId = String(form.get("programId"));
+  const ok = ["ADMIN", "PORTFOLIO_MGR"].includes(user.orgRole) || user.memberships.some((m) => m.programId === programId && m.role === "PROGRAM_MGR");
+  if (!ok) throw new Error("Only the Program Manager or Admin changes these settings.");
+  const values: [string, unknown][] = [
+    ["people.projectLevel", form.get("projectLevel") === "PROGRAM" ? "PROGRAM" : "STREAM"],
+    ["people.unmarkedAbsent", form.get("unmarkedAbsent") !== "OFFICE"],
+    ["people.dmCanEdit", form.get("dmCanEdit") === "YES"],
+  ];
+  const changed: string[] = [];
+  for (const [k, raw] of values) {
+    const def = settingDef(k)!;
+    const old = await getSetting(programId, k as SettingKey);
+    const v = await setSetting(programId, k, raw, user.id);
+    if (v !== old) changed.push(`${def.label}: ${String(old)} → ${String(v)}`);
+  }
+  if (changed.length)
+    await audit("SETTINGS_UPDATED", { userId: user.id, entity: "Program", entityId: programId, summary: `changed program settings: ${changed.join("; ")}`.slice(0, 1000) });
+  revalidatePath("/attendance");
+  redirect("/attendance?tab=settings&ok=" + encodeURIComponent("Settings saved."));
 }

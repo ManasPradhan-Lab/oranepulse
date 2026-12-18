@@ -20,6 +20,23 @@ export const SETTINGS = [
     options: [{ value: "PROGRAM_MGR", label: "Program Manager and Above" }, { value: "DELIVERY_MGR", label: "Delivery Manager and Above" }],
   },
   { key: "log.feedDays", module: "Project Log", type: "number", default: 7, min: 1, max: 31, label: "Days Shown In The Status Bar Feed" },
+  // People (M4): the three rules that were guesses when Attendance was built. Defaults = that behaviour.
+  {
+    key: "people.projectLevel", module: "People", type: "select", default: "STREAM",
+    label: "What \"Project\" Means In Attendance Filters",
+    help: "A stream inside this program (default), or the program itself (then the register shows no extra Project filter).",
+    options: [{ value: "STREAM", label: "A Stream in the Program" }, { value: "PROGRAM", label: "The Program Itself" }],
+  },
+  {
+    key: "people.unmarkedAbsent", module: "People", type: "bool", default: true,
+    label: "Past Day Nobody Marked Counts As Absent",
+    help: "On (default): a past working day with no attendance counts as Absent. Off: it counts as Work From Office. Applies to people whose main program is this one.",
+  },
+  {
+    key: "people.dmCanEdit", module: "People", type: "bool", default: false,
+    label: "Delivery Manager Changes Attendance And Decides Leave",
+    help: "Off (default): Delivery Managers see the register only. People Manager, Program Manager, Module Lead and HR always can.",
+  },
 ] as const satisfies readonly SettingDef[];
 
 export type SettingKey = (typeof SETTINGS)[number]["key"];

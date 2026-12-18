@@ -5,6 +5,13 @@ export type Release = { version: string; date: string; title: string; changes: s
 
 export const VERSIONS: Release[] = [
   {
+    version: "Unreleased", date: "", title: "Next",
+    changes: [
+      "People settings per program (Program Settings and Attendance > Settings): what \"Project\" means in attendance filters, whether a past unmarked day counts as Absent or Office, whether a Delivery Manager may change attendance and decide leave.",
+      "Timesheet steps, allocations, releases and resource requests show in the Project Log.",
+    ],
+  },
+  {
     version: "1.0.0", date: "2026-12-18", title: "First live build",
     changes: [
       "Sign-in with password or email code, password reset, Request Access with approvals, permission matrix per program role.",
