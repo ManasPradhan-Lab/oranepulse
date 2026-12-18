@@ -1,0 +1,120 @@
+// Shared bits of the delivery screens (module M2): program tabs, messages, import box, notes, program picker.
+import Link from "next/link";
+import type { Program, Customer, Role } from "@prisma/client";
+import { formatDate } from "@/lib/dates";
+import { SECTION_LABEL, sectionVisible, type Section } from "@/server/delivery/context";
+import { deliveryRights, type DeliveryRights } from "@/server/delivery/rights";
+
+const ORDER: Section[] = ["requirements", "dependencies", "risks", "decisions", "deliverables", "scope", "documents"];
+
+export function ProgramTabs({ program, may, on }: { program: Pick<Program, "code" | "number" | "name">; may: DeliveryRights; on: Section }) {
+  return (
+    <>
+      <div className="crumbs"><Link href="/programs">Programs</Link> › <Link href={`/programs/${program.code}`}>{program.code}</Link> › {SECTION_LABEL[on]}</div>
+      <nav className="tabs ptabs">
+        <Link href={`/programs/${program.code}`}>Overview</Link>
+        {ORDER.filter((s) => sectionVisible(may, s)).map((s) => (
+          <Link key={s} href={`/programs/${program.code}/${s}`} className={s === on ? "on" : ""}>{SECTION_LABEL[s]}</Link>
+        ))}
+      </nav>
+    </>
+  );
+}
+
+/** The delivery tabs on the program overview (only the sections the role may open). */
+export function DeliveryLinks({ code, role }: { code: string; role: Role }) {
+  const may = deliveryRights(role);
+  return (
+    <nav className="tabs ptabs">
+      {ORDER.filter((s) => sectionVisible(may, s)).map((s) => <Link key={s} href={`/programs/${code}/${s}`}>{SECTION_LABEL[s]}</Link>)}
+    </nav>
+  );
+}
+
+export function Flash({ e, ok }: { e?: string; ok?: string }) {
+  if (e) return <p className="flash bad" role="alert">{e.slice(0, 200)}</p>;
+  if (ok) return <p className="flash good" role="status">{ok.slice(0, 200)}</p>;
+  return null;
+}
+
+/** Import (xlsx/csv) with its Download Template link. `action` is a server action taking programId + file. */
+export function ImportBox({ action, programId, kind, label }: { action: (f: FormData) => Promise<void>; programId: string; kind: string; label: string }) {
+  return (
+    <details className="importbox">
+      <summary className="btn">Import</summary>
+      <form action={action} className="stack">
+        <input type="hidden" name="programId" value={programId} />
+        <p className="small muted">Upload {label} as .xlsx or .csv. Rows with an existing ID are updated, new IDs are added.</p>
+        <input type="file" name="file" accept=".xlsx,.csv" required />
+        <div className="form-row">
+          <button className="btn primary">Import</button>
+          <a className="btn" href={`/api/delivery/template/${kind}`}>Download Template</a>
+        </div>
+      </form>
+    </details>
+  );
+}
+
+type Note = { id: string; at: Date; text: string; kind: string; user: { name: string } | null };
+
+/** Update log of a record, oldest workbook log first, then entries made in Pulse, newest first. */
+export function NotesPanel({ notes, legacy, action, hidden, canAdd, title = "Update Log" }: {
+  notes: Note[]; legacy?: string | null; action: (f: FormData) => Promise<void>; hidden: Record<string, string>; canAdd: boolean; title?: string;
+}) {
+  return (
+    <section className="widget">
+      <header>{title}</header>
+      {canAdd && (
+        <form action={action} className="form-row" style={{ marginBottom: 10 }}>
+          {Object.entries(hidden).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+          <input name="text" placeholder="Add an update" required maxLength={2000} style={{ flex: 1 }} />
+          <button className="btn">Add Update</button>
+        </form>
+      )}
+      <ul className="log">
+        {notes.map((n) => (
+          <li key={n.id}>
+            <span className="muted small">{formatDate(n.at)} · {n.user?.name ?? "System"}{n.kind !== "NOTE" ? ` · ${n.kind.charAt(0) + n.kind.slice(1).toLowerCase()}` : ""}</span>
+            <div>{n.text}</div>
+          </li>
+        ))}
+        {legacy && <li><span className="muted small">From the register</span><div className="pre">{legacy}</div></li>}
+      </ul>
+      {!notes.length && !legacy && <p className="muted">No updates yet.</p>}
+    </section>
+  );
+}
+
+export function ProgramPicker({ section, programs }: { section: Section; programs: (Program & { customer: Customer | null })[] }) {
+  return (
+    <>
+      <h1>{SECTION_LABEL[section]}</h1>
+      <p className="muted">Pick a program.</p>
+      <section className="widget">
+        <table>
+          <thead><tr><th>No.</th><th>Program</th><th>Customer</th><th>Type</th></tr></thead>
+          <tbody>
+            {programs.map((p) => (
+              <tr key={p.id}>
+                <td>{p.number}</td>
+                <td><Link href={`/programs/${p.code}/${section}`}>{p.name}</Link></td>
+                <td>{p.customer?.name ?? "–"}</td><td>{p.type}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!programs.length && <p className="muted">You have no program where you can see this.</p>}
+      </section>
+    </>
+  );
+}
+
+/** Coloured status pill for the free-text statuses of the registers. */
+export function Pill({ s, tone }: { s: string | null | undefined; tone?: "done" | "prog" | "late" | "risk" | "todo" | "sign" }) {
+  const t = String(s ?? "").trim();
+  if (!t) return <span className="muted">–</span>;
+  const auto = tone ?? (/^(closed|done|signed|received|approved|complete|decided|delivered|accepted)/i.test(t) ? "done"
+    : /(progress|review|dev|uat|pending)/i.test(t) ? "prog" : /(late|overdue|high|rejected|blocked)/i.test(t) ? "late"
+    : /(medium|risk|hold)/i.test(t) ? "risk" : "todo");
+  return <span className={`loz ${auto}`}>{t.replace(/_/g, " ")}</span>;
+}

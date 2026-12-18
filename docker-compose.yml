@@ -18,8 +18,11 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgresql://pulse:${POSTGRES_PASSWORD:-pulse}@db:5432/pulse
+      UPLOAD_DIR: /data/uploads
     ports: ["3000:3000"]
+    volumes: [uploads:/data/uploads]
     depends_on:
       db: { condition: service_healthy }
 volumes:
   pgdata:
+  uploads:

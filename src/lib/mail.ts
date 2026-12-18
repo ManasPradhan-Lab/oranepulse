@@ -3,14 +3,14 @@ import "server-only";
 // without it (local dev) the message is printed to the server log, so OTP codes can be read there.
 import nodemailer from "nodemailer";
 
-export type Mail = { to: string; subject: string; text: string };
+export type Mail = { to: string; subject: string; text: string; cc?: string };
 
 let transport: nodemailer.Transporter | null = null;
 
 export async function sendMail(m: Mail) {
   const url = process.env.SMTP_URL;
   if (!url) {
-    console.info(`[mail:dev] to=${m.to} subject="${m.subject}"\n${m.text}`);
+    console.info(`[mail:dev] to=${m.to}${m.cc ? ` cc=${m.cc}` : ""} subject="${m.subject}"\n${m.text}`);
     return { delivered: false };
   }
   transport ??= nodemailer.createTransport(url);

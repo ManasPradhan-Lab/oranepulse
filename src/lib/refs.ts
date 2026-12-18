@@ -8,6 +8,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 /** Sequence width per code (shared design note, "Reference numbering"). */
 export const REF_WIDTH = {
   TSK: 4, INC: 4, SR: 4, UAT: 4, CR: 3, DEP: 3, MTG: 4, DOC: 4, RSK: 3, REQ: 3, TS: 4,
+  DEC: 3, // open items and decisions (M2)
 } as const;
 export type RefCode = keyof typeof REF_WIDTH;
 export const REF_CODES = Object.keys(REF_WIDTH) as RefCode[];
@@ -58,4 +59,15 @@ export async function nextRef(tx: Tx, programId: string, code: RefCode) {
     create: { programId, code, next: 2 },
   });
   return formatRef(p.number, code, s.next - 1);
+}
+
+/** Takes `count` consecutive references at once (bulk import). Returns the first number; the block is first..first+count-1. */
+export async function reserveRefs(tx: Tx, programId: string, code: RefCode, count: number) {
+  if (count <= 0) return 0;
+  const s = await tx.sequence.upsert({
+    where: { programId_code: { programId, code } },
+    update: { next: { increment: count } },
+    create: { programId, code, next: count + 1 },
+  });
+  return s.next - count;
 }

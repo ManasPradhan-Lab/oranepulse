@@ -1,0 +1,79 @@
+"use server";
+// Upload -> preview -> confirm for plan imports (EEP workbook or the Pulse task template).
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import type { Prisma } from "@prisma/client";
+import { requireUser } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { audit } from "@/lib/audit";
+import { canImportPlan, roleIn } from "@/lib/permissions";
+import { loadWorkbook } from "./xlsx";
+import { parseEepWorkbook, summarize, type ParsedProgram } from "./eepWorkbook";
+import { parseTaskTemplate } from "./taskTemplate";
+import { writeProgram } from "./writeProgram";
+
+const MAX_BYTES = 25 * 1024 * 1024;
+
+async function programFor(code: string) {
+  const user = await requireUser();
+  const program = await db.program.findUnique({ where: { code } });
+  if (!program) throw new Error("Program not found");
+  const role = roleIn(user, program.id);
+  if (!role || !canImportPlan(role)) throw new Error("Only Program, Delivery or Portfolio Managers and Admin can import a plan.");
+  return { user, program };
+}
+
+export async function uploadImport(form: FormData) {
+  const code = String(form.get("program") ?? "");
+  const { user, program } = await programFor(code);
+  const back = (e: string): never => redirect(`/programs/${encodeURIComponent(code)}/import?e=${encodeURIComponent(e)}`);
+  const file = form.get("file");
+  const kind = form.get("kind") === "TASK_TEMPLATE" ? "TASK_TEMPLATE" : "EEP_WORKBOOK";
+  if (!(file instanceof File) || !file.size) return back("Choose an .xlsx file.");
+  if (file.size > MAX_BYTES) return back("The file is over 25 MB.");
+  if (!/\.xlsx$/i.test(file.name)) return back("Only .xlsx files can be imported. In Excel use File > Save As > Excel Workbook.");
+  let parsed: ParsedProgram;
+  try {
+    const wb = await loadWorkbook(await file.arrayBuffer());
+    parsed = kind === "TASK_TEMPLATE" ? parseTaskTemplate(wb, file.name) : parseEepWorkbook(wb, file.name);
+  } catch (e) {
+    return back(e instanceof Error ? e.message : "The file could not be read.");
+  }
+  const job = await db.importJob.create({
+    data: {
+      programId: program.id, kind, fileName: file.name.slice(0, 200), summary: summarize(parsed), issues: parsed.issues,
+      parsed: parsed as unknown as Prisma.InputJsonValue, createdById: user.id,
+    },
+  });
+  await audit("IMPORT_UPLOADED", { userId: user.id, entity: "ImportJob", entityId: job.id, detail: { program: program.code, kind, file: file.name } });
+  redirect(`/programs/${encodeURIComponent(code)}/import/${job.id}`);
+}
+
+export async function commitImport(form: FormData) {
+  const id = String(form.get("id") ?? "");
+  const job = await db.importJob.findUnique({ where: { id }, include: { program: true } });
+  if (!job?.program) throw new Error("Import not found");
+  const { user, program } = await programFor(job.program.code);
+  // Only one confirm wins (double click, two tabs).
+  const claimed = await db.importJob.updateMany({ where: { id, status: "PREVIEW" }, data: { status: "RUNNING" } });
+  if (claimed.count !== 1) redirect(`/programs/${encodeURIComponent(program.code)}/import/${id}`);
+  try {
+    const result = await writeProgram(program.id, job.parsed as unknown as ParsedProgram);
+    await db.importJob.update({ where: { id }, data: { status: "COMMITTED", result: result as unknown as Prisma.InputJsonValue, committedAt: new Date(), parsed: {} } });
+    await audit("IMPORT_COMMITTED", { userId: user.id, entity: "ImportJob", entityId: id, detail: { program: program.code, created: result.created, updated: result.updated } });
+  } catch (e) {
+    console.error("[import] failed", e);
+    await db.importJob.update({ where: { id }, data: { status: "FAILED", error: e instanceof Error ? e.message.slice(0, 2000) : "Import failed" } });
+  }
+  revalidatePath(`/programs/${program.code}`);
+  redirect(`/programs/${encodeURIComponent(program.code)}/import/${id}`);
+}
+
+export async function cancelImport(form: FormData) {
+  const id = String(form.get("id") ?? "");
+  const job = await db.importJob.findUnique({ where: { id }, include: { program: true } });
+  if (!job?.program) throw new Error("Import not found");
+  await programFor(job.program.code);
+  await db.importJob.updateMany({ where: { id, status: "PREVIEW" }, data: { status: "CANCELLED", parsed: {} } });
+  redirect(`/programs/${encodeURIComponent(job.program.code)}/import`);
+}

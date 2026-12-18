@@ -1,0 +1,51 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { requireUser } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { canCreateProgram } from "@/lib/permissions";
+import { DateInput } from "@/components/DateInput";
+import { SubmitButton } from "@/components/SubmitButton";
+import { createProgram } from "@/server/programs/actions";
+
+export const metadata = { title: "New Program · Orane Pulse" };
+
+export default async function NewProgram({ searchParams }: { searchParams: Promise<{ e?: string; name?: string; code?: string; customer?: string }> }) {
+  const user = await requireUser();
+  if (!canCreateProgram(user.orgRole)) redirect("/programs");
+  const { e, name = "", code = "", customer = "" } = await searchParams;
+  const [types, portfolios, customers] = await Promise.all([
+    db.projectType.findMany({ orderBy: { digit: "asc" } }),
+    db.portfolio.findMany({ orderBy: { name: "asc" } }),
+    db.customer.findMany({ orderBy: { name: "asc" }, select: { name: true } }),
+  ]);
+  return (
+    <>
+      <div className="crumbs"><Link href="/programs">Programs</Link> / New Program</div>
+      <div className="page-head"><h1>New Program</h1></div>
+      <section className="widget">
+        {e && <p className="notice err">{e.slice(0, 200)}</p>}
+        <form action={createProgram} className="form-grid">
+          <label>Program Name<input name="name" required defaultValue={name} placeholder="e.g. EEP SAP Programme" /></label>
+          <label>Short Code<input name="code" required defaultValue={code} placeholder="e.g. EEP" maxLength={20} /></label>
+          <label>Engagement Type
+            <select name="digit" defaultValue="2">
+              {types.map((t) => <option key={t.digit} value={t.digit}>{t.digit} · {t.name}</option>)}
+            </select>
+          </label>
+          <label>Portfolio
+            <select name="portfolioId" required>
+              {portfolios.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </label>
+          <label>Customer<input name="customer" list="customers" defaultValue={customer} placeholder="Type a name or pick one" /></label>
+          <datalist id="customers">{customers.map((c) => <option key={c.name} value={c.name} />)}</datalist>
+          <label>Currency<input name="currency" defaultValue="USD" maxLength={3} /></label>
+          <DateInput name="start" label="Start " />
+          <DateInput name="end" label="End " />
+          <p className="small full">The project number is given automatically from the engagement type (2001, 2002… for Digital Transformation). Next you can import the plan.</p>
+          <div className="full"><SubmitButton>Create Program</SubmitButton> <Link className="btn" href="/programs">Cancel</Link></div>
+        </form>
+      </section>
+    </>
+  );
+}

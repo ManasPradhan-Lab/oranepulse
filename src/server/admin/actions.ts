@@ -7,7 +7,7 @@ import type { Role } from "@prisma/client";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
-import { parseCsv } from "@/lib/csv";
+import { parseCsvRecords } from "@/lib/csv";
 import { ALL_ROLES, canEdit, isCustomer, ROLE_LABEL } from "@/lib/permissions";
 import { getAiSettings, MODELS, RECORD_TYPES, saveAiSettings, sealKey, type Provider, type RecordType } from "@/server/ask/settings";
 import { isTimeZone, saveOrgM6, saveProgramM6, type OrgM6, type ProgramM6 } from "@/server/settings/m6";
@@ -73,7 +73,7 @@ export async function importUsers(form: FormData) {
   const admin = await requireAdmin();
   const f = form.get("file");
   if (!(f instanceof File) || f.size > 2_000_000) go("users", "e=" + encodeURIComponent("Choose a CSV file under 2 MB."));
-  const rows = parseCsv(await (f as File).text());
+  const rows = parseCsvRecords(await (f as File).text());
   const programs = await db.program.findMany({ select: { id: true, code: true, customerId: true } });
   const toRole = (s: string) => ALL_ROLES.find((r) => r === s.trim().toUpperCase().replace(/\s+/g, "_") || ROLE_LABEL[r].toLowerCase() === s.trim().toLowerCase());
   let created = 0, updated = 0; const errors: string[] = [];

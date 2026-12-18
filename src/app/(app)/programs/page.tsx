@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { visiblePrograms } from "@/lib/queries";
 import { rollup, rag, pct } from "@/lib/progress";
 import { Rag, Bar } from "@/components/Shell";
+import { canCreateProgram } from "@/lib/permissions";
 
 export const metadata = { title: "Programs · Orane Pulse" };
 
@@ -12,7 +13,10 @@ export default async function Programs() {
   return (
     <>
       <div className="crumbs">Programs</div>
-      <h1>Programs</h1>
+      <div className="page-head">
+        <h1>Programs</h1>
+        {canCreateProgram(user.orgRole) && <Link className="btn primary" href="/programs/new">+ New Program</Link>}
+      </div>
       <section className="widget">
         <table>
           <thead><tr><th>No.</th><th>Program</th><th>Customer</th><th>Portfolio</th><th>Progress</th><th>Actual</th><th>Expected</th><th>Overall</th></tr></thead>

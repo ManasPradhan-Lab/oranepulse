@@ -1,0 +1,62 @@
+"use server";
+// Resources import (CSV from the template). Admin and HR only. Over-allocation is refused per row.
+import { redirect } from "next/navigation";
+import { requireUser } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { audit } from "@/lib/audit";
+import { allocationError, parseCsv, utcDate } from "@/lib/people";
+import { parseDateInput, isoDate } from "@/lib/dates";
+import { RESOURCE_COLUMNS } from "./import-columns";
+
+export async function importResources(form: FormData) {
+  const user = await requireUser();
+  if (!["ADMIN", "HR_HEAD", "HR_EXEC"].includes(user.orgRole)) throw new Error("Not allowed");
+  const file = form.get("file");
+  if (!(file instanceof File) || file.size > 2_000_000) redirect("/resources?e=" + encodeURIComponent("Choose a CSV file under 2 MB."));
+  const rows = parseCsv(await (file as File).text());
+  const head = rows.shift()?.map((h) => h.trim().toLowerCase()) ?? [];
+  const col = (name: string) => head.indexOf(name.toLowerCase());
+  if (col("Name") < 0) redirect("/resources?e=" + encodeURIComponent("The first row must be the template's headings: " + RESOURCE_COLUMNS.join(", ")));
+  const get = (r: string[], name: string) => (col(name) >= 0 ? (r[col(name)] ?? "").trim() : "");
+  let added = 0, updated = 0;
+  const errors: string[] = [];
+  for (const [i, r] of rows.entries()) {
+    const name = get(r, "Name");
+    if (!name) continue;
+    const email = get(r, "Email").toLowerCase() || null;
+    let id = get(r, "Resource ID");
+    const existing = id ? await db.resource.findUnique({ where: { id } }) : email ? await db.resource.findFirst({ where: { email } }) : null;
+    if (existing) id = existing.id;
+    else if (!id) id = "RES-" + Date.now().toString(36).toUpperCase() + i;
+    const mgrEmail = get(r, "People Manager Email").toLowerCase();
+    const mgr = mgrEmail ? await db.user.findUnique({ where: { email: mgrEmail } }) : null;
+    const joined = parseDateInput(get(r, "Joined On"));
+    const linked = email ? await db.user.findUnique({ where: { email } }) : null;
+    const data = {
+      name, email, resourceType: get(r, "Type") || null, designation: get(r, "Designation") || null, location: get(r, "Location") || null,
+      managerId: mgr?.id ?? existing?.managerId ?? null, joinedOn: joined ? utcDate(isoDate(joined)) : existing?.joinedOn ?? null,
+    };
+    try {
+      await db.resource.upsert({
+        where: { id }, update: data,
+        create: { id, ...data, userId: linked && !(await db.resource.findUnique({ where: { userId: linked.id } })) ? linked.id : null },
+      });
+      if (existing) updated++; else added++;
+      const pno = Number(get(r, "Project No"));
+      if (pno) {
+        const prog = await db.program.findUnique({ where: { number: pno } });
+        const pct = Number(get(r, "Allocation %") || 100);
+        if (!prog) { errors.push(`Row ${i + 2}: no program ${pno}.`); continue; }
+        const err = allocationError(await db.allocation.findMany({ where: { resourceId: id } }), prog.id, pct);
+        if (err) { errors.push(`Row ${i + 2} (${name}): ${err}`); continue; }
+        const mod = get(r, "Module Code") ? await db.module.findFirst({ where: { code: get(r, "Module Code"), stream: { programId: prog.id } } }) : null;
+        await db.allocation.upsert({ where: { resourceId_programId: { resourceId: id, programId: prog.id } }, update: { pct, moduleId: mod?.id ?? null }, create: { resourceId: id, programId: prog.id, pct, moduleId: mod?.id ?? null } });
+      }
+    } catch (e) {
+      errors.push(`Row ${i + 2} (${name}): ${e instanceof Error ? e.message.split("\n").pop() : "failed"}`);
+    }
+  }
+  await audit("RESOURCES_IMPORTED", { userId: user.id, detail: { added, updated, errors: errors.length } });
+  const msg = `Imported: ${added} added, ${updated} updated.` + (errors.length ? ` ${errors.length} rows skipped: ${errors.slice(0, 5).join(" ")}` : "");
+  redirect(`/resources?${errors.length ? "e" : "ok"}=${encodeURIComponent(msg)}`);
+}

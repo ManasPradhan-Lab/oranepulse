@@ -46,28 +46,38 @@ enum TaskSide {
 }
 
 model User {
-  id              String          @id @default(cuid())
-  email           String          @unique
-  name            String
-  passwordHash    String?
-  orgRole         Role // default role across the org (CEO, CFO, ADMIN ... or the person's usual role)
-  title           String?
-  customerId      String?
-  customer        Customer?       @relation(fields: [customerId], references: [id])
-  active          Boolean         @default(true)
+  id                  String            @id @default(cuid())
+  email               String            @unique
+  name                String
+  passwordHash        String?
+  orgRole             Role // default role across the org (CEO, CFO, ADMIN ... or the person's usual role)
+  title               String?
+  customerId          String?
+  customer            Customer?         @relation(fields: [customerId], references: [id])
+  active              Boolean           @default(true)
   /// Bumped on password reset or deactivation; sessions signed with an older value stop working.
-  sessionVersion  Int             @default(0)
-  createdAt       DateTime        @default(now())
-  memberships     Membership[]
-  favorites       Favorite[]
-  quickLinks      QuickLink[]
-  pushTokens      PushToken[]
-  tasksOwned      Task[]          @relation("TaskOwner")
-  tasksCoOwned    Task[]          @relation("TaskCoOwner")
-  resource        Resource?
-  otpCodes        OtpCode[]
-  auditLogs       AuditLog[]
-  accessDecisions AccessRequest[] @relation("AccessDecider")
+  sessionVersion      Int               @default(0)
+  createdAt           DateTime          @default(now())
+  memberships         Membership[]
+  favorites           Favorite[]
+  quickLinks          QuickLink[]
+  pushTokens          PushToken[]
+  tasksOwned          Task[]            @relation("TaskOwner")
+  tasksCoOwned        Task[]            @relation("TaskCoOwner")
+  resource            Resource?
+  otpCodes            OtpCode[]
+  auditLogs           AuditLog[]
+  accessDecisions     AccessRequest[]   @relation("AccessDecider")
+  // M2 delivery records
+  gapSignoffs         Gap[]             @relation("GapSignoff")
+  deliverableSignoffs Deliverable[]     @relation("DeliverableSignoff")
+  dependenciesOwned   Dependency[]      @relation("DependencyOwner")
+  docVersions         DocumentVersion[]
+  recordNotes         RecordNote[]
+  importJobs          ImportJob[]       @relation("ImportCreatedBy")
+  ticketsRaised       Ticket[]          @relation("TicketRaisedBy") // AMS
+  ticketsAssigned     Ticket[]          @relation("TicketAssignee") // AMS
+  reports             Resource[]        @relation("PeopleManager") // M4
 }
 
 /// Role is per program membership (design note section 3).
@@ -98,22 +108,22 @@ model Customer {
 }
 
 model Program {
-  id             String          @id
-  number         Int             @unique // 4-digit project number; first digit = ProjectType.digit (see src/lib/refs.ts)
-  code           String          @unique
+  id             String            @id
+  number         Int               @unique // 4-digit project number; first digit = ProjectType.digit (see src/lib/refs.ts)
+  code           String            @unique
   name           String
-  type           ProgramType     @default(PROJECT)
+  type           ProgramType       @default(PROJECT)
   portfolioId    String
   customerId     String?
   start          DateTime?
   end            DateTime?
-  contractValue  Decimal?        @db.Decimal(14, 2)
-  currency       String          @default("USD")
+  contractValue  Decimal?          @db.Decimal(14, 2)
+  currency       String            @default("USD")
   reportDate     DateTime?
-  ragGreen       Float           @default(-0.05)
-  ragAmber       Float           @default(-0.15)
-  portfolio      Portfolio       @relation(fields: [portfolioId], references: [id])
-  customer       Customer?       @relation(fields: [customerId], references: [id])
+  ragGreen       Float             @default(-0.05)
+  ragAmber       Float             @default(-0.15)
+  portfolio      Portfolio         @relation(fields: [portfolioId], references: [id])
+  customer       Customer?         @relation(fields: [customerId], references: [id])
   streams        Stream[]
   milestones     Milestone[]
   memberships    Membership[]
@@ -126,6 +136,17 @@ model Program {
   customFields   CustomField[]
   lifecycles     Lifecycle[]
   accessRequests AccessRequest[]
+  importJobs     ImportJob[]
+  docFolders     DocFolder[]
+  documents      Document[]
+  escalations    EscalationRule[]
+  deliverables   Deliverable[]
+  recordNotes    RecordNote[]
+  amsContracts   AmsContract[] // AMS
+  tickets        Ticket[] // AMS
+  changeRequests ChangeRequest[] // AMS
+  timesheets     Timesheet[] // M4
+  resourceReqs   ResourceRequest[] // M4
 }
 
 /// Engagement type = first digit of Program.number (Manas, 18 Dec). Names are editable in Admin > Numbering.
@@ -156,16 +177,18 @@ model Stream {
 }
 
 model Module {
-  id         String      @id
-  streamId   String
-  code       String
-  name       String
-  weightPct  Float       @default(0)
-  leadId     String?
-  stream     Stream      @relation(fields: [streamId], references: [id], onDelete: Cascade)
-  tasks      Task[]
-  frds       Frd[]
-  scopeItems ScopeItem[]
+  id          String       @id
+  streamId    String
+  code        String
+  name        String
+  weightPct   Float        @default(0)
+  leadId      String?
+  stream      Stream       @relation(fields: [streamId], references: [id], onDelete: Cascade)
+  tasks       Task[]
+  frds        Frd[]
+  scopeItems  ScopeItem[]
+  tickets     Ticket[] // AMS
+  allocations Allocation[] // M4
 }
 
 model Milestone {
@@ -187,41 +210,57 @@ model Milestone {
 }
 
 model Frd {
-  id       String    @id
-  moduleId String
-  title    String
-  version  String?
-  signedOn DateTime?
-  module   Module    @relation(fields: [moduleId], references: [id], onDelete: Cascade)
-  gaps     Gap[]
+  id         String    @id
+  moduleId   String
+  title      String
+  version    String?
+  signedOn   DateTime?
+  // ---- M2 delivery records (additive)
+  ref        String?   @unique // FRD-<module code> by default; keeps the customer's code when imported
+  status     String    @default("DRAFT") // DRAFT | IN_REVIEW | SIGNED
+  documentId String?   @unique // the FRD PDF in the project vault
+  signedBy   String? // customer signatory, free text
+  module     Module    @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  gaps       Gap[]
+  document   Document? @relation("FrdDocument", fields: [documentId], references: [id], onDelete: SetNull)
 }
 
 model Gap {
-  id           String     @id
-  frdId        String
-  gapCode      String
-  title        String
-  milestoneId  String?
-  stage        String     @default("NOT_STARTED") // NOT_STARTED IN_DEV DEV_DONE UNIT_TESTED DEMO_DONE IN_UAT SIGNED_OFF DOCS_DONE
-  owner        String?
-  sourceStatus String?
-  gapType      String?
-  deliveredBy  String?
-  due          DateTime?
-  frd          Frd        @relation(fields: [frdId], references: [id], onDelete: Cascade)
-  milestone    Milestone? @relation(fields: [milestoneId], references: [id])
-  tasks        TaskGap[]
+  id             String     @id
+  frdId          String
+  gapCode        String
+  title          String
+  milestoneId    String?
+  stage          String     @default("NOT_STARTED") // NOT_STARTED IN_DEV DEV_DONE UNIT_TESTED DEMO_DONE IN_UAT SIGNED_OFF DOCS_DONE
+  owner          String?
+  sourceStatus   String?
+  gapType        String?
+  deliveredBy    String?
+  due            DateTime?
+  // ---- M2 delivery records (additive)
+  detail         String?
+  priority       String? // HIGH | MEDIUM | LOW
+  signedOffById  String?
+  signedOffAt    DateTime?
+  signoffComment String?
+  frd            Frd        @relation(fields: [frdId], references: [id], onDelete: Cascade)
+  milestone      Milestone? @relation(fields: [milestoneId], references: [id])
+  tasks          TaskGap[]
+  signedOffBy    User?      @relation("GapSignoff", fields: [signedOffById], references: [id], onDelete: SetNull)
+  tickets        Ticket[] // AMS
+
+  @@index([frdId])
 }
 
 model Task {
-  id            String       @id
-  ref           String?      @unique // e.g. 2001-TSK-0042
+  id            String           @id
+  ref           String?          @unique // e.g. 2001-TSK-0042
   parentId      String?
-  depth         Int          @default(0) // 0..2, max 3 levels
+  depth         Int              @default(0) // 0..2, max 3 levels
   moduleId      String
   milestoneId   String?
-  kind          String       @default("TASK") // SECTION | TASK
-  itemType      String       @default("TASK") // TASK | DEV_OBJECT | TRAINING | DOC | TEST
+  kind          String           @default("TASK") // SECTION | TASK
+  itemType      String           @default("TASK") // TASK | DEV_OBJECT | TRAINING | DOC | TEST
   lifecycleStep String? // step code from Lifecycle for non-TASK item types, e.g. "10"
   activityCode  String?
   sourceStatus  String?
@@ -230,25 +269,27 @@ model Task {
   detail        String?
   ownerId       String?
   ownerName     String?
-  side          TaskSide     @default(INTERNAL)
+  side          TaskSide         @default(INTERNAL)
   plannedStart  DateTime?
   plannedEnd    DateTime?
   actualStart   DateTime?
   actualEnd     DateTime?
   effortDays    Float?
-  pctComplete   Float        @default(0)
-  status        TaskStatus   @default(NOT_STARTED)
-  sortOrder     Int          @default(0)
+  pctComplete   Float            @default(0)
+  status        TaskStatus       @default(NOT_STARTED)
+  sortOrder     Int              @default(0)
   custom        Json? // custom_1..custom_10, labels per program
-  parent        Task?        @relation("TaskTree", fields: [parentId], references: [id])
-  children      Task[]       @relation("TaskTree")
-  module        Module       @relation(fields: [moduleId], references: [id], onDelete: Cascade)
-  milestone     Milestone?   @relation(fields: [milestoneId], references: [id])
-  owner         User?        @relation("TaskOwner", fields: [ownerId], references: [id])
-  coOwner       User?        @relation("TaskCoOwner", fields: [coOwnerId], references: [id])
+  parent        Task?            @relation("TaskTree", fields: [parentId], references: [id])
+  children      Task[]           @relation("TaskTree")
+  module        Module           @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  milestone     Milestone?       @relation(fields: [milestoneId], references: [id])
+  owner         User?            @relation("TaskOwner", fields: [ownerId], references: [id])
+  coOwner       User?            @relation("TaskCoOwner", fields: [coOwnerId], references: [id])
   dependencies  Dependency[]
+  depLinks      DependencyTask[]
   gaps          TaskGap[]
   links         TaskLink[]
+  tsLines       TimesheetLine[] // M4
 
   @@index([moduleId])
   @@index([milestoneId])
@@ -274,8 +315,8 @@ model TaskLink {
 }
 
 model Dependency {
-  id             String    @id
-  ref            String?   @unique // e.g. 2001-DEP-001
+  id             String           @id
+  ref            String?          @unique // e.g. 2001-DEP-001
   programId      String
   taskId         String? // the task this dependency blocks, if known
   stream         String?
@@ -290,47 +331,80 @@ model Dependency {
   customerOwner  String?
   raisedOn       DateTime?
   neededBy       DateTime?
-  status         String    @default("OPEN") // OPEN | CLOSED
+  status         String           @default("OPEN") // OPEN | CLOSED
   log            String?
-  program        Program   @relation(fields: [programId], references: [id], onDelete: Cascade)
-  task           Task?     @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  // ---- M2 delivery records (additive)
+  closedOn       DateTime?
+  ownerId        String? // internal owner as a user, when known
+  program        Program          @relation(fields: [programId], references: [id], onDelete: Cascade)
+  task           Task?            @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  tasks          DependencyTask[]
+  ownerUser      User?            @relation("DependencyOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+
+  @@index([programId, status])
 }
 
 model Risk {
-  id         String  @id
-  ref        String? @unique // e.g. 2001-RSK-001
-  programId  String
-  module     String?
-  ownerName  String?
-  status     String  @default("Open")
-  area       String?
-  title      String
-  severity   String?
-  impact     String?
-  mitigation String?
-  program    Program @relation(fields: [programId], references: [id], onDelete: Cascade)
+  id          String    @id
+  ref         String?   @unique // e.g. 2001-RSK-001
+  programId   String
+  module      String?
+  ownerName   String?
+  status      String    @default("Open")
+  area        String?
+  title       String
+  severity    String?
+  impact      String?
+  mitigation  String?
+  // ---- M2 delivery records (additive)
+  likelihood  Int? // 1..5 for the heat map
+  impactScore Int? // 1..5 for the heat map
+  dueDate     DateTime?
+  closedOn    DateTime?
+  createdAt   DateTime  @default(now())
+  program     Program   @relation(fields: [programId], references: [id], onDelete: Cascade)
 }
 
 model Resource {
-  id           String       @id
+  id           String            @id
   name         String
-  userId       String?      @unique
+  userId       String?           @unique
   resourceType String?
   designation  String?
   location     String?
   compType     String? // MONTHLY | HOURLY  (money: CEO/CFO/ADMIN/PORTFOLIO_MGR/PROGRAM_MGR only)
-  compAmount   Decimal?     @db.Decimal(12, 2)
-  isShared     Boolean      @default(false)
-  user         User?        @relation(fields: [userId], references: [id])
+  compAmount   Decimal?          @db.Decimal(12, 2)
+  isShared     Boolean           @default(false)
+  // People module (M4), additive: staffing status, set by the Program Manager or HR.
+  status       String            @default("ACTIVE") // ACTIVE | BENCH | NOTICE | RESIGNED | LONG_LEAVE | EXITED
+  benchFrom    DateTime?
+  lastDay      DateTime? // last working day (NOTICE, RESIGNED)
+  leaveFrom    DateTime? // LONG_LEAVE
+  leaveTo      DateTime?
+  statusNote   String?
+  email        String?
+  joinedOn     DateTime?
+  managerId    String? // People Manager (reporting manager): may set this person's WFH, leave and attendance (Manas, 18 Dec)
+  user         User?             @relation(fields: [userId], references: [id])
+  manager      User?             @relation("PeopleManager", fields: [managerId], references: [id], onDelete: SetNull)
   allocations  Allocation[]
+  attendance   Attendance[]
+  leaveReqs    LeaveRequest[]    @relation("LeaveOf")
+  covering     LeaveRequest[]    @relation("LeaveCover")
+  timesheets   Timesheet[]
+  staffLog     StaffLog[]
+  replacedBy   ResourceRequest[] @relation("ReqReplaces")
+  filledReqs   ResourceRequest[] @relation("ReqFilledBy")
 }
 
 model Allocation {
   resourceId String
   programId  String
   pct        Float    @default(100) // sum per resource must stay <= 100
+  moduleId   String? // People module (M4), additive: the module the person works in (team views, register filters)
   resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
   program    Program  @relation(fields: [programId], references: [id], onDelete: Cascade)
+  module     Module?  @relation(fields: [moduleId], references: [id], onDelete: SetNull)
 
   @@id([resourceId, programId])
 }
@@ -366,7 +440,7 @@ model PushToken {
 
 /// Decisions and open questions (EEP "Open Items").
 model OpenItem {
-  id            String  @id
+  id            String    @id
   programId     String
   area          String?
   title         String
@@ -374,8 +448,16 @@ model OpenItem {
   owner         String?
   neededBy      String? // free text in the workbook, e.g. "Before UAT"
   linkedGapCode String?
-  status        String  @default("Open")
-  program       Program @relation(fields: [programId], references: [id], onDelete: Cascade)
+  status        String    @default("Open")
+  // ---- M2 delivery records (additive)
+  ref           String?   @unique // e.g. 2001-DEC-001
+  kind          String    @default("OPEN_ITEM") // OPEN_ITEM | DECISION
+  dueDate       DateTime? // the typed date when neededBy is a date
+  decision      String? // what was decided
+  decidedBy     String?
+  decidedOn     DateTime?
+  createdAt     DateTime  @default(now())
+  program       Program   @relation(fields: [programId], references: [id], onDelete: Cascade)
 }
 
 model Deliverable {
@@ -387,8 +469,18 @@ model Deliverable {
   buildStatus     String?
   customerSignoff String?
   evidence        String?
+  // ---- M2 delivery records (additive)
+  programId       String?
+  ownerName       String?
+  due             DateTime?
+  evidenceDocId   String?
+  signedOffById   String?
+  signedOffAt     DateTime?
   stream          Stream?    @relation(fields: [streamId], references: [id], onDelete: Cascade)
   milestone       Milestone? @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+  program         Program?   @relation(fields: [programId], references: [id], onDelete: Cascade)
+  evidenceDoc     Document?  @relation("DeliverableEvidence", fields: [evidenceDocId], references: [id], onDelete: SetNull)
+  signedOffBy     User?      @relation("DeliverableSignoff", fields: [signedOffById], references: [id], onDelete: SetNull)
 }
 
 /// Contract scope lines (EEP "Detailed Scope").
@@ -476,6 +568,246 @@ model AuditLog {
 
   @@index([entity, entityId])
   @@index([at])
+}
+
+// ==== IMPORT (M1) ====
+/// An uploaded workbook between preview and commit. parsed = ParsedProgram (src/server/import/eepWorkbook.ts).
+model ImportJob {
+  id          String    @id @default(cuid())
+  programId   String?
+  kind        String // EEP_WORKBOOK | TASK_TEMPLATE
+  fileName    String
+  status      String    @default("PREVIEW") // PREVIEW | COMMITTED | FAILED | CANCELLED
+  summary     Json
+  issues      Json
+  parsed      Json
+  result      Json?
+  error       String?
+  createdById String
+  createdAt   DateTime  @default(now())
+  committedAt DateTime?
+  program     Program?  @relation(fields: [programId], references: [id], onDelete: Cascade)
+  createdBy   User      @relation("ImportCreatedBy", fields: [createdById], references: [id])
+
+  @@index([programId, createdAt])
+}
+
+// ==== PEOPLE (M4): attendance, leave and WFH, staffing, timesheets, HR ====
+
+/// One row per person per day that was marked (Attendance Register). No row = not marked.
+/// code: WFO | WFH | CS (client site) | L (leave) | HL (half-day leave) | A (absent)
+model Attendance {
+  resourceId String
+  date       DateTime @db.Date
+  code       String
+  source     String   @default("SELF") // SELF | MANAGER | REQUEST (an approved leave or WFH request) | IMPORT
+  markedById String?
+  at         DateTime @default(now())
+  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@id([resourceId, date])
+  @@index([date])
+}
+
+/// Every change to a register cell after it was first marked (who, from, to). Managers' corrections show outlined.
+model AttendanceChange {
+  id         String   @id @default(cuid())
+  resourceId String
+  date       DateTime @db.Date
+  fromCode   String?
+  toCode     String
+  byId       String?
+  at         DateTime @default(now())
+
+  @@index([resourceId, date])
+}
+
+/// Public holidays shown on the register (PH). location null = everyone.
+model Holiday {
+  date     DateTime @db.Date
+  name     String
+  location String   @default("ALL")
+
+  @@id([date, location])
+}
+
+/// Leave or WFH request: person asks, Module Lead recommends, Program Manager approves. Approval writes Attendance rows.
+model LeaveRequest {
+  id              String    @id @default(cuid())
+  resourceId      String
+  type            String // LEAVE | WFH
+  leaveType       String? // CASUAL | SICK | EARNED | COMP_OFF
+  from            DateTime  @db.Date
+  to              DateTime  @db.Date
+  halfDay         Boolean   @default(false)
+  reason          String?
+  coverId         String?
+  status          String    @default("PENDING") // PENDING | APPROVED | REJECTED | CANCELLED
+  recommendedById String?
+  recommendedAt   DateTime?
+  decidedById     String?
+  decidedAt       DateTime?
+  comment         String?
+  createdAt       DateTime  @default(now())
+  resource        Resource  @relation("LeaveOf", fields: [resourceId], references: [id], onDelete: Cascade)
+  cover           Resource? @relation("LeaveCover", fields: [coverId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+}
+
+/// Staffing history of a person: releases, status changes, allocations.
+model StaffLog {
+  id         String   @id @default(cuid())
+  resourceId String
+  at         DateTime @default(now())
+  what       String
+  byId       String?
+  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@index([resourceId])
+}
+
+/// Resource request (2001-REQ-001): New, Replacement or Backfill. Open -> Sourcing -> Filled / Cancelled.
+model ResourceRequest {
+  id          String          @id @default(cuid())
+  ref         String?         @unique
+  programId   String
+  type        String // NEW | REPLACEMENT | BACKFILL
+  replacesId  String?
+  designation String
+  pct         Float           @default(100)
+  needBy      DateTime?       @db.Date
+  reason      String?
+  status      String          @default("OPEN") // OPEN | SOURCING | FILLED | CANCELLED
+  raisedById  String?
+  recruiterId String?
+  jdId        String?
+  filledById  String?
+  filledAt    DateTime?
+  createdAt   DateTime        @default(now())
+  program     Program         @relation(fields: [programId], references: [id], onDelete: Cascade)
+  replaces    Resource?       @relation("ReqReplaces", fields: [replacesId], references: [id], onDelete: SetNull)
+  filledBy    Resource?       @relation("ReqFilledBy", fields: [filledById], references: [id], onDelete: SetNull)
+  jd          JobDescription? @relation(fields: [jdId], references: [id], onDelete: SetNull)
+  candidates  Candidate[]
+}
+
+/// Weekly timesheet (2001-TS-0001). DRAFT -> SUBMITTED -> PM_APPROVED -> HR_VERIFIED -> PROCESSED; REJECTED goes back to the person.
+model Timesheet {
+  id         String          @id @default(cuid())
+  ref        String?         @unique
+  resourceId String
+  programId  String
+  weekStart  DateTime        @db.Date // Monday
+  status     String          @default("DRAFT")
+  payBatch   String?
+  createdAt  DateTime        @default(now())
+  resource   Resource        @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  program    Program         @relation(fields: [programId], references: [id], onDelete: Cascade)
+  lines      TimesheetLine[]
+  log        TimesheetLog[]
+
+  @@unique([resourceId, programId, weekStart])
+  @@index([status])
+}
+
+/// A task line or a category line (Meeting or Workshop, Training, Travel to Site, Internal (Non-Billable)). hours = Mon..Sat.
+model TimesheetLine {
+  id          String    @id @default(cuid())
+  timesheetId String
+  taskId      String?
+  category    String?
+  hours       Float[]
+  note        String?
+  sortOrder   Int       @default(0)
+  timesheet   Timesheet @relation(fields: [timesheetId], references: [id], onDelete: Cascade)
+  task        Task?     @relation(fields: [taskId], references: [id], onDelete: SetNull)
+}
+
+model TimesheetLog {
+  id          String    @id @default(cuid())
+  timesheetId String
+  at          DateTime  @default(now())
+  byId        String?
+  byName      String?
+  action      String
+  comment     String?
+  timesheet   Timesheet @relation(fields: [timesheetId], references: [id], onDelete: Cascade)
+}
+
+/// Organisation-wide sequences (JD-001, CAND-0001): no project number.
+model OrgSequence {
+  code String @id
+  next Int    @default(1)
+}
+
+/// JD Vault: one approved, versioned job description per role.
+model JobDescription {
+  id          String            @id @default(cuid())
+  ref         String            @unique // JD-001
+  title       String
+  designation String?
+  experience  String?
+  location    String?
+  skills      String?
+  summary     String?
+  version     Int               @default(1)
+  status      String            @default("APPROVED") // DRAFT | APPROVED | RETIRED
+  updatedAt   DateTime          @updatedAt
+  requests    ResourceRequest[]
+}
+
+/// Resume Vault and recruitment pipeline (CAND-0001). Kept after the role closes.
+model Candidate {
+  id          String           @id @default(cuid())
+  ref         String           @unique
+  name        String
+  email       String?
+  phone       String?
+  designation String?
+  skills      String?
+  location    String?
+  experience  Float?
+  source      String? // Naukri | LinkedIn | Referral | Agency | Careers Page | Internal
+  stage       String           @default("SOURCED") // SOURCED SCREENING L1 L2 CLIENT OFFER JOINED REJECTED DROPPED
+  requestId   String?
+  recruiterId String?
+  expectedCtc Decimal?         @db.Decimal(12, 2)
+  notes       String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  request     ResourceRequest? @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  interviews  Interview[]
+}
+
+model Interview {
+  id             String    @id @default(cuid())
+  candidateId    String
+  round          String // L1 | L2 | CLIENT | HR
+  at             DateTime
+  mode           String    @default("VIDEO") // VIDEO | IN_PERSON | PHONE
+  panel          String[]
+  status         String    @default("SCHEDULED") // SCHEDULED | DONE | CANCELLED
+  rating         Int?
+  recommendation String? // HIRE | HOLD | REJECT
+  notes          String?
+  candidate      Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+}
+
+/// HR targets (one row, id "CURRENT"). Defaults are Claude's assumptions until Manas confirms them.
+model HrTarget {
+  id       String @id @default("CURRENT")
+  quarter  String
+  hires    Int    @default(12)
+  tatDays  Int    @default(35)
+  utilPct  Int    @default(85)
+  benchPct Int    @default(5)
+}
+
+/// Who is on Pulse now: the Team pane pings every minute; online = seen in the last 5 minutes.
+model Presence {
+  userId   String   @id
+  lastSeen DateTime @default(now())
 }
 
 // ==== M6 COLLABORATION AND ADMIN ====
@@ -633,4 +965,423 @@ model AskLog {
   createdAt DateTime @default(now())
 
   @@index([userId, createdAt])
+}
+
+// ==== INSIGHT (M5: MyPulse, dashboards, P&L, reports, search, favorites, sticky notes) ====
+// No back-relations on core models on purpose (keeps parallel module PRs from colliding); ids are plain columns.
+
+/// Personal sticky note (Q opens the dock). Private to its owner.
+model StickyNote {
+  id        String   @id @default(cuid())
+  userId    String
+  text      String
+  color     String   @default("y") // y | b | g | p
+  page      String? // where it was written, e.g. "/programs/EEP"
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+/// Billing plan and invoice status per program (P&L, Next Billing, Revenue Pipeline). Money: CEO/CFO/Admin/PfM/PgM only.
+model BillingEvent {
+  id          String    @id @default(cuid())
+  programId   String
+  milestoneId String? // billing tied to a milestone; its health drives "at risk"
+  label       String
+  due         DateTime
+  amount      Decimal   @db.Decimal(14, 2)
+  status      String    @default("PLANNED") // PLANNED | INVOICED | PAID
+  invoiceNo   String?
+  invoicedOn  DateTime?
+  paidOn      DateTime?
+
+  @@index([programId, due])
+}
+
+/// Actual cost per program and month (labour, contractors, travel, overhead). Timesheets (M4) post LABOUR lines later.
+model CostLine {
+  id        String   @id @default(cuid())
+  programId String
+  month     DateTime // first day of the month (UTC)
+  category  String // LABOUR | CONTRACTOR | TRAVEL | OVERHEAD | OTHER
+  label     String?
+  amount    Decimal  @db.Decimal(14, 2)
+
+  @@index([programId, month])
+}
+
+/// Budget and margin target per program (baseline for the cost S-curve and margin health).
+model ProgramFinance {
+  programId       String   @id
+  budgetCost      Decimal? @db.Decimal(14, 2)
+  targetMarginPct Float    @default(25)
+}
+
+/// Weekly progress history (actual vs expected) so S-curves show real past values. Taken by "Record Snapshot" and on seed.
+model ProgressSnapshot {
+  programId   String
+  asOf        DateTime
+  actualPct   Float
+  expectedPct Float
+
+  @@id([programId, asOf])
+}
+
+// ==== DELIVERY (M2: requirements, dependencies, risks, decisions, deliverables, scope, documents) ====
+
+/// Tasks a dependency blocks (search-to-link from the dependency page). Dependency.taskId stays as the first one.
+model DependencyTask {
+  dependencyId String
+  taskId       String
+  dependency   Dependency @relation(fields: [dependencyId], references: [id], onDelete: Cascade)
+  task         Task       @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@id([dependencyId, taskId])
+}
+
+/// Escalation matrix per program: an open dependency past its needed-by date by >= daysLate climbs to this level.
+model EscalationRule {
+  id        String  @id @default(cuid())
+  programId String
+  level     String // L1 | L2 | L3 ...
+  daysLate  Int
+  notify    String // roles or people, free text
+  enabled   Boolean @default(true)
+  program   Program @relation(fields: [programId], references: [id], onDelete: Cascade)
+
+  @@unique([programId, level])
+}
+
+/// Update log and stage history for any delivery record (Gap, Dependency, Risk, OpenItem, Deliverable, Document).
+model RecordNote {
+  id        String   @id @default(cuid())
+  programId String
+  entity    String // GAP | DEPENDENCY | RISK | OPEN_ITEM | DELIVERABLE | DOCUMENT | FRD
+  entityId  String
+  at        DateTime @default(now())
+  userId    String?
+  kind      String   @default("NOTE") // NOTE | STAGE | STATUS | SIGNOFF | LINK
+  text      String
+  program   Program  @relation(fields: [programId], references: [id], onDelete: Cascade)
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entity, entityId])
+}
+
+/// Explorer folders of a program's vaults. PROJECT is open to the program; FINANCIAL needs the FINANCIAL_VAULT area.
+model DocFolder {
+  id        String      @id @default(cuid())
+  programId String
+  vault     String      @default("PROJECT") // PROJECT | FINANCIAL
+  parentId  String?
+  name      String
+  sortOrder Int         @default(0)
+  internal  Boolean     @default(false) // hidden from customer roles
+  program   Program     @relation(fields: [programId], references: [id], onDelete: Cascade)
+  parent    DocFolder?  @relation("FolderTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children  DocFolder[] @relation("FolderTree")
+  documents Document[]
+
+  @@unique([programId, vault, parentId, name])
+}
+
+/// A document in a vault. Files live in storage (src/lib/storage.ts); each upload is a new DocumentVersion.
+model Document {
+  id             String            @id @default(cuid())
+  ref            String?           @unique // e.g. 2001-DOC-0007
+  programId      String
+  vault          String            @default("PROJECT") // PROJECT | FINANCIAL
+  folderId       String?
+  title          String
+  kind           String? // FRD | SOLUTION | SIGNOFF | TRAINING | EVIDENCE | CONTRACT | INVOICE | MINUTES | OTHER
+  linkedType     String? // FRD | GAP | DEPENDENCY | RISK | OPEN_ITEM | DELIVERABLE | MILESTONE | TASK
+  linkedId       String?
+  currentVersion Int               @default(0)
+  createdById    String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  program        Program           @relation(fields: [programId], references: [id], onDelete: Cascade)
+  folder         DocFolder?        @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  versions       DocumentVersion[]
+  frd            Frd?              @relation("FrdDocument")
+  deliverables   Deliverable[]     @relation("DeliverableEvidence")
+
+  @@index([programId, vault])
+  @@index([linkedType, linkedId])
+}
+
+model DocumentVersion {
+  id           String   @id @default(cuid())
+  documentId   String
+  version      Int
+  storageKey   String   @unique
+  fileName     String
+  mime         String
+  size         Int
+  sha256       String
+  note         String?
+  uploadedById String?
+  uploadedAt   DateTime @default(now())
+  document     Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  uploadedBy   User?    @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@unique([documentId, version])
+}
+
+// ==== AMS ====
+// Module M3: tickets (INC/SR/UAT) with SLA clock and escalation, AMS contracts, ticket emails, Change Board.
+// Spec: notes/pms-design-system-and-data-model.md section 4. Rules and calculations live in src/server/ams/.
+
+enum TicketType {
+  INCIDENT
+  SR
+  UAT_ISSUE
+}
+
+/// One AMS contract per customer engagement. Business hours are in the contract's fixed UTC offset (EAT = +180).
+model AmsContract {
+  id               String            @id @default(cuid())
+  programId        String
+  name             String // e.g. "EEP AMS · Gold"
+  slaTier          String            @default("Gold")
+  model            String            @default("RESERVED_HOURS") // RESERVED_HOURS | TICKET_PACK
+  reservedPerMonth Float             @default(0) // hours (tickets for TICKET_PACK)
+  carryForward     Float             @default(0)
+  overageRate      Decimal?          @db.Decimal(12, 2) // money: canSeeMoney only
+  utcOffsetMin     Int               @default(180)
+  dayStart         String            @default("09:00")
+  dayEnd           String            @default("18:00")
+  workDays         Int[]             @default([1, 2, 3, 4, 5]) // 0 Sunday .. 6 Saturday
+  holidays         DateTime[]        @db.Date
+  mailbox          String?           @unique // inbound address, e.g. eep-ams@support.orane.example
+  active           Boolean           @default(true)
+  program          Program           @relation(fields: [programId], references: [id], onDelete: Cascade)
+  slaPolicies      SlaPolicy[]
+  escalation       EscalationLevel[]
+  tickets          Ticket[]
+  hours            AmsHours[]
+  heldEmails       AmsHeldEmail[]
+}
+
+model SlaPolicy {
+  id            String      @id @default(cuid())
+  contractId    String
+  priority      String // P1..P4
+  responseMin   Int
+  resolutionMin Int
+  clock24x7     Boolean     @default(false) // P1 runs 24x7, others on business hours
+  contract      AmsContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@unique([contractId, priority])
+}
+
+model EscalationLevel {
+  id          String      @id @default(cuid())
+  contractId  String
+  level       String // L1..L5
+  contact     String // shown text, e.g. "Delivery Manager"
+  contactRole Role? // emails go to the program members with this role
+  triggerPct  Int // % of resolution SLA used
+  channels    String      @default("Email")
+  contract    AmsContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@unique([contractId, level])
+}
+
+model Ticket {
+  id              String          @id @default(cuid())
+  ref             String          @unique // 3001-INC-1042, 3001-SR-1043, 2001-UAT-0219
+  programId       String
+  contractId      String?
+  type            TicketType
+  priority        String          @default("P3")
+  moduleId        String?
+  gapId           String?
+  subject         String
+  description     String?
+  raisedById      String?
+  requesterName   String
+  requesterEmail  String
+  channel         String          @default("IN_APP") // PORTAL | IN_APP | EMAIL | PHONE
+  assigneeId      String?
+  status          String          @default("NEW") // see src/server/ams/tickets.ts
+  ccEmails        String[]
+  createdAt       DateTime        @default(now())
+  firstResponseAt DateTime?
+  resolvedAt      DateTime?
+  closedAt        DateTime?
+  pausedSince     DateTime?
+  pausedMinutes   Int             @default(0) // SLA minutes (business or 24x7) spent Awaiting Customer
+  hoursLogged     Float           @default(0)
+  breachReason    String?
+  escalatedTo     String? // highest escalation level already notified (L2..L5)
+  riskNotified    Boolean         @default(false)
+  breachNotified  Boolean         @default(false)
+  program         Program         @relation(fields: [programId], references: [id], onDelete: Cascade)
+  contract        AmsContract?    @relation(fields: [contractId], references: [id], onDelete: SetNull)
+  module          Module?         @relation(fields: [moduleId], references: [id], onDelete: SetNull)
+  gap             Gap?            @relation(fields: [gapId], references: [id], onDelete: SetNull)
+  raisedBy        User?           @relation("TicketRaisedBy", fields: [raisedById], references: [id], onDelete: SetNull)
+  assignee        User?           @relation("TicketAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  messages        TicketMessage[]
+  emails          TicketEmail[]
+  changeRequests  ChangeRequest[]
+  hours           AmsHours[]
+
+  @@index([programId, status])
+  @@index([assigneeId])
+}
+
+model TicketMessage {
+  id         String   @id @default(cuid())
+  ticketId   String
+  authorId   String?
+  authorName String
+  internal   Boolean  @default(false) // internal notes never reach the customer (screen or email)
+  body       String
+  at         DateTime @default(now())
+  ticket     Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, at])
+}
+
+/// Per-program override of a default email rule (defaults in src/server/ams/email-rules.ts).
+model TicketEmailRule {
+  id         String   @id @default(cuid())
+  programId  String
+  event      String
+  enabled    Boolean  @default(true)
+  to         String[]
+  cc         String[]
+  subjectTpl String
+  bodyTpl    String
+
+  @@unique([programId, event])
+}
+
+/// Every ticket email, shown on the ticket's "Emails Sent" tab.
+model TicketEmail {
+  id       String   @id @default(cuid())
+  ticketId String
+  at       DateTime @default(now())
+  event    String
+  to       String[]
+  cc       String[]
+  subject  String
+  body     String
+  status   String   @default("QUEUED") // QUEUED (no SMTP: printed to the server log) | DELIVERED | FAILED
+  ticket   Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, at])
+}
+
+/// Hours drawn from an AMS contract's reserved pool (ticket work or reserved-hours CRs).
+model AmsHours {
+  id         String      @id @default(cuid())
+  contractId String
+  ticketId   String?
+  crId       String?
+  userId     String?
+  hours      Float
+  at         DateTime    @default(now())
+  note       String?
+  contract   AmsContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  ticket     Ticket?     @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+
+  @@index([contractId, at])
+}
+
+/// Inbound mail from an unknown sender, held for an AMS consultant to accept (new ticket) or reject.
+model AmsHeldEmail {
+  id         String      @id @default(cuid())
+  contractId String
+  from       String
+  subject    String
+  body       String
+  at         DateTime    @default(now())
+  status     String      @default("HELD") // HELD | ACCEPTED | REJECTED
+  contract   AmsContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+}
+
+/// Rate card for CR pricing. Cost rate is money (canSeeMoney only); bill rate is what customers are charged.
+model RateCard {
+  id       String  @id @default(cuid())
+  role     String // e.g. "SAP Functional Consultant"
+  currency String  @default("USD")
+  costRate Decimal @db.Decimal(12, 2)
+  billRate Decimal @db.Decimal(12, 2)
+
+  @@unique([role, currency])
+}
+
+/// Change Board: one register for every CR in every program. Priced in the program's currency.
+model ChangeRequest {
+  id                 String       @id @default(cuid())
+  ref                String       @unique // 2001-CR-018
+  programId          String
+  moduleId           String? // Module id (no relation, to keep core models untouched)
+  milestoneId        String? // milestone the CR is billed with and may shift
+  ticketId           String? // source ticket, when raised from one
+  title              String
+  reason             String?
+  source             String       @default("CUSTOMER_REQUEST") // AMS_TICKET | GAP | MILESTONE | CUSTOMER_REQUEST | INTERNAL
+  sourceRef          String? // ticket ref, Gap code, milestone code
+  requestedById      String?
+  requestedByName    String
+  stage              String       @default("DRAFT") // see src/server/ams/change-board.ts
+  offAtStage         String? // stage at which it was rejected or deferred
+  billing            String       @default("BILLABLE") // BILLABLE | RESERVED_HOURS | GOODWILL | ABSORBED
+  pricing            String       @default("TM") // TM | FIXED
+  fixedPrice         Decimal?     @db.Decimal(14, 2)
+  scheduleImpactDays Int          @default(0)
+  impact             String?
+  changeOrderNo      String?
+  changeOrderAt      DateTime?
+  invoiceNo          String?
+  invoiceAmount      Decimal?     @db.Decimal(14, 2)
+  invoicedAt         DateTime?
+  deliveryTaskId     String?
+  createdAt          DateTime     @default(now())
+  program            Program      @relation(fields: [programId], references: [id], onDelete: Cascade)
+  ticket             Ticket?      @relation(fields: [ticketId], references: [id], onDelete: SetNull)
+  efforts            CrEffort[]
+  approvals          CrApproval[]
+  log                CrLog[]
+
+  @@index([programId, stage])
+}
+
+/// Effort by role. Cost = hours × cost rate, T&M price = hours × bill rate (rates copied from the rate card when added).
+model CrEffort {
+  id       String        @id @default(cuid())
+  crId     String
+  role     String
+  hours    Float
+  costRate Decimal       @db.Decimal(12, 2)
+  billRate Decimal       @db.Decimal(12, 2)
+  cr       ChangeRequest @relation(fields: [crId], references: [id], onDelete: Cascade)
+}
+
+model CrApproval {
+  id           String        @id @default(cuid())
+  crId         String
+  step         String // INTERNAL | CUSTOMER | ACCEPTANCE
+  approverRole Role?
+  approverId   String?
+  approverName String
+  decision     String // APPROVED | ACCEPTED | RECORDED (approval recorded by Orane from an email or signed form)
+  comment      String?
+  at           DateTime      @default(now())
+  cr           ChangeRequest @relation(fields: [crId], references: [id], onDelete: Cascade)
+}
+
+model CrLog {
+  id   String        @id @default(cuid())
+  crId String
+  at   DateTime      @default(now())
+  who  String
+  text String
+  cr   ChangeRequest @relation(fields: [crId], references: [id], onDelete: Cascade)
+
+  @@index([crId, at])
 }
