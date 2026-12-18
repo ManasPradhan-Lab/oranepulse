@@ -90,3 +90,11 @@ describe("dependency title", () => {
     expect(depTitle({ description: "Vendor extract", requestType: "Data", itemsCovered: null })).toBe("Vendor extract");
   });
 });
+
+describe("lead days setting", () => {
+  it("uses the program's assumed lead time", () => {
+    const n = neededBy({ neededBy: null, raisedOn: D("2026-12-01") }, 7);
+    expect(n.date?.toISOString().slice(0, 10)).toBe("2026-12-08");
+    expect(daysLate({ status: "OPEN", neededBy: null, raisedOn: D("2026-12-01") }, D("2026-12-18"), 7)).toBe(10);
+  });
+});

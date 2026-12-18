@@ -2,10 +2,10 @@
 import Link from "next/link";
 import type { Program, Customer, Role } from "@prisma/client";
 import { formatDate } from "@/lib/dates";
-import { SECTION_LABEL, sectionVisible, type Section } from "@/server/delivery/context";
+import { SECTION_LABEL, sectionVisible, settingsOf, type Section } from "@/server/delivery/context";
 import { deliveryRights, type DeliveryRights } from "@/server/delivery/rights";
 
-const ORDER: Section[] = ["requirements", "dependencies", "risks", "decisions", "deliverables", "scope", "documents"];
+const ORDER: Section[] = ["requirements", "dependencies", "risks", "decisions", "deliverables", "scope", "documents", "settings"];
 
 export function ProgramTabs({ program, may, on }: { program: Pick<Program, "code" | "number" | "name">; may: DeliveryRights; on: Section }) {
   return (
@@ -22,8 +22,8 @@ export function ProgramTabs({ program, may, on }: { program: Pick<Program, "code
 }
 
 /** The delivery tabs on the program overview (only the sections the role may open). */
-export function DeliveryLinks({ code, role }: { code: string; role: Role }) {
-  const may = deliveryRights(role);
+export async function DeliveryLinks({ code, programId, role }: { code: string; programId: string; role: Role }) {
+  const may = deliveryRights(role, await settingsOf(programId));
   return (
     <nav className="tabs ptabs">
       {ORDER.filter((s) => sectionVisible(may, s)).map((s) => <Link key={s} href={`/programs/${code}/${s}`}>{SECTION_LABEL[s]}</Link>)}
@@ -85,7 +85,7 @@ export function NotesPanel({ notes, legacy, action, hidden, canAdd, title = "Upd
   );
 }
 
-export function ProgramPicker({ section, programs }: { section: Section; programs: (Program & { customer: Customer | null })[] }) {
+export function ProgramPicker({ section, programs }: { section: Exclude<Section, "settings">; programs: (Program & { customer: Customer | null })[] }) {
   return (
     <>
       <h1>{SECTION_LABEL[section]}</h1>

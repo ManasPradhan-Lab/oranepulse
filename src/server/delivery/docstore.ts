@@ -98,9 +98,9 @@ export function internalFolderIds(folders: { id: string; parentId: string | null
 }
 
 /** Is this document visible to the role? (vault rights + internal folders for customers) */
-export async function docVisible(doc: { programId: string; vault: string; folderId: string | null }, may: { customer: boolean; docs: { view: boolean; finView: boolean } }) {
+export async function docVisible(doc: { programId: string; vault: string; folderId: string | null }, may: { customer: boolean; settings: { hideInternalFolders: boolean }; docs: { view: boolean; finView: boolean } }) {
   if (doc.vault === "FINANCIAL" ? !may.docs.finView : !may.docs.view) return false;
-  if (!may.customer || !doc.folderId) return true;
+  if (!may.customer || !may.settings.hideInternalFolders || !doc.folderId) return true;
   const folders = await db.docFolder.findMany({ where: { programId: doc.programId }, select: { id: true, parentId: true, internal: true } });
   return !internalFolderIds(folders).has(doc.folderId);
 }
