@@ -44,7 +44,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ code: 
         </span>
       </div>
       <p className="muted">{p.customer?.name} · {p.portfolio.name} · As of {formatDate(asOf)}</p>
-      <DeliveryLinks code={p.code} role={roleIn(user, p.id)!} />
+      <DeliveryLinks code={p.code} programId={p.id} role={roleIn(user, p.id)!} />
 
       <div className="tiles">
         <div className="tile"><label>Overall Progress</label><b>{pct(r.actual)}</b><span>Expected {pct(r.expected)}</span></div>

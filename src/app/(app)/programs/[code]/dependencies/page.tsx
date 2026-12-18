@@ -19,7 +19,8 @@ export default async function DependenciesPage({ params, searchParams }: { param
   const today = asOf(program);
   const rules = await escalationRules(program.id);
   const all = await db.dependency.findMany({ where: { programId: program.id }, orderBy: { ref: "asc" }, include: { ownerUser: { select: { name: true } } } });
-  const rows = all.map((d) => ({ d, late: daysLate(d, today), lv: escalationLevel(d, rules, today), need: neededBy(d) }));
+  const lead = may.settings.estimateLeadDays;
+  const rows = all.map((d) => ({ d, late: daysLate(d, today, lead), lv: escalationLevel(d, rules, today, lead), need: neededBy(d, lead) }));
   const status = sp.status ?? "OPEN";
   const q = sp.q?.toLowerCase().trim();
   const shown = rows.filter(({ d, lv }) =>
@@ -39,7 +40,7 @@ export default async function DependenciesPage({ params, searchParams }: { param
         <h1>Dependencies</h1>
         {may.dep.edit && <ImportBox action={importDependencies} programId={program.id} kind="dependencies" label="dependencies" />}
       </div>
-      <p className="muted small">Everything the plan is waiting on. Late items climb the escalation matrix by days past Needed By (as of {formatDate(today)}). “Est.” means no date was given: raised + 14 days.</p>
+      <p className="muted small">Everything the plan is waiting on. Late items climb the escalation matrix by days past Needed By (as of {formatDate(today)}). “Est.” means no date was given: raised + {lead} days.</p>
       <Flash e={sp.e} ok={sp.ok} />
       <div className="tiles">
         {SIDES.map((s) => {
@@ -69,7 +70,7 @@ export default async function DependenciesPage({ params, searchParams }: { param
                 <td>{(() => { const t = depTitle(d); return t.length > 100 ? t.slice(0, 100) + "…" : t; })()}</td>
                 <td>{SIDE_LABEL[(d.ownerSide ?? "INTERNAL") as keyof typeof SIDE_LABEL] ?? d.ownerSide}</td><td>{d.requestType}</td><td>{d.module}</td>
                 <td>{d.ownerUser?.name ?? d.owner ?? "–"}</td><td>{formatDate(d.raisedOn)}</td>
-                <td>{formatDate(need.date)}{need.estimated && <span className="muted small" title="No date in the register: raised + 14 days"> est.</span>}</td>
+                <td>{formatDate(need.date)}{need.estimated && <span className="muted small" title={`No date in the register: raised + ${lead} days`}> est.</span>}</td>
                 <td style={{ color: late ? "var(--r)" : undefined }}>{late || "·"}</td>
                 <td>{lv && <span className={`loz ${lozFor(lv.level)}`} title={lv.notify}>{lv.level}</span>}</td>
                 <td><span className={`loz ${d.status === "OPEN" ? "risk" : "done"}`}>{d.status === "OPEN" ? "Open" : "Closed"}</span></td>

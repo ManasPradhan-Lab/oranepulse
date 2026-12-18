@@ -20,6 +20,27 @@ export const SETTINGS = [
     options: [{ value: "PROGRAM_MGR", label: "Program Manager and Above" }, { value: "DELIVERY_MGR", label: "Delivery Manager and Above" }],
   },
   { key: "log.feedDays", module: "Project Log", type: "number", default: 7, min: 1, max: 31, label: "Days Shown In The Status Bar Feed" },
+  // ---- Delivery records (M2). Manas confirmed the first two defaults (18 Dec).
+  {
+    key: "delivery.approversEditGaps", module: "Delivery", type: "bool", default: true,
+    label: "Program and Portfolio Managers Can Edit Gaps",
+    help: "They can import FRDs, add Gaps and move stages, not only sign off. Off: only Admin, Delivery Managers and Module Leads edit Gaps; Program Managers still sign off.",
+  },
+  {
+    key: "delivery.customersSeeRisks", module: "Delivery", type: "bool", default: false,
+    label: "Customers Can See The Risk Register",
+    help: "Customer Sponsor, CPM and Customer Resources can read risks. They can never edit them.",
+  },
+  {
+    key: "delivery.hideInternalFolders", module: "Delivery", type: "bool", default: true,
+    label: "Hide Internal Folders From Customers",
+    help: "Folders marked Internal, and everything in them, are hidden from customer users. Off: customers see them like any other folder.",
+  },
+  {
+    key: "delivery.estimateLeadDays", module: "Delivery", type: "number", default: 14, min: 0, max: 365, unit: "days",
+    label: "Days To Assume When A Dependency Has No Needed By Date",
+    help: "Such a dependency is treated as due this many days after it was raised (shown as est.) for days late and escalation.",
+  },
 ] as const satisfies readonly SettingDef[];
 
 export type SettingKey = (typeof SETTINGS)[number]["key"];
