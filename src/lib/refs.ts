@@ -59,3 +59,14 @@ export async function nextRef(tx: Tx, programId: string, code: RefCode) {
   });
   return formatRef(p.number, code, s.next - 1);
 }
+
+/** Takes `count` consecutive references at once (bulk import). Returns the first number; the block is first..first+count-1. */
+export async function reserveRefs(tx: Tx, programId: string, code: RefCode, count: number) {
+  if (count <= 0) return 0;
+  const s = await tx.sequence.upsert({
+    where: { programId_code: { programId, code } },
+    update: { next: { increment: count } },
+    create: { programId, code, next: count + 1 },
+  });
+  return s.next - count;
+}

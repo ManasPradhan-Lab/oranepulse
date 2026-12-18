@@ -68,6 +68,7 @@ model User {
   otpCodes        OtpCode[]
   auditLogs       AuditLog[]
   accessDecisions AccessRequest[] @relation("AccessDecider")
+  importJobs      ImportJob[]     @relation("ImportCreatedBy")
 }
 
 /// Role is per program membership (design note section 3).
@@ -126,6 +127,7 @@ model Program {
   customFields   CustomField[]
   lifecycles     Lifecycle[]
   accessRequests AccessRequest[]
+  importJobs     ImportJob[]
 }
 
 /// Engagement type = first digit of Program.number (Manas, 18 Dec). Names are editable in Admin > Numbering.
@@ -476,4 +478,26 @@ model AuditLog {
 
   @@index([entity, entityId])
   @@index([at])
+}
+
+// ==== IMPORT (M1) ====
+/// An uploaded workbook between preview and commit. parsed = ParsedProgram (src/server/import/eepWorkbook.ts).
+model ImportJob {
+  id          String    @id @default(cuid())
+  programId   String?
+  kind        String // EEP_WORKBOOK | TASK_TEMPLATE
+  fileName    String
+  status      String    @default("PREVIEW") // PREVIEW | COMMITTED | FAILED | CANCELLED
+  summary     Json
+  issues      Json
+  parsed      Json
+  result      Json?
+  error       String?
+  createdById String
+  createdAt   DateTime  @default(now())
+  committedAt DateTime?
+  program     Program?  @relation(fields: [programId], references: [id], onDelete: Cascade)
+  createdBy   User      @relation("ImportCreatedBy", fields: [createdById], references: [id])
+
+  @@index([programId, createdAt])
 }

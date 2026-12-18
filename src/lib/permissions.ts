@@ -125,3 +125,9 @@ export function landingPath(r: Role): string {
       return "/";
   }
 }
+
+// ---------------------------------------------------------------- program set-up
+/** Create programs (Admin, Portfolio Manager, Program Manager). */
+export const canCreateProgram = (orgRole: Role) => ["ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR"].includes(orgRole);
+/** Replace or update a whole plan by import (role inside the program). */
+export const canImportPlan = (role: Role) => ["ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR", "DELIVERY_MGR"].includes(role);

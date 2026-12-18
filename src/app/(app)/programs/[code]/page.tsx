@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { formatDate } from "@/lib/dates";
-import { canOpenProgram } from "@/lib/permissions";
+import { canOpenProgram, canImportPlan, roleIn } from "@/lib/permissions";
 import { rollup, rag, pct } from "@/lib/progress";
 import { Rag, Bar } from "@/components/Shell";
 
@@ -20,6 +20,8 @@ export default async function ProgramPage({ params }: { params: Promise<{ code: 
     },
   });
   if (!p || !canOpenProgram(user, p.id)) notFound();
+  const role = roleIn(user, p.id);
+  const canImport = !!role && canImportPlan(role);
   const asOf = p.reportDate ?? new Date();
   const all = p.streams.flatMap((s) => s.modules.flatMap((m) => m.tasks));
   const r = rollup(all, asOf);
@@ -28,7 +30,13 @@ export default async function ProgramPage({ params }: { params: Promise<{ code: 
   return (
     <>
       <div className="crumbs"><Link href="/programs">Programs</Link> › {p.code}</div>
-      <h1>{p.number} · {p.name}</h1>
+      <div className="page-head">
+        <h1>{p.number} · {p.name}</h1>
+        <span className="actions">
+          <Link className="btn" href={`/programs/${p.code}/grid`}>Plan Grid</Link>
+          {canImport && <Link className="btn" href={`/programs/${p.code}/import`}>Import Plan</Link>}
+        </span>
+      </div>
       <p className="muted">{p.customer?.name} · {p.portfolio.name} · As of {formatDate(asOf)}</p>
 
       <div className="tiles">
