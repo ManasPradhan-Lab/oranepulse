@@ -10,7 +10,7 @@ import { canCreateProgram, canManageProgram, isOrgWide, roleIn } from "@/lib/per
 import { allSettings, setSetting } from "@/lib/settings";
 import { purgeProjectLog } from "@/lib/projectLog";
 import { nextProjectNumber } from "@/lib/refs";
-import { parseDateInput } from "@/lib/dates";
+import { formatDate, parseDateInput } from "@/lib/dates";
 
 const Input = z.object({
   name: z.string().trim().min(2, "Enter a program name.").max(120),
@@ -113,4 +113,35 @@ export async function closeProgram(form: FormData) {
   await db.auditLog.create({ data: { action: "PROGRAM_CLOSED", userId: user.id, entity: "Program", entityId: program.id, detail: { purgedLogRows: purged } } });
   revalidatePath(`/programs/${code}`);
   redirect(`/programs/${encodeURIComponent(code)}/settings?closed=${purged}`);
+}
+
+// ---------------------------------------------------------------- milestones (due date and weight)
+export async function saveMilestones(form: FormData) {
+  const code = String(form.get("program") ?? "");
+  const { user, program } = await managedProgram(code);
+  const ms = await db.milestone.findMany({ where: { programId: program.id } });
+  const back = (q: string): never => redirect(`/programs/${encodeURIComponent(code)}/milestones?${q}`);
+  const changes: { id: string; ref: string | null; data: { due?: Date | null; weightPct?: number | null }; text: string[] }[] = [];
+  for (const m of ms) {
+    const dueRaw = form.get(`due:${m.id}`), wRaw = form.get(`w:${m.id}`);
+    const c: (typeof changes)[number] = { id: m.id, ref: m.ref, data: {}, text: [] };
+    if (dueRaw != null) {
+      const due = String(dueRaw) ? parseDateInput(String(dueRaw)) : null;
+      if (String(dueRaw) && !due) back(`e=${encodeURIComponent(`${m.code}: due date not understood`)}`);
+      if ((due?.getTime() ?? null) !== (m.due?.getTime() ?? null)) { c.data.due = due; c.text.push(`due ${m.due ? formatDate(m.due) : "blank"} → ${due ? formatDate(due) : "blank"}`); }
+    }
+    if (wRaw != null) {
+      const w = String(wRaw).trim() === "" ? null : Number(String(wRaw).replace("%", ""));
+      if (w != null && (!Number.isFinite(w) || w < 0 || w > 100)) back(`e=${encodeURIComponent(`${m.code}: weight must be 0 to 100`)}`);
+      if (w !== (m.weightPct ?? null)) { c.data.weightPct = w; c.text.push(`weight ${m.weightPct ?? "default"}% → ${w ?? "default"}%`); }
+    }
+    if (c.text.length) changes.push(c);
+  }
+  await db.$transaction(changes.map((c) => db.milestone.update({ where: { id: c.id }, data: c.data })));
+  for (const c of changes) {
+    const m = ms.find((x) => x.id === c.id)!;
+    await audit("MILESTONE_UPDATED", { userId: user.id, entity: "Milestone", entityId: c.id, programId: program.id, ref: c.ref ?? m.code, summary: `changed milestone ${c.ref ?? m.code}: ${c.text.join(", ")}` });
+  }
+  revalidatePath(`/programs/${code}/milestones`);
+  back(`saved=${changes.length}`);
 }

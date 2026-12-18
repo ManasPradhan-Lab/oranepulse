@@ -38,6 +38,8 @@ export default async function ProgramPage({ params }: { params: Promise<{ code: 
         <h1>{p.number} · {p.name}</h1>
         <span className="actions">
           <Link className="btn" href={`/programs/${p.code}/grid`}>Plan Grid</Link>
+          <Link className="btn" href={`/programs/${p.code}/timeline`}>Timeline</Link>
+          <Link className="btn" href={`/programs/${p.code}/milestones`}>Milestones</Link>
           {canImport && <Link className="btn" href={`/programs/${p.code}/import`}>Import Plan</Link>}
           {canLog && <Link className="btn" href={`/programs/${p.code}/log`}>Project Log</Link>}
           {canManage && <Link className="btn" href={`/programs/${p.code}/settings`}>Settings</Link>}

@@ -27,6 +27,7 @@ const RESOLVE: Record<string, Lookup> = {
   Meeting: async (id) => db.meeting.findUnique({ where: { id }, select: { programId: true, ref: true } }),
   Ticket: async (id) => db.ticket.findUnique({ where: { id }, select: { programId: true, ref: true } }),
   ChangeRequest: async (id) => db.changeRequest.findUnique({ where: { id }, select: { programId: true, ref: true } }),
+  Milestone: async (id) => db.milestone.findUnique({ where: { id }, select: { programId: true, ref: true } }),
   ImportJob: async (id) => db.importJob.findUnique({ where: { id }, select: { programId: true } }),
 };
 
