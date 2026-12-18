@@ -84,3 +84,45 @@ td.indent { padding-left: 24px; } td.indent2 { padding-left: 44px; }
 .stack { display: flex; flex-direction: column; gap: 10px; }
 .stack label { color: var(--text2); font-size: 12px; font-weight: 600; display: inline-flex; gap: 6px; align-items: center; }
 .ok { color: var(--g); margin: 0 0 8px; }
+
+/* ==== AMS (tickets, Change Board) ==== */
+.loz.purple { background: #eae6ff; color: #403294; }
+.pri { font-weight: 700; font-size: 12px; white-space: nowrap; }
+.pri.P1 { color: var(--r); } .pri.P2 { color: #c25100; } .pri.P3 { color: var(--link); } .pri.P4 { color: var(--muted); }
+.ref { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: #f1f2f4; border-radius: 3px; padding: 1px 5px; white-space: nowrap; }
+.toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.toolbar .sp { flex: 1; }
+.toolbar select, .toolbar input[type=text], .toolbar input[type=search] { font: inherit; border: 1px solid var(--border); border-radius: 3px; padding: 5px 8px; }
+.btn.small { padding: 3px 8px; font-size: 12px; }
+a.btn { display: inline-block; } a.btn:hover { text-decoration: none; }
+tr.click:hover td { background: var(--sel); }
+.slabar { display: block; width: 100%; max-width: 420px; height: 8px; background: var(--row); border-radius: 4px; overflow: hidden; margin: 6px 0 2px; }
+.slabar i { display: block; height: 100%; background: var(--g); }
+.slabar.A i { background: var(--a); } .slabar.R i { background: var(--r); } .slabar.N i { background: var(--n); }
+.msg { border: 1px solid var(--border); border-radius: 3px; padding: 10px 12px; margin: 8px 0; background: #fff; }
+.msg.int { background: #fffae6; border-color: #f5cd47; }
+.msg header { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
+.msg header b { color: var(--text); font-size: 13px; }
+.msg p { margin: 6px 0 0; white-space: pre-wrap; }
+.stack textarea, .stack input[type=text], .stack input[type=email], .stack input[type=number], .stack select, .field input, .field select, .field textarea {
+  font: inherit; border: 1px solid var(--border); border-radius: 3px; padding: 6px 8px; width: 100%; font-weight: 400; color: var(--text);
+}
+.field { display: flex; flex-direction: column; gap: 4px; margin: 0 0 10px; }
+.field > span { font-size: 12px; font-weight: 600; color: var(--text2); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 12px; }
+.board { display: grid; grid-template-columns: repeat(5, minmax(200px, 1fr)); gap: 10px; overflow-x: auto; }
+.board .col { background: #f1f2f4; border-radius: 3px; padding: 8px; min-height: 120px; }
+.board .col > header { display: flex; justify-content: space-between; font-weight: 600; font-size: 12px; text-transform: uppercase; color: var(--text2); margin-bottom: 8px; }
+.card { display: block; background: #fff; border: 1px solid var(--border); border-radius: 3px; padding: 8px 10px; margin-bottom: 8px; color: var(--text); }
+.card:hover { border-color: var(--link); text-decoration: none; }
+.card .t { font-weight: 600; margin: 4px 0; }
+.stepper { display: flex; flex-wrap: wrap; gap: 0; margin: 10px 0; }
+.stepper span { font-size: 11px; padding: 4px 10px 4px 14px; background: #f1f2f4; color: var(--muted); clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%, 8px 50%); margin-right: -4px; }
+.stepper span.d { background: #e3fcef; color: #006644; } .stepper span.c { background: var(--link); color: #fff; font-weight: 600; }
+.note { background: #f7f8f9; border-left: 3px solid var(--link); padding: 8px 10px; margin: 8px 0; font-size: 13px; }
+details.import { display: inline-block; position: relative; }
+details.import > summary { list-style: none; cursor: pointer; }
+details.import > div { position: absolute; right: 0; z-index: 4; background: #fff; border: 1px solid var(--border); border-radius: 3px; padding: 12px; width: 340px; box-shadow: 0 4px 12px rgba(9,30,66,.15); }
+@media (max-width: 760px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+.stack .field { display: flex; align-items: stretch; }
