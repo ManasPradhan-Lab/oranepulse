@@ -6,7 +6,7 @@
 // - Customers have no vault.
 import type { Role } from "@prisma/client";
 import { isCustomer, roleIn } from "@/lib/permissions";
-import { parseCsv } from "@/lib/csv";
+import { parseCsvRecords } from "@/lib/csv";
 
 type U = { id: string; orgRole: Role; memberships: { programId: string; role: Role }[] };
 
@@ -50,5 +50,5 @@ export function registerFlag(e: { status: string; expiresOn: Date | null }, user
 }
 
 /** Register CSV (template columns: Person Email, Person Name, System, Login ID, Status, Expires On, Program Code, Note). */
-export const parseRegisterCsv = parseCsv;
+export const parseRegisterCsv = parseCsvRecords;
 export const REGISTER_TEMPLATE = "Person Email,Person Name,System,Login ID,Status,Expires On,Program Code,Note\nshivam@pulse.local,Shivam Kumar,SAP QAS,SHIVAMK,Active,2027-03-31,EEP,\n";
