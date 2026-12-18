@@ -1,26 +1,56 @@
-import Image from "next/image";
-import { signIn } from "./actions";
+import Link from "next/link";
+import { AuthCard } from "@/components/AuthCard";
+import { signIn, sendCode, signInWithCode } from "./actions";
 
 export const metadata = { title: "Sign In · Orane Pulse" };
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ e?: string; next?: string }> }) {
-  const { e, next } = await searchParams;
+type SP = { e?: string; next?: string; mode?: string; email?: string; sent?: string };
+const ERR: Record<string, string> = {
+  bad: "Email or password is not right.",
+  code: "That code is not right or has expired. Check the latest email, or send a new code.",
+  locked: "Too many tries. Wait 15 minutes, or reset your password.",
+};
+
+export default async function LoginPage({ searchParams }: { searchParams: Promise<SP> }) {
+  const { e, next = "", mode, email = "", sent } = await searchParams;
+  const code = mode === "code";
+  const tab = (m: "password" | "code", label: string) => (
+    <Link className={(m === "code") === code ? "on" : ""} href={`/login?${new URLSearchParams({ ...(m === "code" ? { mode: "code" } : {}), email, next })}`}>{label}</Link>
+  );
   return (
-    <main className="login">
-      <form action={signIn} className="login-card">
-        <div className="brand">
-          <Image src="/orane-logo.png" alt="Orane" width={120} height={29} priority />
-          <span className="brand-sep" />
-          <b>Pulse</b>
-        </div>
-        <h1>Sign In to Delivery Hub</h1>
-        {e && <p className="err">Email or password is not right.</p>}
-        <label>Work Email<input name="email" type="email" required autoComplete="username" /></label>
-        <label>Password<input name="password" type="password" required autoComplete="current-password" /></label>
-        <input type="hidden" name="next" value={next || "/"} />
-        <button className="btn primary" type="submit">Sign In</button>
-        <p className="muted small">Email one-time code and Request Access come next.</p>
-      </form>
-    </main>
+    <AuthCard title="Sign In to Delivery Hub">
+      <div className="tabs">{tab("password", "Password")}{tab("code", "Email Code")}</div>
+      {e && <p className="err">{ERR[e] ?? ERR.bad}</p>}
+      {!code && (
+        <form action={signIn}>
+          <label>Work Email<input name="email" type="email" required autoComplete="username" defaultValue={email} /></label>
+          <label>Password<input name="password" type="password" required autoComplete="current-password" /></label>
+          <input type="hidden" name="next" value={next} />
+          <button className="btn primary" type="submit">Sign In</button>
+        </form>
+      )}
+      {code && !sent && (
+        <form action={sendCode}>
+          <label>Work Email<input name="email" type="email" required autoComplete="username" defaultValue={email} /></label>
+          <input type="hidden" name="purpose" value="LOGIN" />
+          <input type="hidden" name="next" value={next} />
+          <button className="btn primary" type="submit">Email Me a Code</button>
+        </form>
+      )}
+      {code && sent && (
+        <form action={signInWithCode}>
+          <p className="muted small">If {email} has an account, a 6-digit code is on its way. It works once, for 10 minutes.</p>
+          <input type="hidden" name="email" value={email} />
+          <label>6-Digit Code<input name="code" inputMode="numeric" pattern="\d{6}" maxLength={6} required autoComplete="one-time-code" autoFocus /></label>
+          <input type="hidden" name="next" value={next} />
+          <button className="btn primary" type="submit">Sign In</button>
+          <Link className="small" href={`/login?${new URLSearchParams({ mode: "code", email, next })}`}>Send a new code</Link>
+        </form>
+      )}
+      <p className="small links">
+        <Link href={`/login/reset?${new URLSearchParams({ email })}`}>Forgot Password?</Link>
+        <Link href="/request-access">Request Access</Link>
+      </p>
+    </AuthCard>
   );
 }

@@ -2,11 +2,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { formatDate } from "@/lib/dates";
 import { canOpenProgram } from "@/lib/permissions";
 import { rollup, pct, expectedPct } from "@/lib/progress";
 import { Lozenge } from "@/components/Shell";
 
-const d = (x: Date | null) => x?.toISOString().slice(0, 10) ?? "";
+const d = (x: Date | null) => formatDate(x);
 
 export default async function ModulePage({ params }: { params: Promise<{ code: string; module: string }> }) {
   const { code, module } = await params;

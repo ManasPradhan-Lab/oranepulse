@@ -46,22 +46,28 @@ enum TaskSide {
 }
 
 model User {
-  id           String       @id @default(cuid())
-  email        String       @unique
-  name         String
-  passwordHash String?
-  orgRole      Role // default role across the org (CEO, CFO, ADMIN ... or the person's usual role)
-  title        String?
-  customerId   String?
-  customer     Customer?    @relation(fields: [customerId], references: [id])
-  active       Boolean      @default(true)
-  createdAt    DateTime     @default(now())
-  memberships  Membership[]
-  favorites    Favorite[]
-  quickLinks   QuickLink[]
-  pushTokens   PushToken[]
-  tasksOwned   Task[]       @relation("TaskOwner")
-  resource     Resource?
+  id              String          @id @default(cuid())
+  email           String          @unique
+  name            String
+  passwordHash    String?
+  orgRole         Role // default role across the org (CEO, CFO, ADMIN ... or the person's usual role)
+  title           String?
+  customerId      String?
+  customer        Customer?       @relation(fields: [customerId], references: [id])
+  active          Boolean         @default(true)
+  /// Bumped on password reset or deactivation; sessions signed with an older value stop working.
+  sessionVersion  Int             @default(0)
+  createdAt       DateTime        @default(now())
+  memberships     Membership[]
+  favorites       Favorite[]
+  quickLinks      QuickLink[]
+  pushTokens      PushToken[]
+  tasksOwned      Task[]          @relation("TaskOwner")
+  tasksCoOwned    Task[]          @relation("TaskCoOwner")
+  resource        Resource?
+  otpCodes        OtpCode[]
+  auditLogs       AuditLog[]
+  accessDecisions AccessRequest[] @relation("AccessDecider")
 }
 
 /// Role is per program membership (design note section 3).
@@ -92,30 +98,40 @@ model Customer {
 }
 
 model Program {
-  id            String       @id
-  number        Int          @unique // 4-digit project number: 1xxx Product Dev, 2xxx Digital Transformation, 3xxx AMS, 4xxx Internal
-  code          String       @unique
-  name          String
-  type          ProgramType  @default(PROJECT)
-  portfolioId   String
-  customerId    String?
-  start         DateTime?
-  end           DateTime?
-  contractValue Decimal?     @db.Decimal(14, 2)
-  currency      String       @default("USD")
-  reportDate    DateTime?
-  ragGreen      Float        @default(-0.05)
-  ragAmber      Float        @default(-0.15)
-  portfolio     Portfolio    @relation(fields: [portfolioId], references: [id])
-  customer      Customer?    @relation(fields: [customerId], references: [id])
-  streams       Stream[]
-  milestones    Milestone[]
-  memberships   Membership[]
-  dependencies  Dependency[]
-  risks         Risk[]
-  quickLinks    QuickLink[]
-  allocations   Allocation[]
-  sequences     Sequence[]
+  id             String          @id
+  number         Int             @unique // 4-digit project number; first digit = ProjectType.digit (see src/lib/refs.ts)
+  code           String          @unique
+  name           String
+  type           ProgramType     @default(PROJECT)
+  portfolioId    String
+  customerId     String?
+  start          DateTime?
+  end            DateTime?
+  contractValue  Decimal?        @db.Decimal(14, 2)
+  currency       String          @default("USD")
+  reportDate     DateTime?
+  ragGreen       Float           @default(-0.05)
+  ragAmber       Float           @default(-0.15)
+  portfolio      Portfolio       @relation(fields: [portfolioId], references: [id])
+  customer       Customer?       @relation(fields: [customerId], references: [id])
+  streams        Stream[]
+  milestones     Milestone[]
+  memberships    Membership[]
+  dependencies   Dependency[]
+  risks          Risk[]
+  quickLinks     QuickLink[]
+  allocations    Allocation[]
+  sequences      Sequence[]
+  openItems      OpenItem[]
+  customFields   CustomField[]
+  lifecycles     Lifecycle[]
+  accessRequests AccessRequest[]
+}
+
+/// Engagement type = first digit of Program.number (Manas, 18 Dec). Names are editable in Admin > Numbering.
+model ProjectType {
+  digit Int    @id // 1..9
+  name  String
 }
 
 /// Reference numbering: <program number>-<CODE>-<seq>, e.g. 2001-TSK-0042. Never resets.
@@ -129,41 +145,45 @@ model Sequence {
 }
 
 model Stream {
-  id        String   @id
-  programId String
-  name      String
-  weightPct Float    @default(0)
-  program   Program  @relation(fields: [programId], references: [id], onDelete: Cascade)
-  modules   Module[]
-  milestones Milestone[]
+  id           String        @id
+  programId    String
+  name         String
+  weightPct    Float         @default(0)
+  program      Program       @relation(fields: [programId], references: [id], onDelete: Cascade)
+  modules      Module[]
+  milestones   Milestone[]
+  deliverables Deliverable[]
 }
 
 model Module {
-  id        String  @id
-  streamId  String
-  code      String
-  name      String
-  weightPct Float   @default(0)
-  leadId    String?
-  stream    Stream  @relation(fields: [streamId], references: [id], onDelete: Cascade)
-  tasks     Task[]
-  frds      Frd[]
+  id         String      @id
+  streamId   String
+  code       String
+  name       String
+  weightPct  Float       @default(0)
+  leadId     String?
+  stream     Stream      @relation(fields: [streamId], references: [id], onDelete: Cascade)
+  tasks      Task[]
+  frds       Frd[]
+  scopeItems ScopeItem[]
 }
 
 model Milestone {
-  id        String    @id
-  programId String
-  streamId  String?
-  code      String
-  name      String
-  due       DateTime?
-  value     Decimal?  @db.Decimal(14, 2)
-  weightPct Float?
-  status    String?
-  program   Program   @relation(fields: [programId], references: [id], onDelete: Cascade)
-  stream    Stream?   @relation(fields: [streamId], references: [id])
-  tasks     Task[]
-  gaps      Gap[]
+  id           String        @id
+  programId    String
+  streamId     String?
+  code         String
+  name         String
+  due          DateTime?
+  value        Decimal?      @db.Decimal(14, 2)
+  weightPct    Float?
+  status       String?
+  ref          String?       @unique // e.g. 2001-MS-SAP-M1
+  program      Program       @relation(fields: [programId], references: [id], onDelete: Cascade)
+  stream       Stream?       @relation(fields: [streamId], references: [id])
+  tasks        Task[]
+  gaps         Gap[]
+  deliverables Deliverable[]
 }
 
 model Frd {
@@ -177,48 +197,58 @@ model Frd {
 }
 
 model Gap {
-  id          String     @id
-  frdId       String
-  gapCode     String
-  title       String
-  milestoneId String?
-  stage       String     @default("NOT_STARTED")
-  owner       String?
-  frd         Frd        @relation(fields: [frdId], references: [id], onDelete: Cascade)
-  milestone   Milestone? @relation(fields: [milestoneId], references: [id])
-  tasks       TaskGap[]
+  id           String     @id
+  frdId        String
+  gapCode      String
+  title        String
+  milestoneId  String?
+  stage        String     @default("NOT_STARTED") // NOT_STARTED IN_DEV DEV_DONE UNIT_TESTED DEMO_DONE IN_UAT SIGNED_OFF DOCS_DONE
+  owner        String?
+  sourceStatus String?
+  gapType      String?
+  deliveredBy  String?
+  due          DateTime?
+  frd          Frd        @relation(fields: [frdId], references: [id], onDelete: Cascade)
+  milestone    Milestone? @relation(fields: [milestoneId], references: [id])
+  tasks        TaskGap[]
 }
 
 model Task {
-  id           String     @id
-  ref          String?    @unique // e.g. 2001-TSK-0042
-  parentId     String?
-  depth        Int        @default(0) // 0..2, max 3 levels
-  moduleId     String
-  milestoneId  String?
-  kind         String     @default("TASK") // SECTION | TASK
-  itemType     String     @default("TASK")
-  title        String
-  detail       String?
-  ownerId      String?
-  ownerName    String?
-  side         TaskSide   @default(INTERNAL)
-  plannedStart DateTime?
-  plannedEnd   DateTime?
-  actualStart  DateTime?
-  actualEnd    DateTime?
-  effortDays   Float?
-  pctComplete  Float      @default(0)
-  status       TaskStatus @default(NOT_STARTED)
-  sortOrder    Int        @default(0)
-  custom       Json?      // custom_1..custom_10, labels per program
-  parent       Task?      @relation("TaskTree", fields: [parentId], references: [id])
-  children     Task[]     @relation("TaskTree")
-  module       Module     @relation(fields: [moduleId], references: [id], onDelete: Cascade)
-  milestone    Milestone? @relation(fields: [milestoneId], references: [id])
-  owner        User?      @relation("TaskOwner", fields: [ownerId], references: [id])
-  gaps         TaskGap[]
-  links        TaskLink[]
+  id            String       @id
+  ref           String?      @unique // e.g. 2001-TSK-0042
+  parentId      String?
+  depth         Int          @default(0) // 0..2, max 3 levels
+  moduleId      String
+  milestoneId   String?
+  kind          String       @default("TASK") // SECTION | TASK
+  itemType      String       @default("TASK") // TASK | DEV_OBJECT | TRAINING | DOC | TEST
+  lifecycleStep String? // step code from Lifecycle for non-TASK item types, e.g. "10"
+  activityCode  String?
+  sourceStatus  String?
+  coOwnerId     String?
+  title         String
+  detail        String?
+  ownerId       String?
+  ownerName     String?
+  side          TaskSide     @default(INTERNAL)
+  plannedStart  DateTime?
+  plannedEnd    DateTime?
+  actualStart   DateTime?
+  actualEnd     DateTime?
+  effortDays    Float?
+  pctComplete   Float        @default(0)
+  status        TaskStatus   @default(NOT_STARTED)
+  sortOrder     Int          @default(0)
+  custom        Json? // custom_1..custom_10, labels per program
+  parent        Task?        @relation("TaskTree", fields: [parentId], references: [id])
+  children      Task[]       @relation("TaskTree")
+  module        Module       @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  milestone     Milestone?   @relation(fields: [milestoneId], references: [id])
+  owner         User?        @relation("TaskOwner", fields: [ownerId], references: [id])
+  coOwner       User?        @relation("TaskCoOwner", fields: [coOwnerId], references: [id])
+  dependencies  Dependency[]
+  gaps          TaskGap[]
+  links         TaskLink[]
 
   @@index([moduleId])
   @@index([milestoneId])
@@ -244,21 +274,35 @@ model TaskLink {
 }
 
 model Dependency {
-  id          String    @id
-  programId   String
-  module      String?
-  description String?
-  itemsCovered String?
-  ownerSide   String?
-  owner       String?
-  neededBy    DateTime?
-  status      String    @default("OPEN")
-  program     Program   @relation(fields: [programId], references: [id], onDelete: Cascade)
+  id             String    @id
+  ref            String?   @unique // e.g. 2001-DEP-001
+  programId      String
+  taskId         String? // the task this dependency blocks, if known
+  stream         String?
+  module         String?
+  description    String?
+  itemsCovered   String?
+  linkedGapCodes String[]
+  requestType    String?
+  ownerSide      String? // CUSTOMER | INTERNAL | CONTRACTOR
+  owner          String?
+  internalOwner  String?
+  customerOwner  String?
+  raisedOn       DateTime?
+  neededBy       DateTime?
+  status         String    @default("OPEN") // OPEN | CLOSED
+  log            String?
+  program        Program   @relation(fields: [programId], references: [id], onDelete: Cascade)
+  task           Task?     @relation(fields: [taskId], references: [id], onDelete: SetNull)
 }
 
 model Risk {
   id         String  @id
+  ref        String? @unique // e.g. 2001-RSK-001
   programId  String
+  module     String?
+  ownerName  String?
+  status     String  @default("Open")
   area       String?
   title      String
   severity   String?
@@ -318,4 +362,118 @@ model PushToken {
   userId    String
   createdAt DateTime @default(now())
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Decisions and open questions (EEP "Open Items").
+model OpenItem {
+  id            String  @id
+  programId     String
+  area          String?
+  title         String
+  impact        String?
+  owner         String?
+  neededBy      String? // free text in the workbook, e.g. "Before UAT"
+  linkedGapCode String?
+  status        String  @default("Open")
+  program       Program @relation(fields: [programId], references: [id], onDelete: Cascade)
+}
+
+model Deliverable {
+  id              String     @id
+  streamId        String?
+  milestoneId     String?
+  title           String
+  planLink        String?
+  buildStatus     String?
+  customerSignoff String?
+  evidence        String?
+  stream          Stream?    @relation(fields: [streamId], references: [id], onDelete: Cascade)
+  milestone       Milestone? @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+}
+
+/// Contract scope lines (EEP "Detailed Scope").
+model ScopeItem {
+  id          String  @id
+  moduleId    String
+  processArea String?
+  processCode String?
+  title       String
+  detail      String?
+  type        String?
+  ownerName   String?
+  source      String  @default("CONTRACT") // CONTRACT | ADD_IN
+  status      String  @default("OPEN")
+  module      Module  @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+}
+
+/// Configurable status flow per item type, e.g. the 15-step RICEFW flow. steps = [{code,label,pct,exit_criteria}]
+model Lifecycle {
+  id        String  @id @default(cuid())
+  programId String
+  itemType  String
+  steps     Json
+  program   Program @relation(fields: [programId], references: [id], onDelete: Cascade)
+
+  @@unique([programId, itemType])
+}
+
+/// Labels for Task.custom slots 1..10 per program.
+model CustomField {
+  programId String
+  slot      Int
+  label     String
+  type      String  @default("text")
+  program   Program @relation(fields: [programId], references: [id], onDelete: Cascade)
+
+  @@id([programId, slot])
+}
+
+/// Email one-time codes for sign-in and password reset. Only a hash is stored. 6 digits, 10 minutes, single use.
+model OtpCode {
+  id        String    @id @default(cuid())
+  userId    String
+  purpose   String // LOGIN | RESET
+  codeHash  String
+  expiresAt DateTime
+  attempts  Int       @default(0)
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
+}
+
+/// "Request Access" from the sign-in screen. Approved by the program's Program Manager or Admin (rules in src/lib/permissions.ts).
+model AccessRequest {
+  id          String    @id @default(cuid())
+  name        String
+  email       String
+  side        String // ORANE | CUSTOMER | CONTRACTOR
+  programId   String?
+  roleWanted  Role
+  reason      String?
+  status      String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  decidedById String?
+  decidedAt   DateTime?
+  comment     String?
+  createdAt   DateTime  @default(now())
+  program     Program?  @relation(fields: [programId], references: [id], onDelete: SetNull)
+  decidedBy   User?     @relation("AccessDecider", fields: [decidedById], references: [id])
+
+  @@index([status])
+}
+
+/// Who did what, for sign-in events and sensitive changes.
+model AuditLog {
+  id       String   @id @default(cuid())
+  at       DateTime @default(now())
+  userId   String?
+  action   String // e.g. SIGN_IN, SIGN_IN_FAILED, OTP_SENT, ACCESS_APPROVED
+  entity   String?
+  entityId String?
+  detail   Json?
+  user     User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entity, entityId])
+  @@index([at])
 }

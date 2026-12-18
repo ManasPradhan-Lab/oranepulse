@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { formatDate } from "@/lib/dates";
 import { programScope } from "@/lib/permissions";
 import { Lozenge } from "@/components/Shell";
 
@@ -29,7 +30,7 @@ export default async function MyPulse() {
                 <td><Link href={`/tasks/${t.id}`}>{t.ref}</Link></td>
                 <td><Link href={`/tasks/${t.id}`}>{t.title}</Link></td>
                 <td>{t.module.code}</td>
-                <td>{t.plannedEnd?.toISOString().slice(0, 10)}</td>
+                <td>{formatDate(t.plannedEnd)}</td>
                 <td><Lozenge s="LATE" /></td>
               </tr>
             ))}
