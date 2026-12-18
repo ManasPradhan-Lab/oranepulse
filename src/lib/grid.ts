@@ -1,0 +1,144 @@
+// Task grid (M1): one master task sheet per program; module/stream "sheets" are views of it (Manas 18 Dec).
+// Pure helpers shared by the client grid and the server save action: columns, cell parsing, TSV, tree order.
+import { formatDate, isoDate, parseDateInput } from "./dates";
+
+export type GridStatus = "NOT_STARTED" | "IN_PROGRESS" | "ON_HOLD" | "COMPLETE";
+export type GridRow = {
+  id: string; ref: string | null; kind: "SECTION" | "TASK"; parentId: string | null; depth: number;
+  streamId: string; moduleId: string; moduleCode: string; title: string;
+  owner: string | null; ownerId: string | null; milestone: string | null;
+  plannedStart: string | null; plannedEnd: string | null; actualStart: string | null; actualEnd: string | null; // ISO yyyy-mm-dd
+  pct: number; status: GridStatus; gaps: string; sortOrder: number;
+};
+export type ColKey = "ref" | "title" | "module" | "owner" | "milestone" | "plannedStart" | "plannedEnd" | "actualStart" | "actualEnd" | "pct" | "status" | "gaps";
+export type Col = { key: ColKey; label: string; width: number; edit: boolean; sectionEdit?: boolean };
+
+export const COLS: Col[] = [
+  { key: "ref", label: "Ref", width: 120, edit: false },
+  { key: "title", label: "Task", width: 380, edit: true, sectionEdit: true },
+  { key: "module", label: "Module", width: 72, edit: false },
+  { key: "owner", label: "Owner", width: 150, edit: true },
+  { key: "milestone", label: "MS", width: 52, edit: true },
+  { key: "plannedStart", label: "Planned Start", width: 104, edit: true },
+  { key: "plannedEnd", label: "Planned End", width: 104, edit: true },
+  { key: "actualStart", label: "Actual Start", width: 104, edit: true },
+  { key: "actualEnd", label: "Actual End", width: 104, edit: true },
+  { key: "pct", label: "%", width: 56, edit: true },
+  { key: "status", label: "Status", width: 110, edit: true },
+  { key: "gaps", label: "Gaps", width: 180, edit: false },
+];
+export const DATE_COLS: ColKey[] = ["plannedStart", "plannedEnd", "actualStart", "actualEnd"];
+export const MAX_DEPTH = 2; // three levels: 0, 1, 2
+
+export const STATUS_LABEL: Record<GridStatus, string> = { NOT_STARTED: "Not Started", IN_PROGRESS: "In Progress", ON_HOLD: "On Hold", COMPLETE: "Complete" };
+
+export function parseStatus(s: string): GridStatus | null {
+  const k = s.trim().toLowerCase().replace(/[^a-z]/g, "");
+  if (!k) return null;
+  if (["notstarted", "ns", "new", "open", "todo", "planned"].includes(k)) return "NOT_STARTED";
+  if (["inprogress", "ip", "wip", "started", "ongoing", "progress"].includes(k)) return "IN_PROGRESS";
+  if (["onhold", "hold", "oh", "blocked", "paused"].includes(k)) return "ON_HOLD";
+  if (["complete", "completed", "done", "closed", "c", "d"].includes(k)) return "COMPLETE";
+  return null;
+}
+
+/** Display text of a cell (also what Copy puts on the clipboard). */
+export function cellText(r: GridRow, k: ColKey): string {
+  switch (k) {
+    case "module": return r.moduleCode;
+    case "pct": return r.kind === "SECTION" ? "" : `${Math.round(r.pct * 100)}`;
+    case "status": return r.kind === "SECTION" ? "" : STATUS_LABEL[r.status];
+    case "plannedStart": case "plannedEnd": case "actualStart": case "actualEnd": {
+      const v = r[k]; return v ? formatDate(new Date(v + "T00:00:00Z")) : "";
+    }
+    default: return (r[k] as string | null) ?? "";
+  }
+}
+
+export type Patch = Partial<Pick<GridRow, "title" | "owner" | "milestone" | "plannedStart" | "plannedEnd" | "actualStart" | "actualEnd" | "pct" | "status">>;
+
+/** Parses typed or pasted text for one cell. Returns the patch, or an error message. Empty text clears the cell. */
+export function parseCell(k: ColKey, text: string, today = new Date()): { patch: Patch } | { error: string } {
+  const t = text.trim();
+  switch (k) {
+    case "title": return t ? { patch: { title: t.slice(0, 500) } } : { error: "Task name cannot be empty." };
+    case "owner": return { patch: { owner: t || null } };
+    case "milestone": return { patch: { milestone: t ? t.toUpperCase() : null } };
+    case "plannedStart": case "plannedEnd": case "actualStart": case "actualEnd": {
+      if (!t) return { patch: { [k]: null } };
+      const d = parseDateInput(t, today);
+      return d ? { patch: { [k]: isoDate(d) } } : { error: `"${t}" is not a date. Type DDMM, e.g. 1812.` };
+    }
+    case "pct": {
+      if (!t) return { patch: { pct: 0 } };
+      const n = Number(t.replace("%", ""));
+      if (!Number.isFinite(n) || n < 0 || n > 100) return { error: "% must be 0 to 100." };
+      return { patch: { pct: n / 100 } };
+    }
+    case "status": {
+      if (!t) return { patch: { status: "NOT_STARTED" } };
+      const s = parseStatus(t);
+      return s ? { patch: { status: s } } : { error: `"${t}" is not a status (Not Started, In Progress, On Hold, Complete).` };
+    }
+    default: return { error: "This column cannot be edited." };
+  }
+}
+
+/** Keeps % and status consistent, like the task form: 100% = Complete; Complete = 100%; % > 0 starts a task. */
+export function normalize(r: GridRow, changed: Patch, today: string): Patch {
+  const out: Patch = { ...changed };
+  let pct = changed.pct ?? r.pct;
+  let status: GridStatus = changed.status ?? r.status;
+  if (changed.status === "COMPLETE") pct = 1;
+  else if (changed.status && changed.pct == null && r.pct >= 1) pct = 0.9;
+  if (pct >= 1) status = "COMPLETE";
+  else if (pct > 0 && status === "NOT_STARTED") status = "IN_PROGRESS";
+  else if (status === "COMPLETE" && pct < 1) status = "IN_PROGRESS";
+  if (pct !== r.pct) out.pct = pct;
+  if (status !== r.status) out.status = status;
+  if (status === "COMPLETE" && !r.actualEnd && changed.actualEnd === undefined) out.actualEnd = today;
+  if (status !== "NOT_STARTED" && !r.actualStart && changed.actualStart === undefined) out.actualStart = r.plannedStart && r.plannedStart < today ? r.plannedStart : today;
+  return out;
+}
+
+/** Problems a row would have after a change (shown before saving, checked again on the server). */
+export function rowErrors(r: Pick<GridRow, "plannedStart" | "plannedEnd" | "actualStart" | "actualEnd">): string[] {
+  const e: string[] = [];
+  if (r.plannedStart && r.plannedEnd && r.plannedEnd < r.plannedStart) e.push("Planned End is before Planned Start.");
+  if (r.actualStart && r.actualEnd && r.actualEnd < r.actualStart) e.push("Actual End is before Actual Start.");
+  return e;
+}
+
+/** Tab-separated text as Excel puts it on the clipboard (quoted cells may hold tabs and newlines). */
+export function parseTsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [], cell = "", q = false;
+  const s = text.replace(/\r\n?/g, "\n").replace(/\n$/, "");
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q) { if (c === '"' && s[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; }
+    else if (c === '"' && cell === "") q = true;
+    else if (c === "\t") { row.push(cell); cell = ""; }
+    else if (c === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; }
+    else cell += c;
+  }
+  row.push(cell); rows.push(row);
+  return rows;
+}
+export const toTsv = (rows: string[][]) => rows.map((r) => r.map((c) => (/[\t\n"]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join("\t")).join("\n");
+
+/** Rows in sheet order: by module order, then depth-first by sortOrder within each module, children under parents. */
+export function treeOrder<T extends { id: string; parentId: string | null; moduleId: string; sortOrder: number }>(rows: T[], moduleOrder: string[]): T[] {
+  const kids = new Map<string | null, T[]>();
+  const ids = new Set(rows.map((r) => r.id));
+  for (const r of rows) {
+    const p = r.parentId && ids.has(r.parentId) ? r.parentId : null;
+    const key = p ?? `root:${r.moduleId}`;
+    (kids.get(key) ?? kids.set(key, []).get(key)!).push(r);
+  }
+  for (const l of kids.values()) l.sort((a, b) => a.sortOrder - b.sortOrder);
+  const out: T[] = [];
+  const walk = (key: string) => { for (const r of kids.get(key) ?? []) { out.push(r); walk(r.id); } };
+  for (const m of moduleOrder) walk(`root:${m}`);
+  return out;
+}

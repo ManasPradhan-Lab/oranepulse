@@ -5,6 +5,12 @@ export type Release = { version: string; date: string; title: string; changes: s
 
 export const VERSIONS: Release[] = [
   {
+    version: "Unreleased", date: "", title: "Next",
+    changes: [
+      "Plan Grid: the program's master task sheet with module and stream views, saved views (private or shared), Excel-style editing, paste from Excel, fill down, add rows and sections, indent, sort and a milestone progress strip.",
+    ],
+  },
+  {
     version: "1.0.0", date: "2026-12-18", title: "First live build",
     changes: [
       "Sign-in with password or email code, password reset, Request Access with approvals, permission matrix per program role.",

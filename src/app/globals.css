@@ -397,3 +397,35 @@ html[data-theme="paper"] .statusbar .live { background: var(--text); }
 html[data-theme="paper"] input, html[data-theme="paper"] select, html[data-theme="paper"] textarea { background: var(--surface); color: var(--text); border-color: var(--border); }
 html[data-theme="paper"] img[src*="logo"] { filter: grayscale(1) contrast(1.1); }
 html[data-theme="paper"] * { transition: none !important; animation: none !important; }
+
+/* ==== GRID (M1): master task sheet ==== */
+.tg { display: flex; flex-direction: column; gap: 6px; }
+.tg-views { display: flex; gap: 4px; align-items: center; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.tg-views [role=tab] { font: inherit; background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 10px; color: var(--text2); cursor: pointer; }
+.tg-views [role=tab].on { color: var(--link); border-bottom-color: var(--link); font-weight: 600; }
+.tg-ms { display: grid; gap: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: 3px; padding: 4px 10px; max-height: 132px; overflow: auto; }
+.tg-ms-row { display: grid; grid-template-columns: 40px minmax(120px, 1fr) 130px 150px 16px; gap: 10px; align-items: center; font-size: 12px; height: 20px; }
+.tg-ms-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text2); }
+.tg-ms-row .bar { width: 130px; }
+.tg-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.tg-bar select { font: inherit; font-size: 13px; border: 1px solid var(--border); border-radius: 3px; padding: 4px 6px; background: var(--surface); color: var(--text); max-width: 220px; }
+.tg-msg { font-size: 12px; padding: 4px 10px; border-radius: 3px; background: #e3fcef; color: #216e4e; } .tg-msg.bad { background: #ffebe6; color: #ae2a19; }
+.tg-box { position: relative; height: calc(100vh - 330px); min-height: 320px; overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 3px; outline: none; font-size: 13px; }
+.tg-box:focus-visible { box-shadow: 0 0 0 2px var(--sel); }
+.tg-head { position: sticky; top: 0; z-index: 3; display: grid; width: max-content; min-width: 100%; height: 30px; background: var(--bg); border-bottom: 1px solid var(--border); }
+.tg-th { font: inherit; font-size: 12px; font-weight: 600; color: var(--text2); text-align: left; padding: 0 8px; border: 0; border-right: 1px solid var(--row); background: none; cursor: pointer; white-space: nowrap; overflow: hidden; }
+.tg-th:hover { color: var(--link); }
+.tg-row { position: absolute; left: 0; display: grid; width: max-content; min-width: 100%; height: 30px; border-bottom: 1px solid var(--row); }
+.tg-row.sec { background: var(--bg); font-weight: 700; }
+.tg-row.new .tg-num { box-shadow: inset 3px 0 0 var(--g); } .tg-row.err .tg-num { box-shadow: inset 3px 0 0 var(--r); background: #ffebe6; }
+.tg-num { position: sticky; left: 0; z-index: 2; background: var(--bg); color: var(--muted); font-size: 11px; text-align: right; padding: 0 6px; line-height: 30px; border-right: 1px solid var(--border); }
+.tg-cell { padding: 0 8px; line-height: 29px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-right: 1px solid var(--row); cursor: cell; user-select: none; position: relative; }
+.tg-cell.ro { color: var(--text2); } .tg-cell.ref, .tg-cell.module, .tg-cell.gaps { color: var(--muted); font-size: 12px; }
+.tg-cell.sel { background: var(--sel); } .tg-cell.act { box-shadow: inset 0 0 0 2px var(--link); }
+.tg-cell.dirty::after { content: ""; position: absolute; top: 0; right: 0; border: 4px solid transparent; border-top-color: #e2b203; border-right-color: #e2b203; }
+.tg-input { position: absolute; inset: 0; width: 100%; font: inherit; border: 2px solid var(--link); padding: 0 6px; background: var(--surface); color: var(--text); outline: none; }
+.tg-pct { display: inline-flex; align-items: center; gap: 6px; width: 100%; } .tg-pct i { display: block; height: 4px; background: var(--g); border-radius: 2px; max-width: 24px; } .tg-pct b { font-weight: 400; }
+.tg-empty { padding: 24px; } .tg-help { margin: 0; }
+html[data-theme="paper"] .tg-msg { background: var(--surface); color: var(--text); border: 1px solid var(--text2); }
+html[data-theme="paper"] .tg-cell.dirty::after { border-top-color: var(--text); border-right-color: var(--text); }
+html[data-theme="paper"] .tg-row.err .tg-num { background: var(--surface); }
