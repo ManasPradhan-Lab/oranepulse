@@ -7,6 +7,7 @@ import { NavLinks } from "./NavLinks";
 import { db } from "@/lib/db";
 import { AskPulse } from "./m6/AskPulse";
 import "@/styles/m6.css";
+import { InsightTools } from "./insight/Insight";
 
 const initials = (n: string) => n.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 
@@ -21,7 +22,7 @@ export async function Shell({ user, children }: { user: CurrentUser; children: R
           <span className="brand-sep" />
           <b>Pulse</b>
         </Link>
-        <input className="search" placeholder="Search Everything (⌘K)" aria-label="Search" />
+        <InsightTools user={user} readyHrefs={nav.filter((n) => n.ready).map((n) => n.href)} />
         <div className="top-right">
           <Link href="/notifications" className="bell" title="Notifications" aria-label={`Notifications, ${unread} unread`}>🔔{unread > 0 && <b>{unread > 99 ? "99+" : unread}</b>}</Link>
           <span className="who">

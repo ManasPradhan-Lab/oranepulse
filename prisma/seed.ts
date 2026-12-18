@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { formatRef, milestoneRef, PROJECT_TYPES, type RefCode } from "../src/lib/refs";
 import { seedM6 } from "./seed-m6";
+import { rollup } from "../src/lib/progress";
 
 const db = new PrismaClient();
 const d = JSON.parse(fs.readFileSync(path.join(__dirname, "seed-data/eep-sample.json"), "utf8"));
@@ -249,9 +250,93 @@ async function main() {
     });
 
   await seedM6(db); // M6: meetings, vault register, service account
+  await seedInsight(userIds);
 
   const n = await db.task.count();
   console.log(`Seeded 3 programs, ${n} tasks (${d.dev_object.length} RICEFW objects), ${d.gap.length} Gaps, ${d.dependency.length} dependencies, ${d.resource.length} resources, ${USERS.length} users.`);
+}
+
+// ---------------------------------------------------------------- INSIGHT (M5): money, billing, cost, progress history, links, notes
+// SAMPLE figures in INR, as in the v1 prototype (EEP 18.6 Cr, EEP AMS 4.2 Cr, FMCG 9.4 Cr). Only fills what is empty, so
+// edits made in the app survive a re-seed.
+async function seedInsight(userIds: Record<string, string>) {
+  const report = day(d.program[0].report_date)!;
+  const M = (y: number, m: number) => new Date(Date.UTC(y, m - 1, 1));
+  const money: [string, number, number][] = [[EEP.id, 186_000_000, 0.7], [AMS.id, 42_000_000, 0.72], [FMCG.id, 94_000_000, 0.72]];
+  for (const [id, value, budgetShare] of money) {
+    const p = await db.program.findUniqueOrThrow({ where: { id } });
+    if (p.contractValue == null) await db.program.update({ where: { id }, data: { contractValue: value, currency: "INR" } });
+    await db.programFinance.upsert({ where: { programId: id }, update: {}, create: { programId: id, budgetCost: Math.round(value * budgetShare), targetMarginPct: 25 } });
+  }
+
+  if (!(await db.billingEvent.count())) {
+    // EEP: each stream's share of the contract split over its dated milestones; past-due ones invoiced (M1 paid).
+    const streams = await db.stream.findMany({ where: { programId: EEP.id }, include: { milestones: { where: { due: { not: null } }, orderBy: { due: "asc" } } } });
+    for (const st of streams) {
+      const share = (186_000_000 * st.weightPct) / 100 / (st.milestones.length || 1);
+      for (const m of st.milestones) {
+        const past = m.due! < report;
+        const status = past ? (m.code === "M1" ? "PAID" : "INVOICED") : "PLANNED";
+        await db.billingEvent.create({ data: { programId: EEP.id, milestoneId: m.id, label: `${m.code} ${m.name}`, due: m.due!, amount: Math.round(share), status,
+          invoiceNo: past ? `INV-2001-${m.code}` : null, invoicedOn: past ? m.due : null, paidOn: status === "PAID" ? new Date(m.due!.getTime() + 21 * 864e5) : null } });
+      }
+    }
+    const fee = 3_500_000;
+    for (let i = 0; i < 12; i++) {
+      const due = new Date(Date.UTC(2026, 9 + i + 1, 0));
+      const status = i < 2 ? "PAID" : due < report ? "INVOICED" : "PLANNED";
+      await db.billingEvent.create({ data: { programId: AMS.id, label: `AMS fee ${due.toISOString().slice(0, 7)}`, due, amount: fee, status, invoiceNo: status !== "PLANNED" ? `INV-3001-${i + 1}` : null, invoicedOn: status !== "PLANNED" ? due : null, paidOn: status === "PAID" ? new Date(due.getTime() + 15 * 864e5) : null } });
+    }
+    const fm: [string, number, string, string][] = [["2026-11-30", 9_400_000, "PAID", "Wave 1 Hypercare Exit"], ["2026-12-22", 7_050_000, "INVOICED", "Wave 2 Build Complete"], ["2027-02-08", 14_100_000, "PLANNED", "Wave 2 Go-Live"], ["2027-03-26", 9_400_000, "PLANNED", "Wave 3 Design Sign-off"]];
+    for (const [due, amount, status, label] of fm)
+      await db.billingEvent.create({ data: { programId: FMCG.id, milestoneId: label.includes("Design") ? "MS-FMCG-M1" : null, label, due: day(due)!, amount, status, invoiceNo: status !== "PLANNED" ? `INV-2002-${due.slice(5, 7)}` : null, invoicedOn: status !== "PLANNED" ? day("2026-12-01") : null, paidOn: status === "PAID" ? day("2026-12-12") : null } });
+  }
+
+  if (!(await db.costLine.count())) {
+    const plan: [string, number, number, [number, number][]][] = [
+      [EEP.id, 7_000_000, 650_000, [[2026, 5], [2026, 6], [2026, 7], [2026, 8], [2026, 9], [2026, 10], [2026, 11], [2026, 12]]],
+      [AMS.id, 2_300_000, 150_000, [[2026, 10], [2026, 11], [2026, 12]]],
+      [FMCG.id, 3_100_000, 300_000, [[2026, 9], [2026, 10], [2026, 11], [2026, 12]]],
+    ];
+    for (const [programId, labour, other, months] of plan)
+      for (const [y, m] of months) {
+        const part = y === 2026 && m === 12 ? 0.6 : 1; // December so far
+        await db.costLine.createMany({ data: [
+          { programId, month: M(y, m), category: "LABOUR", label: "Delivery team (sample)", amount: Math.round(labour * part) },
+          { programId, month: M(y, m), category: m % 3 === 0 ? "TRAVEL" : "OVERHEAD", label: m % 3 === 0 ? "On-site travel (sample)" : "Shared Basis pool (sample)", amount: Math.round(other * part) },
+        ] });
+      }
+  }
+
+  if (!(await db.progressSnapshot.count())) {
+    // Weekly history for 26 weeks: expected from the plan at that date; actual trails it a little more each week back.
+    for (const id of [EEP.id, FMCG.id]) {
+      const tasks = await db.task.findMany({ where: { module: { stream: { programId: id } } }, select: { kind: true, plannedStart: true, plannedEnd: true, pctComplete: true } });
+      const now = rollup(tasks, report);
+      const ratio = now.expected ? now.actual / now.expected : 1;
+      for (let w = 26; w >= 1; w--) {
+        const asOf = new Date(report.getTime() - w * 7 * 864e5);
+        const e = rollup(tasks, asOf).expected;
+        await db.progressSnapshot.create({ data: { programId: id, asOf, expectedPct: e, actualPct: Math.min(now.actual, e * (ratio + (1 - ratio) * (w / 40))) } });
+      }
+    }
+  }
+
+  if (!(await db.quickLink.count()))
+    await db.quickLink.createMany({ data: [
+      { programId: EEP.id, label: "EEP SharePoint · Project Documents", url: "https://sharepoint.com/" },
+      { programId: EEP.id, label: "Teams · EEP Delivery Channel", url: "https://teams.microsoft.com/" },
+      { programId: EEP.id, label: "SAP Cloud ALM · EEP", url: "https://www.sap.com/products/technology-platform/cloud-alm.html" },
+    ] });
+  const manas = userIds.manas;
+  if (manas && !(await db.stickyNote.count({ where: { userId: manas } })))
+    await db.stickyNote.createMany({ data: [
+      { userId: manas, text: "Ask Selam for the MM master data owner names before Friday review", color: "y", page: "/programs/EEP" },
+      { userId: manas, text: "Check CR margin with Neha before the steering committee", color: "b", page: "/pnl/EEP" },
+    ] });
+  if (manas)
+    for (const [path, label] of [["/dashboards/program?p=EEP", "EEP Program Dashboard"], ["/pnl/EEP", "P&L · EEP"]])
+      await db.favorite.upsert({ where: { userId_path: { userId: manas, path } }, update: {}, create: { userId: manas, path, label } });
 }
 
 main()

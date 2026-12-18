@@ -111,18 +111,15 @@ export function canGrant(granter: Role, wanted: Role, side: "ORANE" | "CUSTOMER"
 }
 
 // ---------------------------------------------------------------- landing screen by role
-/**
- * Where a role lands after sign-in (auth note). Until the dashboards, timesheet and customer modules are ported,
- * roles whose screen is not built yet land on the nearest ported one; each module changes its line when it lands.
- */
+/** Where a role lands after sign-in (auth note). Timesheet landing for Contractors arrives with the timesheet module. */
 export function landingPath(r: Role): string {
   switch (r) {
-    case "CEO": case "PORTFOLIO_MGR": // -> /dashboards/portfolio
-    case "CFO": //                       -> /dashboards/cfo
-    case "PROGRAM_MGR": case "DELIVERY_MGR": // -> program dashboard
-      return "/programs";
-    default: // MODULE_LEAD -> module board, CONTRACTOR -> /timesheets, customers -> customer overview
-      return "/";
+    case "CEO": return "/dashboards/ceo-execution";
+    case "PORTFOLIO_MGR": return "/dashboards/portfolio";
+    case "CFO": return "/dashboards/cfo";
+    case "PROGRAM_MGR": case "DELIVERY_MGR": return "/dashboards/program";
+    case "MODULE_LEAD": return "/dashboards/module";
+    default: return "/"; // MyPulse; customers get their Overview on "/"
   }
 }
 
