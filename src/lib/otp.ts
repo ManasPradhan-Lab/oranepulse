@@ -5,7 +5,7 @@ import { db } from "./db";
 
 export const OTP_MINUTES = 10;
 export const OTP_MAX_ATTEMPTS = 5;
-export type OtpPurpose = "LOGIN" | "RESET";
+export type OtpPurpose = "LOGIN" | "RESET" | "VAULT"; // VAULT: reveal a shared service account (M6)
 
 const hash = (userId: string, code: string) =>
   createHmac("sha256", process.env.AUTH_SECRET || "").update(`${userId}:${code}`).digest("hex");

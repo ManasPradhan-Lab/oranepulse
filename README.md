@@ -10,7 +10,7 @@ Push alerts via Firebase Cloud Messaging. Phones use the installable web app (PW
 
 Option A, everything in Docker (needs Docker Desktop):
 
-    cp .env.example .env            # then set AUTH_SECRET: openssl rand -hex 32
+    cp .env.example .env            # then set AUTH_SECRET and VAULT_SERVER_KEY: openssl rand -hex 32 (each)
     docker compose up --build
     docker compose exec web npx prisma db seed   # once: EEP sample data and the sample users
 
@@ -62,6 +62,9 @@ The `Dockerfile` builds one image. On OCI: push it to OCI Container Registry, ru
       dates.ts                  quick date entry: 1812 = 18 Dec this year (parseDateInput, formatDate)
       progress.ts               progress roll-up and RAG
       otp.ts · mail.ts · audit.ts · password.ts · session.ts · push.ts · db.ts
+      notify.ts                 notify(userIds, alert): Notifications inbox row + Firebase push. Use it for every alert.
+      secrets.ts                server-side AES-GCM for secrets the server must reveal (VAULT_SERVER_KEY)
+      csv.ts                    CSV import/template helpers
     src/modules/registry.ts     sidebar: one entry per module, shown by permission area
     src/server/<module>/        server actions and queries of a module ("use server" files hold actions only)
     src/components/             shared UI: Shell, DateInput, AuthCard, Rag, Lozenge, Bar
@@ -115,6 +118,10 @@ Two threads should not edit the same module folder at once. Shared files (`schem
 ## Status
 
 Ported: sign-in (password, email code, reset), Request Access + approvals, MyPulse (overdue), Programs, Program
-dashboard, module view, task detail with editing. Next, in this order: task grid (Excel-like), requirements
+dashboard, module view, task detail with editing. M6: Meetings (calendar rail, recurrence, Required/Optional invitees,
+attendance, one-line actions that become tasks, .ics invite, minutes PDF), Vault (end-to-end encrypted personal logins,
+shared service accounts with emailed-code reveal, Team Access Register with import, audit), Admin (users + import,
+program roles, permission matrix, AI Assistant, system status, audit log), Notifications inbox + Firebase push, Ask Pulse
+(`POST /api/ask`, keys server-side). Next, in this order: task grid (Excel-like), requirements
 (FRD/Gap), dependencies, meetings, documents, AMS tickets + Change Board, resources + allocation, timesheets,
 dashboards, ⌘K search, Firebase push. The HTML prototype in the project files (`pulse-v1`) is the reference.
