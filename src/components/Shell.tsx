@@ -4,6 +4,7 @@ import type { CurrentUser } from "@/lib/auth";
 import { ROLE_LABEL } from "@/lib/permissions";
 import { navFor } from "@/modules/registry";
 import { NavLinks } from "./NavLinks";
+import { InsightTools } from "./insight/Insight";
 
 const initials = (n: string) => n.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 
@@ -17,7 +18,7 @@ export function Shell({ user, children }: { user: CurrentUser; children: React.R
           <span className="brand-sep" />
           <b>Pulse</b>
         </Link>
-        <input className="search" placeholder="Search Everything (⌘K)" aria-label="Search" />
+        <InsightTools user={user} readyHrefs={nav.filter((n) => n.ready).map((n) => n.href)} />
         <div className="top-right">
           <span className="who">
             <span className="avatar">{initials(user.name)}</span>

@@ -477,3 +477,63 @@ model AuditLog {
   @@index([entity, entityId])
   @@index([at])
 }
+
+// ==== INSIGHT (M5: MyPulse, dashboards, P&L, reports, search, favorites, sticky notes) ====
+// No back-relations on core models on purpose (keeps parallel module PRs from colliding); ids are plain columns.
+
+/// Personal sticky note (Q opens the dock). Private to its owner.
+model StickyNote {
+  id        String   @id @default(cuid())
+  userId    String
+  text      String
+  color     String   @default("y") // y | b | g | p
+  page      String? // where it was written, e.g. "/programs/EEP"
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+/// Billing plan and invoice status per program (P&L, Next Billing, Revenue Pipeline). Money: CEO/CFO/Admin/PfM/PgM only.
+model BillingEvent {
+  id          String    @id @default(cuid())
+  programId   String
+  milestoneId String? // billing tied to a milestone; its health drives "at risk"
+  label       String
+  due         DateTime
+  amount      Decimal   @db.Decimal(14, 2)
+  status      String    @default("PLANNED") // PLANNED | INVOICED | PAID
+  invoiceNo   String?
+  invoicedOn  DateTime?
+  paidOn      DateTime?
+
+  @@index([programId, due])
+}
+
+/// Actual cost per program and month (labour, contractors, travel, overhead). Timesheets (M4) post LABOUR lines later.
+model CostLine {
+  id        String   @id @default(cuid())
+  programId String
+  month     DateTime // first day of the month (UTC)
+  category  String // LABOUR | CONTRACTOR | TRAVEL | OVERHEAD | OTHER
+  label     String?
+  amount    Decimal  @db.Decimal(14, 2)
+
+  @@index([programId, month])
+}
+
+/// Budget and margin target per program (baseline for the cost S-curve and margin health).
+model ProgramFinance {
+  programId       String   @id
+  budgetCost      Decimal? @db.Decimal(14, 2)
+  targetMarginPct Float    @default(25)
+}
+
+/// Weekly progress history (actual vs expected) so S-curves show real past values. Taken by "Record Snapshot" and on seed.
+model ProgressSnapshot {
+  programId   String
+  asOf        DateTime
+  actualPct   Float
+  expectedPct Float
+
+  @@id([programId, asOf])
+}

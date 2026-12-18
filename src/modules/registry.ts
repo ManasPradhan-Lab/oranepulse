@@ -23,11 +23,11 @@ export type NavItem = {
 export const NAV: NavItem[] = [
   { id: "mypulse", label: "MyPulse", href: "/", ready: true },
   { id: "overview", label: "Overview", href: "/", customer: true, customerOnly: true, ready: true },
-  { id: "dashboards", label: "Dashboards", href: "/dashboards", roles: ["CEO", "CFO", "ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR", "DELIVERY_MGR", "MODULE_LEAD"], ready: false },
+  { id: "dashboards", label: "Dashboards", href: "/dashboards", roles: ["CEO", "CFO", "ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR", "DELIVERY_MGR", "MODULE_LEAD"], ready: true },
   { id: "programs", label: "Programs", href: "/programs", area: "PLAN", customer: true, ready: true },
   { id: "tasks", label: "Tasks", href: "/tasks", area: "PLAN", ready: false },
   { id: "requirements", label: "Requirements", href: "/requirements", area: "REQUIREMENTS", ready: false },
-  { id: "waiting", label: "Waiting On You", href: "/waiting", customer: true, customerOnly: true, ready: false },
+  { id: "waiting", label: "Waiting On You", href: "/waiting", customer: true, customerOnly: true, ready: true },
   { id: "dependencies", label: "Dependencies", href: "/dependencies", area: "DEPENDENCIES", ready: false },
   { id: "meetings", label: "Meetings", href: "/meetings", area: "MEETINGS", customer: true, ready: false },
   { id: "documents", label: "Documents", href: "/documents", area: "PROJECT_VAULT", customer: true, ready: false },
@@ -37,7 +37,8 @@ export const NAV: NavItem[] = [
   { id: "timesheets", label: "Timesheets", href: "/timesheets", roles: ["ADMIN", "CFO", "PROGRAM_MGR", "DELIVERY_MGR", "MODULE_LEAD", "ENGINEER", "CONTRACTOR", "HR_HEAD", "HR_EXEC"], ready: false },
   { id: "hr", label: "HR", href: "/hr", roles: ["CEO", "CFO", "ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR", "DELIVERY_MGR", "MODULE_LEAD", "HR_HEAD", "HR_EXEC"], ready: false },
   { id: "vault", label: "Vault", href: "/vault", roles: ["CEO", "CFO", "ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR", "DELIVERY_MGR", "MODULE_LEAD", "ENGINEER", "CONTRACTOR", "HR_HEAD", "HR_EXEC"], ready: false },
-  { id: "reports", label: "Reports", href: "/reports", roles: ["CEO", "CFO", "ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR", "DELIVERY_MGR", "MODULE_LEAD"], ready: false },
+  { id: "pnl", label: "P&L", href: "/pnl", roles: ["CEO", "CFO", "ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR"], ready: true },
+  { id: "reports", label: "Reports", href: "/reports", roles: ["CEO", "CFO", "ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR", "DELIVERY_MGR", "MODULE_LEAD"], ready: true },
   { id: "access", label: "Access Requests", href: "/admin/access", roles: ["ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR"], ready: true },
   { id: "admin", label: "Admin", href: "/admin", area: "ADMIN", ready: false },
 ];
