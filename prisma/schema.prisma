@@ -122,6 +122,8 @@ model Program {
   reportDate     DateTime?
   ragGreen       Float             @default(-0.05)
   ragAmber       Float             @default(-0.15)
+  /// Closed programs keep their data; only their Project Log rows are purged at close (src/lib/projectLog.ts).
+  closedAt       DateTime?
   portfolio      Portfolio         @relation(fields: [portfolioId], references: [id])
   customer       Customer?         @relation(fields: [customerId], references: [id])
   streams        Stream[]
@@ -557,17 +559,24 @@ model AccessRequest {
 
 /// Who did what, for sign-in events and sensitive changes.
 model AuditLog {
-  id       String   @id @default(cuid())
-  at       DateTime @default(now())
-  userId   String?
-  action   String // e.g. SIGN_IN, SIGN_IN_FAILED, OTP_SENT, ACCESS_APPROVED
-  entity   String?
-  entityId String?
-  detail   Json?
-  user     User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  id        String   @id @default(cuid())
+  at        DateTime @default(now())
+  userId    String?
+  action    String // e.g. SIGN_IN, SIGN_IN_FAILED, OTP_SENT, ACCESS_APPROVED
+  entity    String?
+  entityId  String?
+  detail    Json?
+  /// Project Log (Manas 18 Dec): set when the row is a change to a program record. kind CREATE | UPDATE | DELETE.
+  /// Rows with programId + kind are purged when the program closes (src/lib/projectLog.ts); security rows never are.
+  programId String?
+  kind      String?
+  ref       String?
+  summary   String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([entity, entityId])
   @@index([at])
+  @@index([programId, at])
 }
 
 // ==== IMPORT (M1) ====
@@ -1384,4 +1393,17 @@ model CrLog {
   cr   ChangeRequest @relation(fields: [crId], references: [id], onDelete: Cascade)
 
   @@index([crId, at])
+}
+
+// ==== SETTINGS (core) ====
+/// Per-program settings (Manas 18 Dec: "whatever you do not understand keep a setting project-wise").
+/// Keys, labels and defaults are registered in src/lib/settings.ts; a missing row means the default.
+model ProgramSetting {
+  programId   String
+  key         String
+  value       Json
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+
+  @@id([programId, key])
 }

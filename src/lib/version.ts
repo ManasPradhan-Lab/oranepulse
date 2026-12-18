@@ -1,0 +1,24 @@
+// App version and version history (Manas 18 Dec: first full build = 1.0.0). Semver: MAJOR.MINOR.PATCH.
+// Every merged PR adds a line to the top entry (version "Unreleased"); the owner thread cuts the next version.
+// package.json "version" must match the newest released entry (tests/version.test.ts checks it).
+export type Release = { version: string; date: string; title: string; changes: string[] };
+
+export const VERSIONS: Release[] = [
+  {
+    version: "1.0.0", date: "2026-12-18", title: "First live build",
+    changes: [
+      "Sign-in with password or email code, password reset, Request Access with approvals, permission matrix per program role.",
+      "Programs with project numbers by engagement type, New Program form, program drill-down to the task record.",
+      "Import Plan: EEP programme workbook or the Pulse task template, with preview, data checks and one-step confirm; re-import safe.",
+      "Delivery records: requirements (FRDs and gaps), dependencies, risks, decisions, deliverables, scope and documents.",
+      "AMS: tickets with SLA clock and escalation, ticket emails, AMS contracts and the Change Board.",
+      "People: attendance register, leave and WFH, Team pane, timesheets and HR.",
+      "Insight: MyPulse, role dashboards, P&L, reports, Cmd K global search and / screen search, favorites and sticky notes.",
+      "Meetings, credential vault, Admin, notifications with Firebase push, Ask Pulse assistant.",
+      "Project Log of every creation, change and deletion with a live 7-day feed in the status bar; per-program Settings.",
+      "Paper White (e-ink) theme and a foldable sidebar.",
+    ],
+  },
+];
+
+export const APP_VERSION = VERSIONS.find((v) => v.version !== "Unreleased")?.version ?? "0.0.0";

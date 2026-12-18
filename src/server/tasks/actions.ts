@@ -7,6 +7,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
+import { formatDate } from "@/lib/dates";
 import { canEditItem, roleIn } from "@/lib/permissions";
 
 const isoOrEmpty = z.union([z.literal(""), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).transform((s) => (s ? new Date(s + "T00:00:00Z") : null));
@@ -41,8 +42,20 @@ export async function updateTask(form: FormData) {
 
   const data = { status, pctComplete: pct, plannedStart: v.plannedStart, plannedEnd: v.plannedEnd, actualStart: v.actualStart, actualEnd };
   await db.task.update({ where: { id: t.id }, data });
+  const title = (s: string) => s.toLowerCase().split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
+  const pctTxt = (x: number) => `${Math.round(x * 100)}%`;
+  const day = (x: Date | null) => (x ? formatDate(x) : "blank");
+  const diffs = [
+    t.status !== status && `status ${title(t.status)} → ${title(status)}`,
+    t.pctComplete !== pct && status !== "COMPLETE" && `% ${pctTxt(t.pctComplete)} → ${pctTxt(pct)}`,
+    +(t.plannedStart ?? 0) !== +(v.plannedStart ?? 0) && `planned start ${day(t.plannedStart)} → ${day(v.plannedStart)}`,
+    +(t.plannedEnd ?? 0) !== +(v.plannedEnd ?? 0) && `planned end ${day(t.plannedEnd)} → ${day(v.plannedEnd)}`,
+    +(t.actualStart ?? 0) !== +(v.actualStart ?? 0) && `actual start ${day(t.actualStart)} → ${day(v.actualStart)}`,
+    +(t.actualEnd ?? 0) !== +(actualEnd ?? 0) && `actual end ${day(t.actualEnd)} → ${day(actualEnd)}`,
+  ].filter(Boolean);
   await audit("TASK_UPDATED", {
-    userId: user.id, entity: "Task", entityId: t.id,
+    userId: user.id, entity: "Task", entityId: t.id, programId: t.module.stream.programId, ref: t.ref,
+    summary: `changed ${t.ref ?? "a task"}${diffs.length ? ": " + diffs.join(", ") : ""}`,
     detail: { ref: t.ref, from: { status: t.status, pct: t.pctComplete }, to: { status, pct } },
   });
   revalidatePath(`/tasks/${t.id}`);
