@@ -32,12 +32,13 @@ export function records(rows: string[][]) {
   return rest.map((r, i) => ({ line: i + 2, get: (k: string) => (r[keys.indexOf(k)] ?? "").trim() }));
 }
 
-/** Money: "1,25,000", "$1,250,000.50", "1.2M", "850K". */
+/** Money: "1,25,000", "$1,250,000.50", "1.2M", "850K", "2L", "1.5Cr". */
 export function parseAmount(s: string): number | null {
   const t = s.replace(/[\s,$€£₹]|USD|INR|EUR|GBP/gi, "");
-  const m = t.match(/^(-?\d+(?:\.\d+)?)([kKmM]?)$/);
+  const m = t.match(/^(-?\d+(?:\.\d+)?)(k|m|l|cr)?$/i);
   if (!m) return null;
-  return +m[1] * (m[2].toLowerCase() === "m" ? 1e6 : m[2].toLowerCase() === "k" ? 1e3 : 1);
+  const unit = (m[2] ?? "").toLowerCase();
+  return +m[1] * ({ m: 1e6, k: 1e3, l: 1e5, cr: 1e7 }[unit] ?? 1);
 }
 
 const MON = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];

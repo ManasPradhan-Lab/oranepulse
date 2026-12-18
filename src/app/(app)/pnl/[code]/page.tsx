@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { formatDate } from "@/lib/dates";
 import { pct } from "@/lib/progress";
-import { canEdit, roleIn } from "@/lib/permissions";
+import { canEdit, canManageProgram, roleIn } from "@/lib/permissions";
 import { Rag } from "@/components/Shell";
 import { DateInput } from "@/components/DateInput";
 import { fmtMoney, monthEnds, monthLabel, revenueCurves, costCurves, plannedCurve, PIPE, pipeKind, addMonths, monthStart } from "@/lib/insight/finance";
@@ -36,25 +36,34 @@ export default async function PnlPage({ params, searchParams }: { params: Promis
   const byMonth = new Map<string, Record<string, number>>();
   for (const c of f.costs) { const k = c.month.toISOString().slice(0, 7); const m = byMonth.get(k) ?? {}; m[c.category] = (m[c.category] ?? 0) + c.amount; byMonth.set(k, m); }
   const months = [...byMonth.keys()].sort();
-  const catColor: Record<string, string> = { LABOUR: C.blue, CONTRACTOR: C.purple, TRAVEL: C.amber, OVERHEAD: C.baseline, OTHER: C.grey };
+  const catColor: Record<string, string> = { LABOUR: C.blue, CONTRACTOR: C.purple, TRAVEL: C.amber, OVERHEAD: C.baseline, OTHER: C.grey, EMPLOYEE_OVERHEAD: C.light, COMPANY_OVERHEAD: C.dark };
+  const CHART_CATS = [...COST_CATEGORIES, "EMPLOYEE_OVERHEAD", "COMPANY_OVERHEAD"];
+  const catLabel = (c: string) => c.split("_").map((w) => w[0] + w.slice(1).toLowerCase()).join(" ");
 
   return (
     <>
       <div className="crumbs"><Link href="/pnl">P&amp;L</Link> › {s.p.code}</div>
       <h1>P&amp;L · {s.p.number} {s.p.name}</h1>
-      <p className="muted">As of {formatDate(today)}. Earned value = contract value × {s.p.type === "AMS" ? "share of fees due to date" : "actual progress"} ({pct(f.earnedPct)}). Margin = earned value − actual cost. Forecast cost (EAC) = budget ÷ cost performance.</p>
+      <p className="muted">As of {formatDate(today)}. Earned value = contract value × {s.p.type === "AMS" ? "share of fees due to date" : "actual progress"} ({pct(f.earnedPct)}). Margin = earned value − actual cost (direct cost plus employee and company overheads from Program Settings). Forecast cost (EAC) = budget ÷ cost performance.</p>
       {sp.e && <p className="err">{sp.e}</p>}
       {sp.ok && <p className="ok">{sp.ok}</p>}
 
       <div className="tiles">
         <Tile label="Contract Value" v={fmtMoney(f.contractValue, cur)} sub={f.contractValue ? "base contract" : "not set yet"} />
         <Tile label="Earned Value" v={fmtMoney(f.ev, cur)} sub={s.p.type === "AMS" ? `${pct(f.earnedPct)} of fees due` : `${pct(s.r.actual)} done`} />
-        <Tile label="Actual Cost" v={fmtMoney(f.actualCost, cur)} sub={f.budget ? `budget ${fmtMoney(f.budget, cur)}` : "no budget set"} />
+        <Tile label="Actual Cost" v={fmtMoney(f.actualCost, cur)} sub={<>direct {fmtMoney(f.directCost, cur)} + overheads {fmtMoney(f.actualCost - f.directCost, cur)}{f.budget ? ` · budget ${fmtMoney(f.budget, cur)}` : ""}</>} />
         <Tile label="Margin" v={<>{fmtMoney(f.margin, cur)} <Rag r={f.marginRag} /></>} sub={`${Math.round(f.marginPct * 100)}% of EV · target ${f.target}%`} tone={f.margin < 0 ? "bad" : undefined} />
         <Tile label="Forecast at Completion" v={fmtMoney(f.eac, cur)} sub={f.forecastMargin == null ? "needs progress or budget" : `forecast margin ${Math.round(f.forecastMargin * 100)}%${f.cpi ? ` · CPI ${f.cpi.toFixed(2)}` : ""}`} />
         <Tile label="Billed / Received" v={fmtMoney(f.billed, cur)} sub={`received ${fmtMoney(f.paid, cur)} · unbilled work ${fmtMoney(f.unbilledEv, cur)}`} />
       </div>
 
+      <p className="muted small">
+        Rules for this program: earned value by {({ PROGRESS: "% complete", FEES_DUE: "billing due to date", BILLED: "invoiced or paid to date" } as Record<string, string>)[f.evMethod] ?? f.evMethod}
+        {" · "}forecast cost by {f.eacMethod === "LINEAR" ? "actual cost ÷ % complete" : "budget ÷ cost performance"}
+        {" · "}{f.includeOverheads ? <>overheads on: {fmtMoney(f.overhead.perEmployee, cur)} per FTE month{f.perEmployeeIsStandard ? " (standard)" : ""} for {Math.round(f.fte * 10) / 10} FTE, company {f.overhead.mode === "FIXED" ? `${fmtMoney(f.overhead.fixedMonthly, cur)} per month` : `${f.overhead.pct}%`}</> : "overheads off"}
+        {" · "}forecast finish from the last {s.forecastWindowDays} days.{" "}
+        {canManageProgram(roleIn(user, s.p.id)!) && <Link href={`/programs/${s.p.code}/settings`}>Change in Program Settings</Link>}
+      </p>
       <Widget title="Revenue Pipeline"><PipelineCards bills={f.bills} today={today} currency={cur} drill={(id) => `?period=${id}`} /></Widget>
       {sp.period && <PipelineLines bills={f.bills} today={today} period={sp.period} currency={cur} codeOf={() => s.p.code} />}
 
@@ -82,7 +91,7 @@ export default async function PnlPage({ params, searchParams }: { params: Promis
                   <td className={`nw ${k === "AT_RISK" && b.due < today ? "late-text" : ""}`}>{formatDate(b.due)}</td><td>{b.label}</td>
                   <td className="nw">{ms ? <Link href={href.milestone(s.p.code, ms.id)}>{ms.ref ?? ms.code} <Rag r={ms.rag} /></Link> : "–"}</td>
                   <td className="num">{fmtMoney(b.amount, cur)}</td>
-                  <td><span className="loz" style={{ background: PIPE[k].color + "33", color: "#172B4D" }}>{PIPE[k].label}</span></td>
+                  <td><span className="loz" style={{ background: `color-mix(in srgb, ${PIPE[k].color} 22%, transparent)`, color: "var(--text)" }}>{PIPE[k].label}</span></td>
                   <td className="small">{b.invoiceNo ?? ""}{b.invoicedOn ? ` · ${formatDate(b.invoicedOn)}` : ""}{b.paidOn ? ` · paid ${formatDate(b.paidOn)}` : ""}</td>
                   {edit && (
                     <td className="nw">
@@ -119,7 +128,7 @@ export default async function PnlPage({ params, searchParams }: { params: Promis
       <Widget title="Cost by Month" right={<a href={`/api/insight/export?p=${s.p.code}&kind=cost`}>Export CSV</a>}>
         {months.length ? (
           <Columns label="Cost by month and category" cats={months.map((m) => monthLabel(new Date(m + "-01T00:00:00Z")))} fmt={(v) => fmtMoney(v, cur)}
-            series={COST_CATEGORIES.filter((c) => months.some((m) => byMonth.get(m)![c])).map((c) => ({ label: c[0] + c.slice(1).toLowerCase(), color: catColor[c], values: months.map((m) => byMonth.get(m)![c] ?? 0) }))} />
+            series={CHART_CATS.filter((c) => months.some((m) => byMonth.get(m)![c])).map((c) => ({ label: catLabel(c), color: catColor[c], values: months.map((m) => byMonth.get(m)![c] ?? 0) }))} />
         ) : <p className="muted">No cost lines yet. Timesheets will post labour cost here; add other costs below or import them.</p>}
         <details className="mt">
           <summary>All Cost Lines ({f.costs.length})</summary>
@@ -127,8 +136,8 @@ export default async function PnlPage({ params, searchParams }: { params: Promis
             <thead><tr><th>Month</th><th>Category</th><th>Label</th><th className="num">Amount</th>{edit && <th />}</tr></thead>
             <tbody>
               {f.costs.map((c) => (
-                <tr key={c.id}><td>{monthLabel(c.month)}</td><td>{c.category}</td><td>{c.label}</td><td className="num">{fmtMoney(c.amount, cur)}</td>
-                  {edit && <td><form action={deleteCost}><input type="hidden" name="code" value={s.p.code} /><input type="hidden" name="id" value={c.id} /><button className="btn link">Remove</button></form></td>}</tr>
+                <tr key={c.id}><td>{monthLabel(c.month)}</td><td>{catLabel(c.category)}</td><td>{c.label}</td><td className="num">{fmtMoney(c.amount, cur)}</td>
+                  {edit && <td>{c.derived ? <span className="muted small">From settings</span> : <form action={deleteCost}><input type="hidden" name="code" value={s.p.code} /><input type="hidden" name="id" value={c.id} /><button className="btn link">Remove</button></form>}</td>}</tr>
               ))}
             </tbody>
           </table>

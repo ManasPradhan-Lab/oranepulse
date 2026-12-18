@@ -5,6 +5,15 @@ export type Release = { version: string; date: string; title: string; changes: s
 
 export const VERSIONS: Release[] = [
   {
+    version: "Unreleased", date: "", title: "Next build",
+    changes: [
+      "P&L: employee overhead per FTE and company overhead (% or fixed per month) added to cost and margin; standard values until changed.",
+      "Program Settings › Finance: earned value method, forecast cost method, overheads on or off, overhead rates and forecast window per program.",
+      "MyPulse lists your open actions from General meetings (town halls).",
+      "Dashboards, P&L and reports follow the Paper White theme; dependency, risk and requirement links open the record.",
+    ],
+  },
+  {
     version: "1.0.0", date: "2026-12-18", title: "First live build",
     changes: [
       "Sign-in with password or email code, password reset, Request Access with approvals, permission matrix per program role.",
