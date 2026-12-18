@@ -6,6 +6,10 @@ export type Release = { version: string; date: string; title: string; changes: s
 export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
+    changes: [],
+  },
+  {
+    version: "1.2.0", date: "2026-12-18", title: "Dependencies, custom fields, Tasks page, Excel export and program setup",
     changes: [
       "Timeline: planned vs actual bars from the Plan Grid, rolled up by stream and module or task by task, with milestone diamonds, the report date line and Weeks, Months or Quarters zoom.",
       "Milestones page: due dates (DDMM) and weights per milestone; empty weights share what is left of 100% by value; changes go to the Project Log.",
