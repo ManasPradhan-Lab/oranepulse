@@ -5,6 +5,13 @@ export type Release = { version: string; date: string; title: string; changes: s
 
 export const VERSIONS: Release[] = [
   {
+    version: "Unreleased", date: "", title: "Next",
+    changes: [
+      "Meetings: time zone per program (Local Office Time by default) used in invites and minutes; meeting actions become tasks for their owner even without a module (Manas), with Only With a Module and Never as options; settings live in Program Settings.",
+      "Admin > Settings: personal vault unlock (Passphrase, or Passphrase + Emailed Code) and the time zone of General meetings.",
+    ],
+  },
+  {
     version: "1.0.0", date: "2026-12-18", title: "First live build",
     changes: [
       "Sign-in with password or email code, password reset, Request Access with approvals, permission matrix per program role.",
