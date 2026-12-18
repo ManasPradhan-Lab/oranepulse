@@ -4,6 +4,7 @@ import "server-only";
 // read with getSetting(programId, key). Program Settings (/programs/[code]/settings) lists and edits them all.
 import type { Prisma } from "@prisma/client";
 import { db } from "./db";
+import { TIME_ZONES, tzLabel } from "@/server/settings/m6-types";
 
 type Base = { key: string; module: string; label: string; help?: string };
 export type SettingDef =
@@ -25,6 +26,27 @@ export const SETTINGS = [
   { key: "ams.crLimitPgm", module: "Change Board", type: "number", default: null, min: 0, label: "CR Approval: Program Manager Up To", help: "Above this the Portfolio Manager approves. Empty = default (INR 25 L, USD 30,000)." },
   { key: "ams.crLimitCpm", module: "Change Board", type: "number", default: null, min: 0, label: "CR Approval: Customer PM (CPM) Up To", help: "Above this the Customer Sponsor approves. Empty = default (INR 10 L, USD 12,000)." },
   { key: "ams.crMarginFloor", module: "Change Board", type: "number", default: 20, min: 0, max: 100, unit: "%", label: "CR Margin Floor", help: "Below this margin the Portfolio Manager always approves." },
+  {
+    key: "meetings.timeZone", module: "Meetings", type: "select", default: "",
+    label: "Meeting Time Zone",
+    help: "Local Office Time means 10:00 is 10:00 wherever the meeting is held. Pick a zone to send invites in that zone.",
+    options: TIME_ZONES.map((z) => ({ value: z, label: tzLabel(z) })),
+  },
+  {
+    key: "meetings.actionTasks", module: "Meetings", type: "select", default: "ALWAYS",
+    label: "Meeting Actions Become Tasks",
+    help: "Always (Manas, 18 Dec): every action becomes a task on its owner's MyPulse, even when the meeting has no module.",
+    options: [
+      { value: "ALWAYS", label: "Always, for the Owner" },
+      { value: "WHEN_MODULE", label: "Only When the Meeting Has a Module" },
+      { value: "NEVER", label: "Never (Create Task by Hand)" },
+    ],
+  },
+  {
+    key: "meetings.fallbackModule", module: "Meetings", type: "text", default: "",
+    label: "Module for Action Tasks Without a Module",
+    help: "A module code of this program (e.g. PMO). Empty = the program's General (Program Level) bucket.",
+  },
 ] as const satisfies readonly SettingDef[];
 
 export type SettingKey = (typeof SETTINGS)[number]["key"];

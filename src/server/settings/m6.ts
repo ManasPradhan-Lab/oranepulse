@@ -1,27 +1,20 @@
 import "server-only";
-// M6 settings (Manas, 18 Dec: "whatever you do not understand, keep a setting, project-wise").
-// Per program: meeting time zone and when meeting actions become tasks. Org-wide: personal vault unlock method and
-// the time zone of General meetings. Stored in AppSetting as JSON; the values below are the defaults.
+// M6 settings (Manas, 18 Dec: "whatever you do not understand, keep a setting project-wise").
+// Per program: the shared registry in src/lib/settings.ts (meetings.timeZone, meetings.actionTasks,
+// meetings.fallbackModule), edited on /programs/[code]/settings. Org-wide (AppSetting "org:m6"): personal vault
+// unlock method and the time zone of General meetings, edited in Admin > Settings.
 import { db } from "@/lib/db";
-import { DEFAULT_ORG, DEFAULT_PROGRAM, type OrgM6, type ProgramM6 } from "./m6-types";
+import { getSetting } from "@/lib/settings";
+import { DEFAULT_ORG, type OrgM6, type ProgramM6 } from "./m6-types";
 
 export * from "./m6-types";
 
-const pkey = (programId: string) => `program:${programId}:m6`;
-
 export async function programM6(programId: string | null): Promise<ProgramM6> {
-  if (!programId) { const o = await orgM6(); return { ...DEFAULT_PROGRAM, timeZone: o.generalTimeZone }; }
-  const row = await db.appSetting.findUnique({ where: { key: pkey(programId) } });
-  return { ...DEFAULT_PROGRAM, ...((row?.value as Partial<ProgramM6>) ?? {}) };
-}
-
-export async function allProgramM6(ids: string[]): Promise<Map<string, ProgramM6>> {
-  const rows = await db.appSetting.findMany({ where: { key: { in: ids.map(pkey) } } });
-  return new Map(ids.map((id) => [id, { ...DEFAULT_PROGRAM, ...((rows.find((r) => r.key === pkey(id))?.value as Partial<ProgramM6>) ?? {}) }]));
-}
-
-export async function saveProgramM6(programId: string, v: ProgramM6, by: string) {
-  await db.appSetting.upsert({ where: { key: pkey(programId) }, update: { value: v, updatedBy: by }, create: { key: pkey(programId), value: v, updatedBy: by } });
+  if (!programId) { const o = await orgM6(); return { timeZone: o.generalTimeZone, actionTasks: "ALWAYS", fallbackModule: "" }; }
+  const [timeZone, actionTasks, fallbackModule] = await Promise.all([
+    getSetting(programId, "meetings.timeZone"), getSetting(programId, "meetings.actionTasks"), getSetting(programId, "meetings.fallbackModule"),
+  ]);
+  return { timeZone, actionTasks: actionTasks as ProgramM6["actionTasks"], fallbackModule: fallbackModule.trim().toUpperCase() };
 }
 
 export async function orgM6(): Promise<OrgM6> {

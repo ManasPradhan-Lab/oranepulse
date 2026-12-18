@@ -131,7 +131,7 @@ async function actionModule(programId: string, codes: string[]) {
   const which = actionModuleCode(set, codes);
   if (which === "FIRST") return db.module.findFirst({ where: { code: codes[0], stream: { programId } }, select: { id: true } });
   if (which === "FALLBACK") {
-    const chosen = set.fallbackModuleId ? await db.module.findFirst({ where: { id: set.fallbackModuleId, stream: { programId } }, select: { id: true } }) : null;
+    const chosen = set.fallbackModule ? await db.module.findFirst({ where: { code: set.fallbackModule, stream: { programId } }, select: { id: true } }) : null;
     return chosen ?? generalModule(programId);
   }
   return null;
