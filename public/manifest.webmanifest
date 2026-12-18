@@ -1,0 +1,10 @@
+{
+  "name": "Orane Pulse",
+  "short_name": "Pulse",
+  "description": "Orane Pulse · Delivery Hub",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7f8f9",
+  "theme_color": "#0073B1",
+  "icons": [{ "src": "/icon.png", "sizes": "any", "type": "image/png", "purpose": "any" }]
+}

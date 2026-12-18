@@ -1,0 +1,87 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requireUser } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { canOpenProgram } from "@/lib/permissions";
+import { rollup, rag, pct } from "@/lib/progress";
+import { Rag, Bar } from "@/components/Shell";
+
+export default async function ProgramPage({ params }: { params: Promise<{ code: string }> }) {
+  const { code } = await params;
+  const user = await requireUser();
+  const p = await db.program.findUnique({
+    where: { code },
+    include: {
+      customer: true, portfolio: true,
+      streams: { include: { modules: { include: { tasks: true }, orderBy: { code: "asc" } } } },
+      milestones: { include: { tasks: true, stream: true }, orderBy: [{ due: "asc" }] },
+      risks: true, dependencies: { where: { status: "OPEN" } },
+    },
+  });
+  if (!p || !canOpenProgram(user, p.id)) notFound();
+  const asOf = p.reportDate ?? new Date();
+  const all = p.streams.flatMap((s) => s.modules.flatMap((m) => m.tasks));
+  const r = rollup(all, asOf);
+  const R = (a: number, e: number) => rag(a, e, p.ragGreen, p.ragAmber);
+
+  return (
+    <>
+      <div className="crumbs"><Link href="/programs">Programs</Link> › {p.code}</div>
+      <h1>{p.number} · {p.name}</h1>
+      <p className="muted">{p.customer?.name} · {p.portfolio.name} · As of {asOf.toISOString().slice(0, 10)}</p>
+
+      <div className="tiles">
+        <div className="tile"><label>Overall Progress</label><b>{pct(r.actual)}</b><span>Expected {pct(r.expected)}</span></div>
+        <div className="tile"><label>Health</label><b><Rag r={R(r.actual, r.expected)} /></b><span>Variance {Math.round((r.actual - r.expected) * 100)} pts</span></div>
+        <div className="tile"><label>Tasks Done</label><b>{r.done}/{r.count}</b><span>{r.late} late</span></div>
+        <div className="tile"><label>Open Dependencies</label><b>{p.dependencies.length}</b><span>{p.risks.length} risks</span></div>
+      </div>
+
+      <section className="widget">
+        <header>Streams and Modules</header>
+        <table>
+          <thead><tr><th>Stream / Module</th><th>Weight</th><th>Progress</th><th>Actual</th><th>Expected</th><th>Tasks</th><th>Health</th></tr></thead>
+          <tbody>
+            {p.streams.map((s) => {
+              const sr = rollup(s.modules.flatMap((m) => m.tasks), asOf);
+              return [
+                <tr key={s.id} className="group">
+                  <td><b>{s.name}</b></td><td>{s.weightPct}%</td><td><Bar actual={sr.actual} expected={sr.expected} /></td>
+                  <td>{pct(sr.actual)}</td><td>{pct(sr.expected)}</td><td>{sr.done}/{sr.count}</td><td><Rag r={R(sr.actual, sr.expected)} /></td>
+                </tr>,
+                ...s.modules.filter((m) => m.tasks.length).map((m) => {
+                  const mr = rollup(m.tasks, asOf);
+                  return (
+                    <tr key={m.id}>
+                      <td className="indent"><Link href={`/programs/${p.code}/${m.code}`}>{m.code} · {m.name}</Link></td>
+                      <td>{m.weightPct}%</td><td><Bar actual={mr.actual} expected={mr.expected} /></td>
+                      <td>{pct(mr.actual)}</td><td>{pct(mr.expected)}</td><td>{mr.done}/{mr.count}</td><td><Rag r={R(mr.actual, mr.expected)} /></td>
+                    </tr>
+                  );
+                }),
+              ];
+            })}
+          </tbody>
+        </table>
+      </section>
+
+      <section className="widget">
+        <header>Milestones</header>
+        <table>
+          <thead><tr><th>Code</th><th>Milestone</th><th>Stream</th><th>Due</th><th>Progress</th><th>Health</th></tr></thead>
+          <tbody>
+            {p.milestones.map((m) => {
+              const mr = rollup(m.tasks, asOf);
+              return (
+                <tr key={m.id}>
+                  <td>{m.code}</td><td>{m.name}</td><td>{m.stream?.name}</td><td>{m.due?.toISOString().slice(0, 10)}</td>
+                  <td>{m.tasks.length ? pct(mr.actual) : "–"}</td><td><Rag r={m.tasks.length ? R(mr.actual, mr.expected) : "N"} /></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </section>
+    </>
+  );
+}

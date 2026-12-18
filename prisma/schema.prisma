@@ -1,0 +1,321 @@
+// Orane Pulse data model. Source of truth for entities:
+// notes/pms-design-system-and-data-model.md section 4 (shared with all build threads).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CEO
+  CFO
+  ADMIN
+  PORTFOLIO_MGR
+  PROGRAM_MGR
+  DELIVERY_MGR
+  MODULE_LEAD
+  ENGINEER
+  CONTRACTOR
+  HR_HEAD
+  HR_EXEC
+  CUST_SPONSOR
+  CUST_PM
+  CUST_RESOURCE
+}
+
+enum ProgramType {
+  PROJECT
+  AMS
+}
+
+enum TaskStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  ON_HOLD
+  COMPLETE
+}
+
+enum TaskSide {
+  INTERNAL
+  CUSTOMER
+  CONTRACTOR
+}
+
+model User {
+  id           String       @id @default(cuid())
+  email        String       @unique
+  name         String
+  passwordHash String?
+  orgRole      Role // default role across the org (CEO, CFO, ADMIN ... or the person's usual role)
+  title        String?
+  customerId   String?
+  customer     Customer?    @relation(fields: [customerId], references: [id])
+  active       Boolean      @default(true)
+  createdAt    DateTime     @default(now())
+  memberships  Membership[]
+  favorites    Favorite[]
+  quickLinks   QuickLink[]
+  pushTokens   PushToken[]
+  tasksOwned   Task[]       @relation("TaskOwner")
+  resource     Resource?
+}
+
+/// Role is per program membership (design note section 3).
+model Membership {
+  id        String  @id @default(cuid())
+  userId    String
+  programId String
+  role      Role
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  program   Program @relation(fields: [programId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, programId])
+}
+
+model Portfolio {
+  id       String    @id
+  name     String
+  industry String?
+  programs Program[]
+}
+
+model Customer {
+  id       String    @id
+  name     String
+  short    String?
+  programs Program[]
+  users    User[]
+}
+
+model Program {
+  id            String       @id
+  number        Int          @unique // 4-digit project number: 1xxx Product Dev, 2xxx Digital Transformation, 3xxx AMS, 4xxx Internal
+  code          String       @unique
+  name          String
+  type          ProgramType  @default(PROJECT)
+  portfolioId   String
+  customerId    String?
+  start         DateTime?
+  end           DateTime?
+  contractValue Decimal?     @db.Decimal(14, 2)
+  currency      String       @default("USD")
+  reportDate    DateTime?
+  ragGreen      Float        @default(-0.05)
+  ragAmber      Float        @default(-0.15)
+  portfolio     Portfolio    @relation(fields: [portfolioId], references: [id])
+  customer      Customer?    @relation(fields: [customerId], references: [id])
+  streams       Stream[]
+  milestones    Milestone[]
+  memberships   Membership[]
+  dependencies  Dependency[]
+  risks         Risk[]
+  quickLinks    QuickLink[]
+  allocations   Allocation[]
+  sequences     Sequence[]
+}
+
+/// Reference numbering: <program number>-<CODE>-<seq>, e.g. 2001-TSK-0042. Never resets.
+model Sequence {
+  programId String
+  code      String
+  next      Int     @default(1)
+  program   Program @relation(fields: [programId], references: [id], onDelete: Cascade)
+
+  @@id([programId, code])
+}
+
+model Stream {
+  id        String   @id
+  programId String
+  name      String
+  weightPct Float    @default(0)
+  program   Program  @relation(fields: [programId], references: [id], onDelete: Cascade)
+  modules   Module[]
+  milestones Milestone[]
+}
+
+model Module {
+  id        String  @id
+  streamId  String
+  code      String
+  name      String
+  weightPct Float   @default(0)
+  leadId    String?
+  stream    Stream  @relation(fields: [streamId], references: [id], onDelete: Cascade)
+  tasks     Task[]
+  frds      Frd[]
+}
+
+model Milestone {
+  id        String    @id
+  programId String
+  streamId  String?
+  code      String
+  name      String
+  due       DateTime?
+  value     Decimal?  @db.Decimal(14, 2)
+  weightPct Float?
+  status    String?
+  program   Program   @relation(fields: [programId], references: [id], onDelete: Cascade)
+  stream    Stream?   @relation(fields: [streamId], references: [id])
+  tasks     Task[]
+  gaps      Gap[]
+}
+
+model Frd {
+  id       String    @id
+  moduleId String
+  title    String
+  version  String?
+  signedOn DateTime?
+  module   Module    @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  gaps     Gap[]
+}
+
+model Gap {
+  id          String     @id
+  frdId       String
+  gapCode     String
+  title       String
+  milestoneId String?
+  stage       String     @default("NOT_STARTED")
+  owner       String?
+  frd         Frd        @relation(fields: [frdId], references: [id], onDelete: Cascade)
+  milestone   Milestone? @relation(fields: [milestoneId], references: [id])
+  tasks       TaskGap[]
+}
+
+model Task {
+  id           String     @id
+  ref          String?    @unique // e.g. 2001-TSK-0042
+  parentId     String?
+  depth        Int        @default(0) // 0..2, max 3 levels
+  moduleId     String
+  milestoneId  String?
+  kind         String     @default("TASK") // SECTION | TASK
+  itemType     String     @default("TASK")
+  title        String
+  detail       String?
+  ownerId      String?
+  ownerName    String?
+  side         TaskSide   @default(INTERNAL)
+  plannedStart DateTime?
+  plannedEnd   DateTime?
+  actualStart  DateTime?
+  actualEnd    DateTime?
+  effortDays   Float?
+  pctComplete  Float      @default(0)
+  status       TaskStatus @default(NOT_STARTED)
+  sortOrder    Int        @default(0)
+  custom       Json?      // custom_1..custom_10, labels per program
+  parent       Task?      @relation("TaskTree", fields: [parentId], references: [id])
+  children     Task[]     @relation("TaskTree")
+  module       Module     @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  milestone    Milestone? @relation(fields: [milestoneId], references: [id])
+  owner        User?      @relation("TaskOwner", fields: [ownerId], references: [id])
+  gaps         TaskGap[]
+  links        TaskLink[]
+
+  @@index([moduleId])
+  @@index([milestoneId])
+}
+
+model TaskGap {
+  taskId String
+  gapId  String
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  gap    Gap    @relation(fields: [gapId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, gapId])
+}
+
+/// One task shown in many places (multi-homing). Completing it anywhere completes it everywhere.
+model TaskLink {
+  taskId    String
+  placeType String // MODULE | MILESTONE | MEETING | PROGRAM
+  placeId   String
+  task      Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, placeType, placeId])
+}
+
+model Dependency {
+  id          String    @id
+  programId   String
+  module      String?
+  description String?
+  itemsCovered String?
+  ownerSide   String?
+  owner       String?
+  neededBy    DateTime?
+  status      String    @default("OPEN")
+  program     Program   @relation(fields: [programId], references: [id], onDelete: Cascade)
+}
+
+model Risk {
+  id         String  @id
+  programId  String
+  area       String?
+  title      String
+  severity   String?
+  impact     String?
+  mitigation String?
+  program    Program @relation(fields: [programId], references: [id], onDelete: Cascade)
+}
+
+model Resource {
+  id           String       @id
+  name         String
+  userId       String?      @unique
+  resourceType String?
+  designation  String?
+  location     String?
+  compType     String? // MONTHLY | HOURLY  (money: CEO/CFO/ADMIN/PORTFOLIO_MGR/PROGRAM_MGR only)
+  compAmount   Decimal?     @db.Decimal(12, 2)
+  isShared     Boolean      @default(false)
+  user         User?        @relation(fields: [userId], references: [id])
+  allocations  Allocation[]
+}
+
+model Allocation {
+  resourceId String
+  programId  String
+  pct        Float    @default(100) // sum per resource must stay <= 100
+  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  program    Program  @relation(fields: [programId], references: [id], onDelete: Cascade)
+
+  @@id([resourceId, programId])
+}
+
+model Favorite {
+  id     String @id @default(cuid())
+  userId String
+  path   String
+  label  String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, path])
+}
+
+/// Program links (shared, editable by ADMIN/PROGRAM_MGR/PORTFOLIO_MGR) or personal links (programId null). https only.
+model QuickLink {
+  id        String   @id @default(cuid())
+  programId String?
+  userId    String?
+  label     String
+  url       String
+  program   Program? @relation(fields: [programId], references: [id], onDelete: Cascade)
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Firebase Cloud Messaging web-push tokens (PWA).
+model PushToken {
+  token     String   @id
+  userId    String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}

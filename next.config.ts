@@ -1,9 +1,6 @@
 import type { NextConfig } from "next";
 
-const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
-};
+// "standalone" builds a small self-contained server for the Docker image (Mac now, Oracle Cloud later).
+const nextConfig: NextConfig = { output: "standalone" };
 
 export default nextConfig;
