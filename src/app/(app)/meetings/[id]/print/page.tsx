@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { formatDate } from "@/lib/dates";
 import { meetingRights } from "@/server/meetings/access";
 import { endTime, recurText, timeOf } from "@/server/meetings/recurrence";
+import { programM6, tzLabel } from "@/server/settings/m6";
 import { PrintNow } from "@/components/m6/PrintNow";
 import "@/styles/m6.css";
 
@@ -24,7 +25,7 @@ export default async function MinutesPage({ params }: { params: Promise<{ id: st
       <h1>{m.title}</h1>
       <dl className="kv">
         <dt>Program</dt><dd>{program ? `${program.number} · ${program.name}` : "General"}</dd>
-        <dt>Date</dt><dd>{formatDate(m.start)} · {timeOf(m.start)}–{endTime(m.start, m.durationMin)} · {recurText(m)}</dd>
+        <dt>Date</dt><dd>{formatDate(m.start)} · {timeOf(m.start)}–{endTime(m.start, m.durationMin)} ({tzLabel((await programM6(m.programId)).timeZone)}) · {recurText(m)}</dd>
         <dt>Location</dt><dd>{m.location ?? "–"}</dd>
         <dt>Present</dt><dd>{m.attendees.filter((a) => a.present).map((a) => names.get(a.userId)).join(", ") || "–"}</dd>
         <dt>Absent</dt><dd>{m.attendees.filter((a) => !a.present).map((a) => names.get(a.userId)).join(", ") || "–"}</dd>

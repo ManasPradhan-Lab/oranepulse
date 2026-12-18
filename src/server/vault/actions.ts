@@ -12,7 +12,7 @@ import { issueOtp, verifyOtp } from "@/lib/otp";
 import { sendMail } from "@/lib/mail";
 import { seal, unseal } from "@/lib/secrets";
 import { ALL_ROLES } from "@/lib/permissions";
-import { canManageAccounts, canRevealAccount, hasVault, parseRegisterCsv, REGISTER_STATUSES, registerScope } from "./rules";
+import { canManageAccounts, canRevealAccount, changeDue, hasVault, parseRegisterCsv, REGISTER_STATUSES, registerScope } from "./rules";
 
 const b64 = z.string().regex(/^[A-Za-z0-9+/=]+$/).max(20000);
 
@@ -49,6 +49,8 @@ export async function saveVaultEntry(input: z.input<typeof Entry>) {
   } else id = (await db.vaultEntry.create({ data: { ...data, userId: user.id } })).id;
   await audit(v.id ? "VAULT_ENTRY_CHANGED" : "VAULT_ENTRY_ADDED", { userId: user.id, entity: "VaultEntry", entityId: id, detail: { system: v.system } });
   revalidatePath("/vault");
+  const e = await db.vaultEntry.findUniqueOrThrow({ where: { id } });
+  return { id: e.id, system: e.system, host: e.host, folder: e.folder, cipher: e.cipher, iv: e.iv, changedAt: e.changedAt.toISOString(), changeDue: changeDue(e.changedAt) };
 }
 
 export async function deleteVaultEntry(id: string) {
@@ -184,4 +186,26 @@ export async function importRegister(form: FormData) {
   await audit("ACCESS_REGISTER_IMPORTED", { userId: user.id, entity: "AccessRegisterEntry", detail: { rows: n, errors: errors.length } });
   revalidatePath("/vault");
   redirect(`/vault?tab=register&imported=${n}${errors.length ? "&e=" + encodeURIComponent(errors.slice(0, 5).join("; ")) : ""}`);
+}
+
+// ---------------------------------------------------------------- unlock with an emailed code (org setting)
+type EntryOut = { id: string; system: string; host: string | null; folder: string | null; cipher: string; iv: string; changedAt: string; changeDue: boolean };
+
+export async function requestVaultUnlockCode() {
+  const user = await vaultUser();
+  const code = await issueOtp(user.id, "VAULT");
+  await sendMail({ to: user.email, subject: "Orane Pulse vault code", text: `Your code to open My Vault is ${code}. It works once, for 10 minutes. If this was not you, tell your Admin.` });
+  await audit("VAULT_UNLOCK_CODE_SENT", { userId: user.id, entity: "Vault", entityId: user.id });
+  return { sentTo: user.email.replace(/^(.).*(@.*)$/, "$1•••$2") };
+}
+
+/** With "Passphrase + Emailed Code", the encrypted entries are only sent after the code checks out. */
+export async function openVaultWithCode(code: string): Promise<{ ok: true; entries: EntryOut[] } | { ok: false; error: string }> {
+  const user = await vaultUser();
+  if (!(await verifyOtp(user.id, "VAULT", String(code)))) {
+    await audit("VAULT_UNLOCK_FAILED", { userId: user.id, entity: "Vault", entityId: user.id, detail: { reason: "code" } });
+    return { ok: false, error: "Wrong or expired code." };
+  }
+  const rows = await db.vaultEntry.findMany({ where: { userId: user.id }, orderBy: [{ folder: "asc" }, { system: "asc" }] });
+  return { ok: true, entries: rows.map((e) => ({ id: e.id, system: e.system, host: e.host, folder: e.folder, cipher: e.cipher, iv: e.iv, changedAt: e.changedAt.toISOString(), changeDue: changeDue(e.changedAt) })) };
 }
