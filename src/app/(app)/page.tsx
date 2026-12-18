@@ -9,6 +9,7 @@ import { BUCKETS, bucket, greeting, type Bucket } from "@/lib/insight/mypulse";
 import { inboxFor } from "@/server/insight/inbox";
 import { CustomerOverview } from "@/components/insight/CustomerOverview";
 import { href } from "@/lib/insight/links";
+import { assignedTo } from "@/lib/assignees";
 
 export const metadata = { title: "MyPulse · Orane Pulse" };
 const MANAGER = ["CEO", "ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR", "DELIVERY_MGR", "MODULE_LEAD"];
@@ -20,7 +21,7 @@ export default async function MyPulse() {
   const scope = programScope(user);
   const inScope = scope === "ALL" ? {} : { module: { stream: { programId: { in: scope } } } };
   const mine = await db.task.findMany({
-    where: { kind: "TASK", OR: [{ ownerId: user.id }, { coOwnerId: user.id }], ...inScope },
+    where: { kind: "TASK", ...assignedTo(user.id), ...inScope },
     include: { module: { include: { stream: { include: { program: { select: { code: true } } } } } }, parent: { select: { title: true } } },
     orderBy: { plannedEnd: "asc" }, take: 500,
   });

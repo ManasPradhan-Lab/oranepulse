@@ -64,6 +64,7 @@ model User {
   pushTokens          PushToken[]
   tasksOwned          Task[]            @relation("TaskOwner")
   tasksCoOwned        Task[]            @relation("TaskCoOwner")
+  taskAssignments     TaskAssignee[]
   resource            Resource?
   otpCodes            OtpCode[]
   auditLogs           AuditLog[]
@@ -292,6 +293,7 @@ model Task {
   gaps          TaskGap[]
   links         TaskLink[]
   tsLines       TimesheetLine[] // M4
+  assignees     TaskAssignee[]
   waitsOn       TaskDependency[] @relation("TaskWaits")
   blocks        TaskDependency[] @relation("TaskBlocks")
 
@@ -306,6 +308,18 @@ model TaskGap {
   gap    Gap    @relation(fields: [gapId], references: [id], onDelete: Cascade)
 
   @@id([taskId, gapId])
+}
+
+/// Everyone a task is assigned to (Manas, 18 Dec: a task can be assigned to more than one team member; it stays one
+/// task, so one update updates it for all). Task.ownerId is the first (lead); ownerName keeps the names as typed.
+model TaskAssignee {
+  taskId String
+  userId String
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, userId])
+  @@index([userId])
 }
 
 /// Task waits on another task (Asana-style "blocked by"). autoComplete: once every task blocker is Complete

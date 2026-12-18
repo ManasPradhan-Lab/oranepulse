@@ -4,11 +4,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
-  cellText, COLS, DATE_COLS, MAX_DEPTH, normalize, parseCell, parseTsv, rowErrors, STATUS_LABEL, toTsv,
+  cellText, COLS, customCols, DATE_COLS, MAX_DEPTH, normalize, parseCell, parseTsv, rowErrors, STATUS_LABEL, toTsv,
   type ColKey, type GridRow, type GridStatus, type Patch,
 } from "@/lib/grid";
 import { expectedPct } from "@/lib/progress";
 import { isoDate } from "@/lib/dates";
+import { splitOwners } from "@/lib/assignees";
 import { RelationDialog, type Mode, type Place } from "@/components/tasks/Relations";
 import { deleteView, saveGrid, saveView, setDefaultView, type SavePayload, type ViewConfig } from "@/server/grid/actions";
 
@@ -19,6 +20,7 @@ type Props = {
   code: string; rows: GridRow[]; streams: Stream[]; milestones: Milestone[]; people: string[];
   views: View[]; defaultViewId: string | null; initial: ViewConfig; userName: string; userId: string;
   canStructure: boolean; canEditAll: boolean; canPublish: boolean; asOf: string; autoDefault: boolean;
+  customFields: { slot: number; label: string; type: string }[];
 };
 type Pos = { r: number; c: number };
 
@@ -68,7 +70,8 @@ export function TaskGrid(p: Props) {
     return () => ro.disconnect();
   }, []);
 
-  const cols = useMemo(() => COLS.filter((c) => !cfg.hidden?.includes(c.key)), [cfg.hidden]);
+  const allCols = useMemo(() => [...COLS, ...customCols(p.customFields)], [p.customFields]);
+  const cols = useMemo(() => allCols.filter((c) => !cfg.hidden?.includes(c.key)), [allCols, cfg.hidden]);
   const moduleOf = useMemo(() => new Map(p.streams.flatMap((s) => s.modules.map((m) => [m.id, { ...m, streamId: s.id }]))), [p.streams]);
   const sorted = !!cfg.sort;
 
@@ -78,7 +81,7 @@ export function TaskGrid(p: Props) {
     let out = rows.filter((r) =>
       (!cfg.streamId || r.streamId === cfg.streamId) && (!cfg.moduleId || r.moduleId === cfg.moduleId || !!r.linkedTo?.includes(cfg.moduleId)) &&
       (!cfg.status || (cfg.status === "LATE" ? r.kind === "TASK" && r.pct < 1 && !!r.plannedEnd && r.plannedEnd < p.asOf : r.status === cfg.status && r.kind === "TASK")) &&
-      (!cfg.owner || (cfg.owner === "__me" ? r.owner === p.userName : r.owner === cfg.owner)) &&
+      (!cfg.owner || (cfg.owner === "__me" ? mine(r.owner, p.userName) : splitOwners(r.owner).includes(cfg.owner))) &&
       (!q || `${r.ref ?? ""} ${r.title} ${r.owner ?? ""} ${r.gaps}`.toLowerCase().includes(q)));
     if (cfg.sort) {
       const { col, dir } = cfg.sort;
@@ -94,10 +97,10 @@ export function TaskGrid(p: Props) {
     return out;
   }, [rows, cfg, p.asOf, p.userName]);
 
-  const canEditRow = useCallback((r: GridRow) => p.canEditAll || created.has(r.id) || r.owner === p.userName, [p.canEditAll, p.userName, created]);
+  const canEditRow = useCallback((r: GridRow) => p.canEditAll || created.has(r.id) || mine(r.owner, p.userName), [p.canEditAll, p.userName, created]);
   const editable = (r: GridRow, k: ColKey) => {
-    const col = COLS.find((c) => c.key === k)!;
-    if (!col.edit || !canEditRow(r)) return false;
+    const col = allCols.find((c) => c.key === k);
+    if (!col || !col.edit || !canEditRow(r)) return false;
     return r.kind === "TASK" || !!col.sectionEdit;
   };
 
@@ -121,7 +124,7 @@ export function TaskGrid(p: Props) {
   const commitText = (pos: Pos, text: string): boolean => {
     const r = view[pos.r]; const col = cols[pos.c];
     if (!r || !col || !editable(r, col.key)) return true;
-    const res = parseCell(col.key, text);
+    const res = parseCell(col.key, text, undefined, col.type);
     if ("error" in res) { setMsg({ text: res.error, bad: true }); return false; }
     if (cellText(r, col.key) === text.trim() && col.key !== "title") return true;
     applyPatches([{ id: r.id, patch: res.patch }]);
@@ -139,7 +142,7 @@ export function TaskGrid(p: Props) {
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
       const row = view[r], col = cols[c]; if (!row || !col) continue;
       if (!editable(row, col.key) || col.key === "title") { skipped++; continue; }
-      const res = parseCell(col.key, ""); if ("patch" in res) patches.push({ id: row.id, patch: res.patch });
+      const res = parseCell(col.key, "", undefined, col.type); if ("patch" in res) patches.push({ id: row.id, patch: res.patch });
     }
     applyPatches(merge(patches));
     if (skipped) setMsg({ text: `${skipped} cell(s) could not be cleared (read-only or task names).` });
@@ -155,7 +158,7 @@ export function TaskGrid(p: Props) {
       const row = view[r0 + i], col = cols[c0 + j]; const val = fill ? grid[0][0] : grid[i]?.[j];
       if (!row || !col || val === undefined) continue;
       if (!editable(row, col.key)) { bad.push(`${row.ref ?? "row"} ${col.label}: read-only`); continue; }
-      const res = parseCell(col.key, val);
+      const res = parseCell(col.key, val, undefined, col.type);
       if ("error" in res) bad.push(`${row.ref ?? "row"} ${col.label}: ${res.error}`); else patches.push({ id: row.id, patch: res.patch });
     }
     applyPatches(merge(patches));
@@ -170,7 +173,7 @@ export function TaskGrid(p: Props) {
       const src = view[r0], col = cols[c]; const text = cellText(src, col.key);
       for (let r = r0 + 1; r <= r1; r++) {
         const row = view[r]; if (!editable(row, col.key)) continue;
-        const res = parseCell(col.key, text); if ("patch" in res) patches.push({ id: row.id, patch: res.patch });
+        const res = parseCell(col.key, text, undefined, col.type); if ("patch" in res) patches.push({ id: row.id, patch: res.patch });
       }
     }
     applyPatches(merge(patches));
@@ -261,7 +264,7 @@ export function TaskGrid(p: Props) {
     const payload: SavePayload = {
       program: p.code,
       updates: [...dirty].filter(([id]) => !created.has(id) && rows.some((r) => r.id === id)).map(([id, keys]) => ({ id, patch: pick(rows.find((r) => r.id === id)!, keys) })),
-      creates: rows.filter((r) => created.has(r.id)).map((r) => ({ tempId: r.id, moduleId: r.moduleId, parentId: r.parentId, kind: r.kind, depth: r.depth, patch: pick(r, ["title", "owner", "milestone", "plannedStart", "plannedEnd", "actualStart", "actualEnd", "pct", "status"]) })),
+      creates: rows.filter((r) => created.has(r.id)).map((r) => ({ tempId: r.id, moduleId: r.moduleId, parentId: r.parentId, kind: r.kind, depth: r.depth, patch: pick(r, ["title", "owner", "milestone", "plannedStart", "plannedEnd", "actualStart", "actualEnd", "pct", "status", ...p.customFields.map((f) => `cf${f.slot}` as ColKey)]) })),
       moves: rows.filter((r) => moved.has(r.id) && !created.has(r.id)).map((r) => ({ id: r.id, parentId: r.parentId, depth: r.depth })),
       order: Object.fromEntries([...reordered].map((m) => [m, rows.filter((r) => r.moduleId === m).map((r) => r.id)])),
       deletes: deleted.map((r) => r.id),
@@ -473,6 +476,16 @@ export function TaskGrid(p: Props) {
         </select>
         <input data-screen-search className="search-inline" placeholder="Filter rows (press /)" value={cfg.q ?? ""} onChange={(e) => setCfg((c) => ({ ...c, q: e.target.value || undefined }))} aria-label="Filter rows" />
         {cfg.sort && <button className="btn sm" onClick={() => setCfg((c) => ({ ...c, sort: null }))}>Clear Sort</button>}
+        <details className="pop-wrap tg-colmenu">
+          <summary className="btn sm">Columns</summary>
+          <div className="pop" role="group" aria-label="Show columns">
+            {allCols.filter((c) => c.key !== "title").map((c) => (
+              <label key={c.key} className="pop-row"><input type="checkbox" checked={!cfg.hidden?.includes(c.key)}
+                onChange={(e) => setCfg((x) => ({ ...x, hidden: e.target.checked ? (x.hidden ?? []).filter((k) => k !== c.key) : [...(x.hidden ?? []), c.key] }))} /> {c.label}</label>
+            ))}
+            {!p.customFields.length && <p className="small muted">No custom fields yet. Add them in Program Settings › Custom Fields.</p>}
+          </div>
+        </details>
         <span className="grow" />
         <span className="small muted">{total.toLocaleString()} rows</span>
         {p.canStructure && <><button className="btn sm" onClick={() => addRow()} title="Ctrl/Cmd+Enter">+ Row</button><button className="btn sm" onClick={() => addRow(true)}>+ Section</button>
@@ -577,6 +590,8 @@ export function TaskGrid(p: Props) {
   );
 }
 
+/** Owner cells may name several people ("Umar / Sugandha"): any of them counts. */
+const mine = (owner: string | null, me: string) => splitOwners(owner).some((n) => n.toLowerCase() === me.toLowerCase());
 const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
 function merge(ps: { id: string; patch: Patch }[]) {
   const m = new Map<string, Patch>();

@@ -502,3 +502,17 @@ html[data-theme="paper"] .top, html[data-theme="paper"] .side, html[data-theme="
 html[data-theme="paper"] input, html[data-theme="paper"] select, html[data-theme="paper"] textarea, html[data-theme="paper"] button { font-family: inherit; }
 html[data-theme="paper"] .tg-cell, html[data-theme="paper"] .tg-th { font-variant-numeric: lining-nums tabular-nums; }
 html[data-theme="paper"] b, html[data-theme="paper"] strong, html[data-theme="paper"] th { font-weight: 600; }
+
+/* Paper White accents (Manas, 18 Dec): Orane logo stays in colour; progress bars and status tags in clay tones. */
+html[data-theme="paper"] { --clay: #c2603e; --clay-ink: #7f3a1f; --clay-soft: #f1ddd0; --clay-mid: #e3b49c; }
+html[data-theme="paper"] img[src*="logo"] { filter: none; }
+html[data-theme="paper"] .bar { background: var(--row); border: 1px solid var(--border); }
+html[data-theme="paper"] .bar i, html[data-theme="paper"] .tg-pct i, html[data-theme="paper"] .slabar i { background: var(--clay); }
+html[data-theme="paper"] .tl-plan { border-color: var(--clay); background: var(--clay-soft); } html[data-theme="paper"] .tl-plan i { background: var(--clay); }
+html[data-theme="paper"] .tl-plan.tl-g { border-color: var(--clay-ink); } html[data-theme="paper"] .tl-plan.tl-g i { background: var(--clay-ink); }
+html[data-theme="paper"] .loz { background: var(--row) !important; color: var(--muted) !important; border: 1px solid transparent; border-style: solid; }
+html[data-theme="paper"] .loz.prog { background: var(--clay-soft) !important; color: var(--clay-ink) !important; }
+html[data-theme="paper"] .loz.done { background: var(--clay) !important; color: #fff !important; border-color: var(--clay); }
+html[data-theme="paper"] .loz.late { background: transparent !important; color: var(--r) !important; border: 1.5px solid var(--r); }
+html[data-theme="paper"] .loz.risk { background: #f3e6c9 !important; color: #6e4c16 !important; border: 1px dashed #b08a4a; }
+html[data-theme="paper"] .tg-cell.st-COMPLETE .loz { background: var(--clay) !important; }

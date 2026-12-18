@@ -39,7 +39,7 @@ export default async function GridPage({ params, searchParams }: { params: Promi
         defaultViewId={mod || sp.stream ? null : defView?.id ?? null} initial={initial}
         userName={user.name} userId={user.id}
         canStructure={canEdit(role, "PLAN")} canEditAll={canEdit(role, "PLAN") && !ownOnly(role, "PLAN")} canPublish={canManageProgram(role)}
-        asOf={isoDate(program.reportDate ?? new Date())} autoDefault={autoDefault}
+        asOf={isoDate(program.reportDate ?? new Date())} autoDefault={autoDefault} customFields={data.customFields}
       />
     </>
   );

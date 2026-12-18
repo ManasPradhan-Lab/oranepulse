@@ -10,13 +10,14 @@ import { audit } from "@/lib/audit";
 import { canEditItem, canView, roleIn } from "@/lib/permissions";
 import { wouldCycle } from "@/lib/taskDeps-pure";
 import { cascadeAutoComplete } from "./deps";
+import { isOnTask } from "@/lib/assignees";
 
 type Res = { ok: true; note?: string } | { ok: false; error: string };
 
 async function taskFor(id: string) {
   return db.task.findUnique({
     where: { id },
-    select: { id: true, ref: true, title: true, kind: true, status: true, ownerId: true, coOwnerId: true, moduleId: true, milestoneId: true, module: { select: { code: true, stream: { select: { programId: true, program: { select: { code: true } } } } } } },
+    select: { id: true, ref: true, title: true, kind: true, status: true, ownerId: true, coOwnerId: true, assignees: { select: { userId: true } }, moduleId: true, milestoneId: true, module: { select: { code: true, stream: { select: { programId: true, program: { select: { code: true } } } } } } },
   });
 }
 type T = NonNullable<Awaited<ReturnType<typeof taskFor>>>;
@@ -26,7 +27,7 @@ async function editable(id: string): Promise<{ t: T; userId: string } | { error:
   const t = await taskFor(id);
   if (!t || t.kind === "SECTION") return { error: "Task not found." };
   const role = roleIn(user, t.module.stream.programId);
-  if (!role || !canEditItem(role, "PLAN", t.ownerId === user.id || t.coOwnerId === user.id)) return { error: "You can change only your own tasks." };
+  if (!role || !canEditItem(role, "PLAN", isOnTask(t, user.id))) return { error: "You can change only your own tasks." };
   return { t, userId: user.id };
 }
 const label = (t: { ref: string | null; title: string }) => t.ref ?? `"${t.title.slice(0, 40)}"`;

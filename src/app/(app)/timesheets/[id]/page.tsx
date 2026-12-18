@@ -9,6 +9,7 @@ import {
   tsWarnings, utcDate, type TsStatus,
 } from "@/lib/people";
 import { saveTimesheet, timesheetAction } from "@/server/timesheets/actions";
+import { assignedTo } from "@/lib/assignees";
 
 export default async function TimesheetPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ e?: string; ok?: string }> }) {
   const { id } = await params;
@@ -29,7 +30,7 @@ export default async function TimesheetPage({ params, searchParams }: { params: 
   const leaveIdx = leave.map((a) => Math.round((a.date.getTime() - s.weekStart.getTime()) / 864e5));
   const warn = tsWarnings(s.lines, leaveIdx);
   const actions = TS_ACTIONS.filter((a) => a !== "SUBMIT" && canTsAction(a, s.status as TsStatus, { isOwner: own, programRole: pr, orgRole: user.orgRole }));
-  const openTasks = edit ? await db.task.findMany({ where: { kind: "TASK", status: { not: "COMPLETE" }, module: { stream: { programId: s.programId } }, OR: [{ ownerId: user.id }, { coOwnerId: user.id }] }, take: 50, orderBy: { plannedEnd: "asc" } }) : [];
+  const openTasks = edit ? await db.task.findMany({ where: { kind: "TASK", status: { not: "COMPLETE" }, module: { stream: { programId: s.programId } }, ...assignedTo(user.id) }, take: 50, orderBy: { plannedEnd: "asc" } }) : [];
   const dayTot = (i: number) => s.lines.reduce((a, l) => a + (l.hours[i] ?? 0), 0);
   const money = canSeePay(user.orgRole) || own;
   const rate = s.resource.compType === "HOURLY" && s.resource.compAmount ? Number(s.resource.compAmount) : null;

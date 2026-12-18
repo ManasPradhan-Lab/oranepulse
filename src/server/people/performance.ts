@@ -4,6 +4,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import { addDaysIso, disciplineScore, productivityScore, utcDate, weekday, workingDays, isoDay } from "@/lib/people";
 import { todayIso } from "./context";
+import { assignedTo } from "@/lib/assignees";
 
 export async function performanceOf(resourceId: string, userId: string | null) {
   const today = todayIso();
@@ -13,7 +14,7 @@ export async function performanceOf(resourceId: string, userId: string | null) {
     db.holiday.findMany({ where: { date: { gte: utcDate(from), lt: utcDate(today) } } }),
     db.leaveRequest.findMany({ where: { resourceId, createdAt: { gte: utcDate(from) }, type: "LEAVE", status: { in: ["APPROVED", "PENDING"] } } }),
     db.timesheet.findMany({ where: { resourceId, weekStart: { gte: utcDate(from) } }, include: { lines: true, log: { where: { action: "SUBMIT" }, orderBy: { at: "asc" }, take: 1 } } }),
-    userId ? db.task.findMany({ where: { ownerId: userId, kind: "TASK", plannedEnd: { gte: utcDate(from), lt: utcDate(today) } } }) : Promise.resolve([]),
+    userId ? db.task.findMany({ where: { ...assignedTo(userId), kind: "TASK", plannedEnd: { gte: utcDate(from), lt: utcDate(today) } } }) : Promise.resolve([]),
   ]);
   const days = workingDays(from, addDaysIso(today, -1), new Set(hols.map((h) => isoDay(h.date))));
   const leaveDays = att.filter((a) => a.code === "L").length;

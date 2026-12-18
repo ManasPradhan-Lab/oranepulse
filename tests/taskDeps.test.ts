@@ -33,3 +33,15 @@ describe("autoCompleteChain", () => {
     expect(autoCompleteChain(["A"], edges, isComplete, (id) => id === "B")).toEqual([]);
   });
 });
+
+import { splitOwners } from "@/lib/assignees";
+describe("splitOwners", () => {
+  it("splits the ways people write several owners", () => {
+    expect(splitOwners("Umar / Sugandha")).toEqual(["Umar", "Sugandha"]);
+    expect(splitOwners("A, B & C")).toEqual(["A", "B", "C"]);
+    expect(splitOwners("Harshal and Ishaan")).toEqual(["Harshal", "Ishaan"]);
+    expect(splitOwners("Gaurav / Shubham(Orane)")).toEqual(["Gaurav", "Shubham(Orane)"]);
+    expect(splitOwners("Umar/umar")).toEqual(["Umar"]);
+    expect(splitOwners(null)).toEqual([]);
+  });
+});

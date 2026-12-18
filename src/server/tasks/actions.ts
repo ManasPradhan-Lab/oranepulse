@@ -10,6 +10,7 @@ import { audit } from "@/lib/audit";
 import { formatDate } from "@/lib/dates";
 import { canEditItem, roleIn } from "@/lib/permissions";
 import { cascadeAutoComplete } from "./deps";
+import { isOnTask } from "@/lib/assignees";
 
 const isoOrEmpty = z.union([z.literal(""), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).transform((s) => (s ? new Date(s + "T00:00:00Z") : null));
 
@@ -23,10 +24,10 @@ const Input = z.object({
 export async function updateTask(form: FormData) {
   const user = await requireUser();
   const v = Input.parse(Object.fromEntries(form));
-  const t = await db.task.findUnique({ where: { id: v.id }, include: { module: { include: { stream: true } } } });
+  const t = await db.task.findUnique({ where: { id: v.id }, include: { module: { include: { stream: true } }, assignees: { select: { userId: true } } } });
   if (!t || t.kind === "SECTION") throw new Error("Task not found");
   const role = roleIn(user, t.module.stream.programId);
-  const owns = t.ownerId === user.id || t.coOwnerId === user.id;
+  const owns = isOnTask(t, user.id);
   if (!role || !canEditItem(role, "PLAN", owns)) throw new Error("Not allowed");
   // Input mistakes go back to the form as a message; permission failures above throw.
   const back = (e: string): never => redirect(`/tasks/${encodeURIComponent(t.id)}?e=${encodeURIComponent(e)}`);
