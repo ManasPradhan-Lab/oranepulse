@@ -5,6 +5,13 @@ export type Release = { version: string; date: string; title: string; changes: s
 
 export const VERSIONS: Release[] = [
   {
+    version: "Unreleased", date: "", title: "Next",
+    changes: [
+      "Timeline: planned vs actual bars from the Plan Grid, rolled up by stream and module or task by task, with milestone diamonds, the report date line and Weeks, Months or Quarters zoom.",
+      "Milestones page: due dates (DDMM) and weights per milestone; empty weights share what is left of 100% by value; changes go to the Project Log.",
+    ],
+  },
+  {
     version: "1.1.0", date: "2026-12-18", title: "Plan Grid and per-program settings",
     changes: [
       "Plan Grid: the program's master task sheet with module and stream views, saved views (private or shared), Excel-style editing, paste from Excel, fill down, add rows and sections, indent, sort and a milestone progress strip.",
