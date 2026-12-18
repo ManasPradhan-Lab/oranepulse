@@ -5,7 +5,7 @@
 // recovered (the vault can only be reset, which deletes the entries). Revealed values hide after 10 s, the
 // clipboard is cleared after 30 s, the vault locks after 5 minutes idle.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { deleteVaultEntry, logVaultEvent, saveVaultEntry, setupVault } from "@/server/vault/actions";
+import { deleteVaultEntry, logVaultEvent, openVaultWithCode, requestVaultUnlockCode, saveVaultEntry, setupVault } from "@/server/vault/actions";
 
 type KeyInfo = { salt: string; iterations: number; check: string; checkIv: string } | null;
 type Entry = { id: string; system: string; host: string | null; folder: string | null; cipher: string; iv: string; changedAt: string; changeDue: boolean };
@@ -30,7 +30,11 @@ async function decrypt(key: CryptoKey, cipher: string, iv: string) {
   return dec.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64(iv) as BufferSource }, key, fromB64(cipher) as BufferSource));
 }
 
-export function MyVault({ keyInfo, entries }: { keyInfo: KeyInfo; entries: Entry[] }) {
+export function MyVault({ keyInfo, entries: initial, codeRequired = false, count }: { keyInfo: KeyInfo; entries: Entry[]; codeRequired?: boolean; count: number }) {
+  // With the org setting "Passphrase + Emailed Code" the page sends no entries; they arrive after the code checks out.
+  const [opened, setEntries] = useState<Entry[]>([]);
+  const entries = codeRequired ? opened : initial;
+  const [codeSent, setCodeSent] = useState("");
   const [key, setKey] = useState<CryptoKey | null>(null);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
@@ -39,7 +43,7 @@ export function MyVault({ keyInfo, entries }: { keyInfo: KeyInfo; entries: Entry
   const [filter, setFilter] = useState("");
   const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const lock = useCallback(() => { setKey(null); setShown({}); setEditing(null); }, []);
+  const lock = useCallback(() => { setKey(null); setShown({}); setEditing(null); if (codeRequired) { setEntries([]); setCodeSent(""); } }, [codeRequired]);
   useEffect(() => {
     if (!key) return;
     const bump = () => { if (idle.current) clearTimeout(idle.current); idle.current = setTimeout(() => { lock(); void logVaultEvent("LOCK"); }, IDLE_MS); };
@@ -66,6 +70,11 @@ export function MyVault({ keyInfo, entries }: { keyInfo: KeyInfo; entries: Entry
     try {
       const k = await derive(String(form.get("pass")), fromB64(keyInfo.salt), keyInfo.iterations);
       if ((await decrypt(k, keyInfo.check, keyInfo.checkIv)) !== CHECK) throw new Error();
+      if (codeRequired) {
+        const r = await openVaultWithCode(String(form.get("code") ?? ""));
+        if (!r.ok) { setMsg(r.error); setBusy(false); return; }
+        setEntries(r.entries);
+      }
       setKey(k); setMsg(""); void logVaultEvent("UNLOCK");
     } catch {
       setMsg("Wrong passphrase."); void logVaultEvent("UNLOCK_FAILED");
@@ -101,7 +110,8 @@ export function MyVault({ keyInfo, entries }: { keyInfo: KeyInfo; entries: Entry
     const s: Secret = { loginId: String(form.get("loginId")), password: String(form.get("password")), notes: String(form.get("notes")) };
     const c = await encrypt(key, JSON.stringify(s));
     setBusy(true);
-    await saveVaultEntry({ id: editing.id, system: String(form.get("system")), host: String(form.get("host")), folder: String(form.get("folder")), ...c, secretChanged: !editing.id || s.password !== editing.s.password });
+    const saved = await saveVaultEntry({ id: editing.id, system: String(form.get("system")), host: String(form.get("host")), folder: String(form.get("folder")), ...c, secretChanged: !editing.id || s.password !== editing.s.password });
+    if (codeRequired) setEntries((x) => [...x.filter((e) => e.id !== saved.id), saved]);
     setEditing(null); setBusy(false);
   }
 
@@ -128,11 +138,14 @@ export function MyVault({ keyInfo, entries }: { keyInfo: KeyInfo; entries: Entry
         <header>My Vault is Locked</header>
         <form action={unlock} className="form-row">
           <input type="password" name="pass" placeholder="Vault Passphrase" className="m6-input" autoComplete="current-password" required autoFocus />
+          {codeRequired && (codeSent
+            ? <input name="code" inputMode="numeric" maxLength={6} placeholder="6-digit code" className="m6-input" style={{ width: 120 }} required />
+            : <button type="button" className="btn" onClick={async () => { const r = await requestVaultUnlockCode(); setCodeSent(r.sentTo); }}>Email Me a Code</button>)}
           <button className="btn primary" disabled={busy}>{busy ? "Unlocking…" : "Unlock"}</button>
           <button type="button" className="btn sm danger" onClick={() => setMsg("RESET")}>Forgot Passphrase?</button>
         </form>
         {msg && msg !== "RESET" && <p className="err small">{msg}</p>}
-        <p className="muted small">{entries.length} entries · end-to-end encrypted · locks after 5 minutes idle.</p>
+        <p className="muted small">{count} entries · end-to-end encrypted · locks after 5 minutes idle{codeRequired ? " · your Admin also requires an emailed code" : ""}{codeSent ? ` · code sent to ${codeSent}` : ""}.</p>
       </section>
     );
   }
@@ -174,7 +187,7 @@ export function MyVault({ keyInfo, entries }: { keyInfo: KeyInfo; entries: Entry
                   <button className="btn sm" onClick={() => reveal(e)}>Reveal</button>
                   <button className="btn sm" onClick={() => copy(e)}>Copy</button>
                   <button className="btn sm" onClick={() => edit(e)}>Edit</button>
-                  <button className="btn sm danger" onClick={() => { if (confirm(`Delete ${e.system}?`)) void deleteVaultEntry(e.id); }}>✕</button>
+                  <button className="btn sm danger" onClick={() => { if (confirm(`Delete ${e.system}?`)) { void deleteVaultEntry(e.id); setEntries((x) => x.filter((y) => y.id !== e.id)); } }}>✕</button>
                 </td>
               </tr>
             );

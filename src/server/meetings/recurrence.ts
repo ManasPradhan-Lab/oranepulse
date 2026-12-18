@@ -88,12 +88,13 @@ const icsText = (s: string) => s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").rep
 const icsStamp = (d: Date) => d.toISOString().replace(/[-:]/g, "").slice(0, 15);
 
 /** Calendar invite (.ics) with floating local times, like the prototype's Send Invite. */
-export function toIcs(m: Recur & { id: string; title: string; durationMin: number; location?: string | null; ref?: string | null; notes?: string | null }, attendees: { name: string; email: string; optional?: boolean }[]) {
+export function toIcs(m: Recur & { id: string; title: string; durationMin: number; location?: string | null; ref?: string | null; notes?: string | null }, attendees: { name: string; email: string; optional?: boolean }[], timeZone = "") {
   const rr = rrule(m);
+  const tz = timeZone ? `;TZID=${timeZone}` : ""; // program setting; empty = floating local office time
   const lines = [
     "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Orane Pulse//Meetings//EN", "METHOD:REQUEST", "BEGIN:VEVENT",
     `UID:${m.id}@orane-pulse`, `DTSTAMP:${icsStamp(new Date())}Z`,
-    `DTSTART:${icsStamp(m.start)}`, `DTEND:${icsStamp(new Date(m.start.getTime() + m.durationMin * 60_000))}`,
+    `DTSTART${tz}:${icsStamp(m.start)}`, `DTEND${tz}:${icsStamp(new Date(m.start.getTime() + m.durationMin * 60_000))}`,
     `SUMMARY:${icsText((m.ref ? `[${m.ref}] ` : "") + m.title)}`,
     ...(m.location ? [`LOCATION:${icsText(m.location)}`] : []),
     ...(rr ? [`RRULE:${rr}`] : []),

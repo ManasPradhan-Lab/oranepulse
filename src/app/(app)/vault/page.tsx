@@ -9,6 +9,7 @@ import { MyVault } from "@/components/m6/MyVault";
 import { RevealAccount } from "@/components/m6/RevealAccount";
 import { canManageAccounts, canRevealAccount, canSeeAccount, changeDue, hasVault, REGISTER_STATUSES, registerFlag, registerScope } from "@/server/vault/rules";
 import { deleteServiceAccount, importRegister, saveRegisterEntry, saveServiceAccount } from "@/server/vault/actions";
+import { orgM6 } from "@/server/settings/m6";
 import "@/styles/m6.css";
 
 export const metadata = { title: "Vault · Orane Pulse" };
@@ -30,7 +31,8 @@ export default async function VaultPage({ searchParams }: { searchParams: Promis
   if (tab === "my") {
     const keyInfo = await db.vaultKey.findUnique({ where: { userId: user.id }, select: { salt: true, iterations: true, check: true, checkIv: true } });
     const entries = await db.vaultEntry.findMany({ where: { userId: user.id }, orderBy: [{ folder: "asc" }, { system: "asc" }] });
-    body = <MyVault keyInfo={keyInfo} entries={entries.map((e) => ({ id: e.id, system: e.system, host: e.host, folder: e.folder, cipher: e.cipher, iv: e.iv, changedAt: e.changedAt.toISOString(), changeDue: changeDue(e.changedAt) }))} />;
+    const codeRequired = (await orgM6()).vaultUnlock === "PASSPHRASE_AND_CODE";
+    body = <MyVault keyInfo={keyInfo} codeRequired={codeRequired} count={entries.length} entries={codeRequired ? [] : entries.map((e) => ({ id: e.id, system: e.system, host: e.host, folder: e.folder, cipher: e.cipher, iv: e.iv, changedAt: e.changedAt.toISOString(), changeDue: changeDue(e.changedAt) }))} />;
   } else if (tab === "service") {
     const all = await db.serviceAccount.findMany({ orderBy: [{ system: "asc" }], select: { id: true, programId: true, system: true, loginId: true, host: true, revealRoles: true, ownerId: true, rotateBy: true, notes: true, changedAt: true } });
     const list = all.filter((a) => canSeeAccount(user, a));

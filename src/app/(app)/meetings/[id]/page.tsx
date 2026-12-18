@@ -9,6 +9,7 @@ import { Lozenge } from "@/components/Shell";
 import { MeetingForm } from "@/components/m6/MeetingForm";
 import { MeetingRail } from "@/components/m6/MeetingRail";
 import { railData } from "@/server/meetings/page-data";
+import { actionModuleCode, programM6, tzLabel } from "@/server/settings/m6";
 import { meetingRights } from "@/server/meetings/access";
 import { inviteCandidates } from "@/server/meetings/queries";
 import { endTime, nextOccurrence, recurText, timeOf } from "@/server/meetings/recurrence";
@@ -38,6 +39,7 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
   const rail = await railData(user, { day: sp.day ?? m.start.toISOString().slice(0, 10), p: sp.p, q: sp.q });
   const next = nextOccurrence(m, new Date());
   const ed = rights.edit;
+  const set = await programM6(m.programId);
   const pool = people.map((u) => ({ id: u.id, name: u.name }));
 
   return (
@@ -68,7 +70,7 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
             <section className="widget">
               <header>Details</header>
               <dl className="kv">
-                <dt>When</dt><dd>{formatDate(m.start)} · {timeOf(m.start)}–{endTime(m.start, m.durationMin)} ({m.durationMin} min)</dd>
+                <dt>When</dt><dd>{formatDate(m.start)} · {timeOf(m.start)}–{endTime(m.start, m.durationMin)} ({m.durationMin} min) <span className="muted small">· {tzLabel(set.timeZone)}</span></dd>
                 <dt>Repeat</dt><dd>{recurText(m)}{m.recurFreq !== "NONE" && next && <span className="muted"> · next {formatDate(next)}</span>}</dd>
                 <dt>Program</dt><dd>{program ? `${program.number} · ${program.name}` : "General"}{stream && ` · ${stream.name}`}</dd>
                 <dt>Modules</dt><dd>{m.moduleCodes.length ? m.moduleCodes.map((c) => <Link key={c} className="chip" href={program ? `/programs/${program.code}/${c}` : "#"}>{c}</Link>) : "–"}</dd>
@@ -143,8 +145,8 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
                 {!m.actions.length && <tr><td colSpan={6} className="muted">No actions yet.</td></tr>}
               </tbody>
             </table>
-            {ed && <ActionComposer meetingId={m.id} attendees={pool.filter((u) => m.attendees.some((a) => a.userId === u.id))} pool={pool} autoTask={canTask && m.moduleCodes.length > 0} />}
-            {canTask && !m.moduleCodes.length && <p className="muted small">Pick a module on the meeting so new actions become tasks automatically. Create Task adds the action to the program&apos;s task list (one task table); ticking it here or on the task completes both.</p>}
+            {ed && <ActionComposer meetingId={m.id} attendees={pool.filter((u) => m.attendees.some((a) => a.userId === u.id))} pool={pool} autoTask={canTask && !!actionModuleCode(set, m.moduleCodes)} />}
+            {canTask && !actionModuleCode(set, m.moduleCodes) && <p className="muted small">{set.actionTasks === "NEVER" ? "This program keeps actions as meeting actions (Admin > Settings)." : "Pick a module on the meeting so new actions become tasks automatically."} Create Task adds the action to the program&apos;s task list (one task table); ticking it here or on the task completes both.</p>}
           </section>
         </div>
       </div>
