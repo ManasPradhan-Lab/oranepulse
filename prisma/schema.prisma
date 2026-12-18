@@ -68,6 +68,7 @@ model User {
   otpCodes        OtpCode[]
   auditLogs       AuditLog[]
   accessDecisions AccessRequest[] @relation("AccessDecider")
+  reports         Resource[]      @relation("PeopleManager") // M4
 }
 
 /// Role is per program membership (design note section 3).
@@ -126,6 +127,8 @@ model Program {
   customFields   CustomField[]
   lifecycles     Lifecycle[]
   accessRequests AccessRequest[]
+  timesheets     Timesheet[] // M4
+  resourceReqs   ResourceRequest[] // M4
 }
 
 /// Engagement type = first digit of Program.number (Manas, 18 Dec). Names are editable in Admin > Numbering.
@@ -166,6 +169,7 @@ model Module {
   tasks      Task[]
   frds       Frd[]
   scopeItems ScopeItem[]
+  allocations Allocation[] // M4
 }
 
 model Milestone {
@@ -249,6 +253,7 @@ model Task {
   dependencies  Dependency[]
   gaps          TaskGap[]
   links         TaskLink[]
+  tsLines       TimesheetLine[] // M4
 
   @@index([moduleId])
   @@index([milestoneId])
@@ -321,16 +326,36 @@ model Resource {
   compType     String? // MONTHLY | HOURLY  (money: CEO/CFO/ADMIN/PORTFOLIO_MGR/PROGRAM_MGR only)
   compAmount   Decimal?     @db.Decimal(12, 2)
   isShared     Boolean      @default(false)
+  // People module (M4), additive: staffing status, set by the Program Manager or HR.
+  status       String       @default("ACTIVE") // ACTIVE | BENCH | NOTICE | RESIGNED | LONG_LEAVE | EXITED
+  benchFrom    DateTime?
+  lastDay      DateTime? // last working day (NOTICE, RESIGNED)
+  leaveFrom    DateTime? // LONG_LEAVE
+  leaveTo      DateTime?
+  statusNote   String?
+  email        String?
+  joinedOn     DateTime?
+  managerId    String? // People Manager (reporting manager): may set this person's WFH, leave and attendance (Manas, 18 Dec)
   user         User?        @relation(fields: [userId], references: [id])
+  manager      User?        @relation("PeopleManager", fields: [managerId], references: [id], onDelete: SetNull)
   allocations  Allocation[]
+  attendance   Attendance[]
+  leaveReqs    LeaveRequest[]    @relation("LeaveOf")
+  covering     LeaveRequest[]    @relation("LeaveCover")
+  timesheets   Timesheet[]
+  staffLog     StaffLog[]
+  replacedBy   ResourceRequest[] @relation("ReqReplaces")
+  filledReqs   ResourceRequest[] @relation("ReqFilledBy")
 }
 
 model Allocation {
   resourceId String
   programId  String
   pct        Float    @default(100) // sum per resource must stay <= 100
+  moduleId   String? // People module (M4), additive: the module the person works in (team views, register filters)
   resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
   program    Program  @relation(fields: [programId], references: [id], onDelete: Cascade)
+  module     Module?  @relation(fields: [moduleId], references: [id], onDelete: SetNull)
 
   @@id([resourceId, programId])
 }
@@ -476,4 +501,222 @@ model AuditLog {
 
   @@index([entity, entityId])
   @@index([at])
+}
+
+// ==== PEOPLE (M4): attendance, leave and WFH, staffing, timesheets, HR ====
+
+/// One row per person per day that was marked (Attendance Register). No row = not marked.
+/// code: WFO | WFH | CS (client site) | L (leave) | HL (half-day leave) | A (absent)
+model Attendance {
+  resourceId String
+  date       DateTime @db.Date
+  code       String
+  source     String   @default("SELF") // SELF | MANAGER | REQUEST (an approved leave or WFH request) | IMPORT
+  markedById String?
+  at         DateTime @default(now())
+  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@id([resourceId, date])
+  @@index([date])
+}
+
+/// Every change to a register cell after it was first marked (who, from, to). Managers' corrections show outlined.
+model AttendanceChange {
+  id         String   @id @default(cuid())
+  resourceId String
+  date       DateTime @db.Date
+  fromCode   String?
+  toCode     String
+  byId       String?
+  at         DateTime @default(now())
+
+  @@index([resourceId, date])
+}
+
+/// Public holidays shown on the register (PH). location null = everyone.
+model Holiday {
+  date     DateTime @db.Date
+  name     String
+  location String   @default("ALL")
+
+  @@id([date, location])
+}
+
+/// Leave or WFH request: person asks, Module Lead recommends, Program Manager approves. Approval writes Attendance rows.
+model LeaveRequest {
+  id              String    @id @default(cuid())
+  resourceId      String
+  type            String // LEAVE | WFH
+  leaveType       String? // CASUAL | SICK | EARNED | COMP_OFF
+  from            DateTime  @db.Date
+  to              DateTime  @db.Date
+  halfDay         Boolean   @default(false)
+  reason          String?
+  coverId         String?
+  status          String    @default("PENDING") // PENDING | APPROVED | REJECTED | CANCELLED
+  recommendedById String?
+  recommendedAt   DateTime?
+  decidedById     String?
+  decidedAt       DateTime?
+  comment         String?
+  createdAt       DateTime  @default(now())
+  resource        Resource  @relation("LeaveOf", fields: [resourceId], references: [id], onDelete: Cascade)
+  cover           Resource? @relation("LeaveCover", fields: [coverId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+}
+
+/// Staffing history of a person: releases, status changes, allocations.
+model StaffLog {
+  id         String   @id @default(cuid())
+  resourceId String
+  at         DateTime @default(now())
+  what       String
+  byId       String?
+  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@index([resourceId])
+}
+
+/// Resource request (2001-REQ-001): New, Replacement or Backfill. Open -> Sourcing -> Filled / Cancelled.
+model ResourceRequest {
+  id          String          @id @default(cuid())
+  ref         String?         @unique
+  programId   String
+  type        String // NEW | REPLACEMENT | BACKFILL
+  replacesId  String?
+  designation String
+  pct         Float           @default(100)
+  needBy      DateTime?       @db.Date
+  reason      String?
+  status      String          @default("OPEN") // OPEN | SOURCING | FILLED | CANCELLED
+  raisedById  String?
+  recruiterId String?
+  jdId        String?
+  filledById  String?
+  filledAt    DateTime?
+  createdAt   DateTime        @default(now())
+  program     Program         @relation(fields: [programId], references: [id], onDelete: Cascade)
+  replaces    Resource?       @relation("ReqReplaces", fields: [replacesId], references: [id], onDelete: SetNull)
+  filledBy    Resource?       @relation("ReqFilledBy", fields: [filledById], references: [id], onDelete: SetNull)
+  jd          JobDescription? @relation(fields: [jdId], references: [id], onDelete: SetNull)
+  candidates  Candidate[]
+}
+
+/// Weekly timesheet (2001-TS-0001). DRAFT -> SUBMITTED -> PM_APPROVED -> HR_VERIFIED -> PROCESSED; REJECTED goes back to the person.
+model Timesheet {
+  id         String          @id @default(cuid())
+  ref        String?         @unique
+  resourceId String
+  programId  String
+  weekStart  DateTime        @db.Date // Monday
+  status     String          @default("DRAFT")
+  payBatch   String?
+  createdAt  DateTime        @default(now())
+  resource   Resource        @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  program    Program         @relation(fields: [programId], references: [id], onDelete: Cascade)
+  lines      TimesheetLine[]
+  log        TimesheetLog[]
+
+  @@unique([resourceId, programId, weekStart])
+  @@index([status])
+}
+
+/// A task line or a category line (Meeting or Workshop, Training, Travel to Site, Internal (Non-Billable)). hours = Mon..Sat.
+model TimesheetLine {
+  id          String    @id @default(cuid())
+  timesheetId String
+  taskId      String?
+  category    String?
+  hours       Float[]
+  note        String?
+  sortOrder   Int       @default(0)
+  timesheet   Timesheet @relation(fields: [timesheetId], references: [id], onDelete: Cascade)
+  task        Task?     @relation(fields: [taskId], references: [id], onDelete: SetNull)
+}
+
+model TimesheetLog {
+  id          String    @id @default(cuid())
+  timesheetId String
+  at          DateTime  @default(now())
+  byId        String?
+  byName      String?
+  action      String
+  comment     String?
+  timesheet   Timesheet @relation(fields: [timesheetId], references: [id], onDelete: Cascade)
+}
+
+/// Organisation-wide sequences (JD-001, CAND-0001): no project number.
+model OrgSequence {
+  code String @id
+  next Int    @default(1)
+}
+
+/// JD Vault: one approved, versioned job description per role.
+model JobDescription {
+  id          String            @id @default(cuid())
+  ref         String            @unique // JD-001
+  title       String
+  designation String?
+  experience  String?
+  location    String?
+  skills      String?
+  summary     String?
+  version     Int               @default(1)
+  status      String            @default("APPROVED") // DRAFT | APPROVED | RETIRED
+  updatedAt   DateTime          @updatedAt
+  requests    ResourceRequest[]
+}
+
+/// Resume Vault and recruitment pipeline (CAND-0001). Kept after the role closes.
+model Candidate {
+  id          String           @id @default(cuid())
+  ref         String           @unique
+  name        String
+  email       String?
+  phone       String?
+  designation String?
+  skills      String?
+  location    String?
+  experience  Float?
+  source      String? // Naukri | LinkedIn | Referral | Agency | Careers Page | Internal
+  stage       String           @default("SOURCED") // SOURCED SCREENING L1 L2 CLIENT OFFER JOINED REJECTED DROPPED
+  requestId   String?
+  recruiterId String?
+  expectedCtc Decimal?         @db.Decimal(12, 2)
+  notes       String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  request     ResourceRequest? @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  interviews  Interview[]
+}
+
+model Interview {
+  id             String    @id @default(cuid())
+  candidateId    String
+  round          String // L1 | L2 | CLIENT | HR
+  at             DateTime
+  mode           String    @default("VIDEO") // VIDEO | IN_PERSON | PHONE
+  panel          String[]
+  status         String    @default("SCHEDULED") // SCHEDULED | DONE | CANCELLED
+  rating         Int?
+  recommendation String? // HIRE | HOLD | REJECT
+  notes          String?
+  candidate      Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+}
+
+/// HR targets (one row, id "CURRENT"). Defaults are Claude's assumptions until Manas confirms them.
+model HrTarget {
+  id       String @id @default("CURRENT")
+  quarter  String
+  hires    Int    @default(12)
+  tatDays  Int    @default(35)
+  utilPct  Int    @default(85)
+  benchPct Int    @default(5)
+}
+
+/// Who is on Pulse now: the Team pane pings every minute; online = seen in the last 5 minutes.
+model Presence {
+  userId   String   @id
+  lastSeen DateTime @default(now())
 }

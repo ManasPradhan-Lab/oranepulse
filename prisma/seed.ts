@@ -10,6 +10,7 @@ import bcrypt from "bcryptjs";
 import fs from "node:fs";
 import path from "node:path";
 import { formatRef, milestoneRef, PROJECT_TYPES, type RefCode } from "../src/lib/refs";
+import { seedPeople } from "./seed-people";
 
 const db = new PrismaClient();
 const d = JSON.parse(fs.readFileSync(path.join(__dirname, "seed-data/eep-sample.json"), "utf8"));
@@ -246,6 +247,8 @@ async function main() {
         { name: "Kiran Shah", email: "kiran.shah@orane.example", side: "ORANE", programId: EEP.id, roleWanted: "PROGRAM_MGR", reason: "Backup program manager during January leave.", createdAt: day("2026-12-14")! },
       ],
     });
+
+  await seedPeople(db, userIds); // People module (M4)
 
   const n = await db.task.count();
   console.log(`Seeded 3 programs, ${n} tasks (${d.dev_object.length} RICEFW objects), ${d.gap.length} Gaps, ${d.dependency.length} dependencies, ${d.resource.length} resources, ${USERS.length} users.`);

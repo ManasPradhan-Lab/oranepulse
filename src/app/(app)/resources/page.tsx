@@ -1,0 +1,88 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { requireUser } from "@/lib/auth";
+import { canView, isCustomer } from "@/lib/permissions";
+import { canSeePay, STAFF_STATUS, monthlyCost, type StaffStatus } from "@/lib/people";
+import { filterOptions, loadViewer, scopedPeople } from "@/server/people/context";
+import { importResources } from "@/server/people/import";
+import { AutoSubmit } from "@/components/people/AutoSubmit";
+import { WhosOutToday } from "@/components/people/WhosOut";
+
+export const metadata = { title: "Resources · Orane Pulse" };
+type SP = { p?: string; s?: string; mod?: string; q?: string; st?: string; e?: string; ok?: string };
+
+export default async function ResourcesPage({ searchParams }: { searchParams: Promise<SP> }) {
+  const sp = await searchParams;
+  const user = await requireUser();
+  const roles = [user.orgRole, ...user.memberships.map((m) => m.role)];
+  if (isCustomer(user.orgRole) || !roles.some((r) => canView(r, "RESOURCES"))) redirect("/attendance");
+  const v = await loadViewer(user);
+  const all = await scopedPeople(v, { includeExited: sp.st === "EXITED" });
+  const programs = await filterOptions(all);
+  let rows = await scopedPeople(v, { programId: sp.p, streamId: sp.s, moduleId: sp.mod, q: sp.q, includeExited: sp.st === "EXITED" });
+  if (sp.st) rows = rows.filter((r) => r.status === sp.st);
+  const money = canSeePay(user.orgRole);
+  const canImport = ["ADMIN", "HR_HEAD", "HR_EXEC"].includes(user.orgRole);
+  const prog = programs.find((p) => p.id === sp.p);
+  const streams = prog ? prog.streams : programs.flatMap((p) => p.streams);
+  const modules = (streams.find((s) => s.id === sp.s)?.modules) ?? streams.flatMap((s) => s.modules);
+  const count = (st: string) => all.filter((r) => r.status === st).length;
+  const over = all.filter((r) => r.allocations.reduce((a, x) => a + x.pct, 0) > 100).length;
+  return (
+    <>
+      <div className="crumbs">People › Resources</div>
+      <h1>Resources</h1>
+      {sp.e && <p className="err">{sp.e}</p>}
+      {sp.ok && <p className="ok">{sp.ok}</p>}
+      <WhosOutToday />
+      <div className="tiles">
+        <Link className="tile" href="/resources"><label>People</label><b>{all.length}</b><span>in your view</span></Link>
+        <Link className="tile" href="?st=BENCH"><label>On Bench</label><b>{count("BENCH")}</b><span>HR matches them to requests</span></Link>
+        <Link className="tile" href="?st=NOTICE"><label>Notice Period</label><b>{count("NOTICE") + count("RESIGNED")}</b><span>leaving</span></Link>
+        <Link className="tile" href="?st=LONG_LEAVE"><label>Long Leave</label><b>{count("LONG_LEAVE")}</b><span>{over} over-allocated</span></Link>
+      </div>
+      <section className="widget">
+        <AutoSubmit>
+          <label className="small">Program <select name="p" defaultValue={sp.p ?? ""}><option value="">All</option>{programs.map((p) => <option key={p.id} value={p.id}>{p.number} · {p.code}</option>)}</select></label>
+          <label className="small">Project / Stream <select name="s" defaultValue={sp.s ?? ""}><option value="">All</option>{streams.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+          <label className="small">Module <select name="mod" defaultValue={sp.mod ?? ""}><option value="">All</option>{modules.map((m) => <option key={m.id} value={m.id}>{m.code}</option>)}</select></label>
+          <label className="small">Status <select name="st" defaultValue={sp.st ?? ""}><option value="">All</option>{Object.entries(STAFF_STATUS).map(([k, x]) => <option key={k} value={k}>{x.label}</option>)}</select></label>
+          <input name="q" defaultValue={sp.q ?? ""} placeholder="Find a Person or Role" />
+          <button className="btn">Apply</button>
+        </AutoSubmit>
+        <table>
+          <thead><tr><th>Name</th><th>Designation</th><th>Type</th><th>Location</th><th>Allocation</th><th>Total</th><th>People Manager</th><th>Status</th>{money && <th>Monthly Cost</th>}</tr></thead>
+          <tbody>
+            {rows.map((r) => {
+              const tot = r.allocations.reduce((a, x) => a + x.pct, 0);
+              const st = STAFF_STATUS[r.status as StaffStatus] ?? STAFF_STATUS.ACTIVE;
+              return (
+                <tr key={r.id}>
+                  <td><Link href={`/resources/${encodeURIComponent(r.id)}`}><b>{r.name}</b></Link></td>
+                  <td>{r.designation}</td><td>{r.resourceType}</td><td>{r.location}</td>
+                  <td className="small">{r.allocations.map((a) => `${a.program.code}${a.module ? " " + a.module.code : ""} ${a.pct}%`).join(" · ")}</td>
+                  <td><span className={`loz ${tot > 100 ? "late" : tot === 0 ? "risk" : tot < 100 ? "prog" : "done"}`}>{tot}%</span></td>
+                  <td>{r.manager?.name}</td>
+                  <td><span className={`loz ${st.loz}`}>{st.label}</span></td>
+                  {money && <td>{r.compAmount ? Math.round(monthlyCost(r.compType, Number(r.compAmount))).toLocaleString("en-IN") : ""}</td>}
+                </tr>
+              );
+            })}
+            {!rows.length && <tr><td colSpan={9} className="muted">Nobody matches.</td></tr>}
+          </tbody>
+        </table>
+      </section>
+      {canImport && (
+        <section className="widget">
+          <header>Import Resources</header>
+          <form action={importResources} className="form-row">
+            <input type="file" name="file" accept=".csv,text/csv" required />
+            <button className="btn primary">Import</button>
+            <a className="btn" href="/resources/template" download>Download Template</a>
+          </form>
+          <p className="muted small">CSV (save the Excel template as CSV). Rows match on Resource ID, else on Email; existing people are updated, new ones added. Allocation over 100% is refused for that row.</p>
+        </section>
+      )}
+    </>
+  );
+}
