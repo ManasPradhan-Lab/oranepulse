@@ -19,6 +19,8 @@ const Input = z.object({
   status: z.enum(["NOT_STARTED", "IN_PROGRESS", "ON_HOLD", "COMPLETE"]),
   pct: z.coerce.number().min(0).max(100),
   plannedStart: isoOrEmpty, plannedEnd: isoOrEmpty, actualStart: isoOrEmpty, actualEnd: isoOrEmpty,
+  /** Mobile pages send their own path so the user stays in the mobile view. */
+  ret: z.string().regex(/^\/m(\/[\w./?=&%-]*)?$/).optional(),
 });
 
 export async function updateTask(form: FormData) {
@@ -30,7 +32,9 @@ export async function updateTask(form: FormData) {
   const owns = isOnTask(t, user.id);
   if (!role || !canEditItem(role, "PLAN", owns)) throw new Error("Not allowed");
   // Input mistakes go back to the form as a message; permission failures above throw.
-  const back = (e: string): never => redirect(`/tasks/${encodeURIComponent(t.id)}?e=${encodeURIComponent(e)}`);
+  const home = v.ret ?? `/tasks/${encodeURIComponent(t.id)}`;
+  const join = home.includes("?") ? "&" : "?";
+  const back = (e: string): never => redirect(`${home}${join}e=${encodeURIComponent(e)}`);
   if (v.plannedStart && v.plannedEnd && v.plannedEnd < v.plannedStart) back("Planned End is before Planned Start.");
   if (v.actualStart && v.actualEnd && v.actualEnd < v.actualStart) back("Actual End is before Actual Start.");
 
@@ -66,5 +70,6 @@ export async function updateTask(form: FormData) {
   });
   for (const a of auto) await audit("TASK_AUTO_COMPLETED", { userId: user.id, entity: "Task", entityId: a.taskId, programId: t.module.stream.programId, ref: a.ref, summary: a.summary });
   revalidatePath(`/tasks/${t.id}`);
-  redirect(`/tasks/${encodeURIComponent(t.id)}?saved=1`);
+  if (v.ret) revalidatePath("/m");
+  redirect(`${home}${join}saved=1`);
 }

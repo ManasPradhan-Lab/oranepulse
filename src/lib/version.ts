@@ -6,7 +6,10 @@ export type Release = { version: string; date: string; title: string; changes: s
 export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
-    changes: [],
+    changes: [
+      "Mobile app (install from the browser, no app store): Today with attendance, meetings and due work; My Tasks; one-tap status and % updates; Add Task; Inbox; Pulse for managers and customers. Phones land there after sign-in.",
+      "Morning brief push alert for a scheduler (POST /api/cron/morning-brief), an offline page, and proper home-screen icons.",
+    ],
   },
   {
     version: "1.2.0", date: "2026-12-18", title: "Dependencies, custom fields, Tasks page, Excel export and program setup",

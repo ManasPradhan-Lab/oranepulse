@@ -1,0 +1,42 @@
+/* Mobile app (/m): one column, big touch targets, bottom tab bar. Uses the theme tokens, so Paper White applies. */
+.mb { min-height: 100dvh; background: var(--bg); display: flex; flex-direction: column; }
+.mb-top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; padding-top: max(10px, env(safe-area-inset-top)); background: var(--surface); border-bottom: 1px solid var(--border); }
+.mb-brand { display: flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; }
+.mb-brand b { font-size: 17px; }
+.mb-desk { font-size: 13px; }
+.mb-main { flex: 1; padding: 14px 14px 96px; max-width: 640px; width: 100%; margin: 0 auto; box-sizing: border-box; }
+.mb-main h1 { font-size: 22px; margin: 4px 0 2px; }
+.mb-main h2 { font-size: 15px; margin: 20px 0 8px; display: flex; justify-content: space-between; align-items: baseline; }
+.mb-tabs { position: fixed; bottom: 0; left: 0; right: 0; z-index: 5; display: flex; background: var(--surface); border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); }
+.mb-tabs a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0 10px; font-size: 11px; color: var(--muted); text-decoration: none; min-height: 52px; }
+.mb-tabs a.on { color: var(--link, #0073B1); font-weight: 600; }
+.mb-ic { font-size: 20px; line-height: 1; }
+.mb-tabs a.add .mb-ic { width: 40px; height: 40px; margin-top: -18px; border-radius: 50%; background: #0073B1; color: #fff; display: grid; place-items: center; font-size: 26px; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
+.mb-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 8px; display: block; color: inherit; text-decoration: none; }
+.mb-card .t { font-weight: 500; line-height: 1.35; }
+.mb-card .s { font-size: 12.5px; color: var(--muted); margin-top: 4px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.mb-card.late { border-left: 4px solid var(--r, #c9372c); }
+.mb-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
+.mb-stat { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px; text-align: center; color: inherit; text-decoration: none; }
+.mb-stat b { display: block; font-size: 22px; }
+.mb-stat span { font-size: 12px; color: var(--muted); }
+.mb-stat.bad b { color: var(--r, #c9372c); }
+.mb-seg { display: flex; gap: 6px; flex-wrap: wrap; }
+.mb-seg button, .mb-btn { font: inherit; min-height: 44px; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: inherit; }
+.mb-seg button.on { background: #0073B1; border-color: #0073B1; color: #fff; }
+.mb-btn.primary { background: #0073B1; border-color: #0073B1; color: #fff; width: 100%; font-weight: 600; }
+.mb-form { display: grid; gap: 12px; }
+.mb-form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.mb-form input, .mb-form select, .mb-form textarea { font: inherit; font-size: 16px; min-height: 44px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
+.mb-row { display: flex; gap: 8px; align-items: center; }
+.mb-empty { color: var(--muted); font-size: 14px; padding: 10px 0; }
+.mb-note { padding: 10px 12px; border-radius: 8px; margin: 8px 0; font-size: 14px; }
+.mb-note.ok { background: #e3fcef; color: #006644; }
+.mb-note.err { background: #ffebe6; color: #ae2a19; }
+.mb-ball { width: 12px; height: 12px; border-radius: 50%; display: inline-block; flex: none; }
+.mb-ball.G { background: #22a06b; } .mb-ball.A { background: #e2b203; } .mb-ball.R { background: #c9372c; } .mb-ball.N { background: #c1c7d0; }
+.mb-bar { height: 6px; background: var(--row, #ebecf0); border-radius: 3px; overflow: hidden; margin-top: 8px; }
+.mb-bar i { display: block; height: 100%; background: #0073B1; }
+html[data-theme="paper"] .mb-bar i { background: var(--clay); }
+html[data-theme="paper"] .mb-tabs a.add .mb-ic, html[data-theme="paper"] .mb-btn.primary, html[data-theme="paper"] .mb-seg button.on { background: var(--text); border-color: var(--text); box-shadow: none; }
+html[data-theme="paper"] .mb-tabs a, html[data-theme="paper"] .mb-brand, html[data-theme="paper"] .mb-card, html[data-theme="paper"] .mb-stat, html[data-theme="paper"] .mb-tabs a span { text-decoration: none; border-bottom: 0; }

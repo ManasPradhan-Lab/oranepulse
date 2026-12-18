@@ -12,7 +12,8 @@ export const metadata: Metadata = {
   title: "Orane Pulse",
   description: "Orane Pulse · Delivery Hub",
   manifest: "/manifest.webmanifest",
-  icons: { icon: "/icon.png", apple: "/icon.png" },
+  icons: { icon: "/icon.png", apple: "/apple-touch-icon.png" },
+  appleWebApp: { capable: true, title: "Pulse", statusBarStyle: "default" },
 };
 export const viewport: Viewport = { themeColor: "#0073B1" };
 

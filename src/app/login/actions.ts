@@ -1,6 +1,8 @@
 "use server";
 // Sign-in (auth note): password or emailed 6-digit code on one screen; password reset by code; Request Access.
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
+import { phoneLanding } from "@/lib/mobile";
 import bcrypt from "bcryptjs";
 import type { Role } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -38,7 +40,7 @@ export async function signIn(form: FormData) {
   }
   await startSession(user!);
   await audit("SIGN_IN", { userId: user!.id, detail: { method: "password" } });
-  redirect(next || landingPath(user!.orgRole));
+  redirect(next || phoneLanding((await headers()).get("user-agent"), landingPath(user!.orgRole)));
 }
 
 /** Emails a code. Same answer whether or not the email exists, so the form cannot be used to find accounts. */
@@ -71,7 +73,7 @@ export async function signInWithCode(form: FormData) {
   }
   await startSession(user!);
   await audit("SIGN_IN", { userId: user!.id, detail: { method: "otp" } });
-  redirect(next || landingPath(user!.orgRole));
+  redirect(next || phoneLanding((await headers()).get("user-agent"), landingPath(user!.orgRole)));
 }
 
 /** Code + new password. Signs out every other session (sessionVersion bump), then signs in here. */

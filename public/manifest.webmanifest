@@ -2,9 +2,21 @@
   "name": "Orane Pulse",
   "short_name": "Pulse",
   "description": "Orane Pulse · Delivery Hub",
-  "start_url": "/",
+  "id": "/m",
+  "start_url": "/m",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#f7f8f9",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
   "theme_color": "#0073B1",
-  "icons": [{ "src": "/icon.png", "sizes": "any", "type": "image/png", "purpose": "any" }]
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Today", "url": "/m", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Add Task", "url": "/m/add", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "My Tasks", "url": "/m/tasks", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
+  ]
 }

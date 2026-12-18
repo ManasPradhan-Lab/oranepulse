@@ -42,6 +42,7 @@ export async function Shell({ user, children }: { user: CurrentUser; children: R
               <small>{ROLE_LABEL[user.orgRole]}</small>
             </span>
           </span>
+          <a className="btn only-narrow" href="/m">Mobile View</a>
           <form action="/api/logout" method="post">
             <button className="btn">Sign Out</button>
           </form>

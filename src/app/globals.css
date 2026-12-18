@@ -531,3 +531,5 @@ html[data-theme="paper"] .tg-cell.st-COMPLETE .loz { background: var(--clay) !im
 .setup-nav { display: flex; gap: 8px; margin-top: 18px; border-top: 1px solid var(--border); padding-top: 12px; }
 .setup-links { padding-left: 18px; line-height: 2; }
 @media (max-width: 800px) { .setup { grid-template-columns: 1fr; } }
+.only-narrow { display: none; }
+@media (max-width: 760px) { .only-narrow { display: inline-flex; } }
