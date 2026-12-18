@@ -516,3 +516,4 @@ html[data-theme="paper"] .loz.done { background: var(--clay) !important; color: 
 html[data-theme="paper"] .loz.late { background: transparent !important; color: var(--r) !important; border: 1.5px solid var(--r); }
 html[data-theme="paper"] .loz.risk { background: #f3e6c9 !important; color: #6e4c16 !important; border: 1px dashed #b08a4a; }
 html[data-theme="paper"] .tg-cell.st-COMPLETE .loz { background: var(--clay) !important; }
+.scroll-x { overflow-x: auto; }

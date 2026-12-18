@@ -25,7 +25,7 @@ export const NAV: NavItem[] = [
   { id: "overview", label: "Overview", href: "/", customer: true, customerOnly: true, ready: true },
   { id: "dashboards", label: "Dashboards", href: "/dashboards", roles: ["CEO", "CFO", "ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR", "DELIVERY_MGR", "MODULE_LEAD"], ready: true },
   { id: "programs", label: "Programs", href: "/programs", area: "PLAN", customer: true, ready: true },
-  { id: "tasks", label: "Tasks", href: "/tasks", area: "PLAN", ready: false },
+  { id: "tasks", label: "Tasks", href: "/tasks", area: "PLAN", ready: true },
   { id: "requirements", label: "Requirements", href: "/requirements", area: "REQUIREMENTS", customer: true, ready: true },
   { id: "waiting", label: "Waiting On You", href: "/waiting", customer: true, customerOnly: true, ready: true },
   { id: "dependencies", label: "Dependencies", href: "/dependencies", area: "DEPENDENCIES", customer: true, ready: true },

@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
-  cellText, COLS, customCols, DATE_COLS, MAX_DEPTH, normalize, parseCell, parseTsv, rowErrors, STATUS_LABEL, toTsv,
+  cellText, COLS, customCols, viewRows, DATE_COLS, MAX_DEPTH, normalize, parseCell, parseTsv, rowErrors, STATUS_LABEL, toTsv,
   type ColKey, type GridRow, type GridStatus, type Patch,
 } from "@/lib/grid";
 import { expectedPct } from "@/lib/progress";
@@ -76,26 +76,7 @@ export function TaskGrid(p: Props) {
   const sorted = !!cfg.sort;
 
   // ---- the view: filter + optional sort (structure edits are off while sorted)
-  const view = useMemo(() => {
-    const q = cfg.q?.trim().toLowerCase();
-    let out = rows.filter((r) =>
-      (!cfg.streamId || r.streamId === cfg.streamId) && (!cfg.moduleId || r.moduleId === cfg.moduleId || !!r.linkedTo?.includes(cfg.moduleId)) &&
-      (!cfg.status || (cfg.status === "LATE" ? r.kind === "TASK" && r.pct < 1 && !!r.plannedEnd && r.plannedEnd < p.asOf : r.status === cfg.status && r.kind === "TASK")) &&
-      (!cfg.owner || (cfg.owner === "__me" ? mine(r.owner, p.userName) : splitOwners(r.owner).includes(cfg.owner))) &&
-      (!q || `${r.ref ?? ""} ${r.title} ${r.owner ?? ""} ${r.gaps}`.toLowerCase().includes(q)));
-    if (cfg.sort) {
-      const { col, dir } = cfg.sort;
-      // sorted = a flat list of tasks: sections drop out, blanks go last either way
-      const k = (r: GridRow) => (col === "pct" ? r.pct : col === "module" ? r.moduleCode : (r[col as keyof GridRow] as string | null) ?? null);
-      out = out.filter((r) => r.kind === "TASK").sort((a, b) => {
-        const x = k(a), y = k(b);
-        if (x === null || x === "") return y === null || y === "" ? 0 : 1;
-        if (y === null || y === "") return -1;
-        const c = x < y ? -1 : x > y ? 1 : 0; return dir === "asc" ? c : -c;
-      });
-    }
-    return out;
-  }, [rows, cfg, p.asOf, p.userName]);
+  const view = useMemo(() => viewRows(rows, cfg, p.asOf, p.userName), [rows, cfg, p.asOf, p.userName]);
 
   const canEditRow = useCallback((r: GridRow) => p.canEditAll || created.has(r.id) || mine(r.owner, p.userName), [p.canEditAll, p.userName, created]);
   const editable = (r: GridRow, k: ColKey) => {
@@ -488,6 +469,8 @@ export function TaskGrid(p: Props) {
         </details>
         <span className="grow" />
         <span className="small muted">{total.toLocaleString()} rows</span>
+        <a className="btn sm" href={`/api/grid/export?program=${encodeURIComponent(p.code)}&cfg=${encodeURIComponent(JSON.stringify(cfg))}`}
+          title={pending ? "Exports the saved data. Save first to include your edits." : "Download the rows in this view as an Excel file"}>Export to Excel</a>
         {p.canStructure && <><button className="btn sm" onClick={() => addRow()} title="Ctrl/Cmd+Enter">+ Row</button><button className="btn sm" onClick={() => addRow(true)}>+ Section</button>
           <button className="btn sm" onClick={() => indent(-1)} title="Alt+Shift+←">⇤</button><button className="btn sm" onClick={() => indent(1)} title="Alt+Shift+→">⇥</button></>}
         <button className="btn sm" onClick={discard} disabled={!pending || saving}>Discard</button>

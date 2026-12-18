@@ -16,6 +16,8 @@ export const VERSIONS: Release[] = [
       "Custom fields: up to 10 per program with their own labels and types (Text, Number, Date) under Program › Custom Fields; Plan Grid columns (new Columns menu to show or hide any column), task page, and the task import, where a column with the same label fills the field and the program's template carries them.",
       "Several people on one task: an owner like \"Umar / Sugandha\" assigns it to both; it stays one task, so one update updates it for all, and it shows on each person's MyPulse and timesheet.",
       "Paper White keeps the Orane logo in colour; progress bars and status tags use clay tones.",
+      "Tasks page: My Tasks and All Tasks across your programs with program, Open/Late/This Week/Waiting/Done filters and search; each opens the task page.",
+      "Export to Excel from the Tasks page and from the Plan Grid: the rows and columns of the current view (filters, sort, hidden columns, custom fields) with frozen headers, filters, dates, outline levels and an About sheet.",
       "Paper White now follows the paper look of Manas's Nivi app with Kindle-style Literata type: warm grained paper, near-black ink, hairline rules, 4px corners.",
     ],
   },

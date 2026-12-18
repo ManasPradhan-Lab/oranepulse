@@ -1,6 +1,7 @@
 // Task grid (M1): one master task sheet per program; module/stream "sheets" are views of it (Manas 18 Dec).
 // Pure helpers shared by the client grid and the server save action: columns, cell parsing, TSV, tree order.
 import { formatDate, isoDate, parseDateInput } from "./dates";
+import { splitOwners } from "./assignees";
 
 export type GridStatus = "NOT_STARTED" | "IN_PROGRESS" | "ON_HOLD" | "COMPLETE";
 /** Custom field columns: cf1..cf10, labels per program (CustomField). Values are text; dates are ISO yyyy-mm-dd. */
@@ -173,5 +174,29 @@ export function treeOrder<T extends { id: string; parentId: string | null; modul
   const out: T[] = [];
   const walk = (key: string) => { for (const r of kids.get(key) ?? []) { out.push(r); walk(r.id); } };
   for (const m of moduleOrder) walk(`root:${m}`);
+  return out;
+}
+
+/** The rows a view shows: its filters, then an optional sort (a sorted view is a flat list of tasks; blanks last).
+ *  Shared by the grid and the Excel export so the file matches the screen. */
+export type ViewFilter = { streamId?: string; moduleId?: string; status?: string; owner?: string; q?: string; sort?: { col: string; dir: "asc" | "desc" } | null };
+export function viewRows(rows: GridRow[], cfg: ViewFilter, asOf: string, userName: string): GridRow[] {
+  const q = cfg.q?.trim().toLowerCase();
+  const mine = (owner: string | null) => splitOwners(owner).some((n) => n.toLowerCase() === userName.toLowerCase());
+  let out = rows.filter((r) =>
+    (!cfg.streamId || r.streamId === cfg.streamId) && (!cfg.moduleId || r.moduleId === cfg.moduleId || !!r.linkedTo?.includes(cfg.moduleId)) &&
+    (!cfg.status || (cfg.status === "LATE" ? r.kind === "TASK" && r.pct < 1 && !!r.plannedEnd && r.plannedEnd < asOf : r.status === cfg.status && r.kind === "TASK")) &&
+    (!cfg.owner || (cfg.owner === "__me" ? mine(r.owner) : splitOwners(r.owner).includes(cfg.owner))) &&
+    (!q || `${r.ref ?? ""} ${r.title} ${r.owner ?? ""} ${r.gaps}`.toLowerCase().includes(q)));
+  if (cfg.sort) {
+    const { col, dir } = cfg.sort;
+    const k = (r: GridRow) => (col === "pct" ? r.pct : col === "module" ? r.moduleCode : (r[col as keyof GridRow] as string | null) ?? null);
+    out = out.filter((r) => r.kind === "TASK").sort((a, b) => {
+      const x = k(a), y = k(b);
+      if (x === null || x === "") return y === null || y === "" ? 0 : 1;
+      if (y === null || y === "") return -1;
+      const c = x < y ? -1 : x > y ? 1 : 0; return dir === "asc" ? c : -c;
+    });
+  }
   return out;
 }
