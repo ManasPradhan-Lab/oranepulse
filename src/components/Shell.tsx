@@ -9,14 +9,22 @@ import { db } from "@/lib/db";
 import { AskPulse } from "./m6/AskPulse";
 import "@/styles/m6.css";
 import { InsightTools } from "./insight/Insight";
+import { cookies } from "next/headers";
+import { SideToggle } from "./ShellPrefs";
+import { SIDE_COOKIE, THEME_COOKIE } from "@/lib/prefs";
+import { StatusBar } from "./StatusBar";
+import { APP_VERSION } from "@/lib/version";
 
 const initials = (n: string) => n.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 
 export async function Shell({ user, children }: { user: CurrentUser; children: React.ReactNode }) {
   const unread = await db.notification.count({ where: { userId: user.id, readAt: null } }); // M6 bell
   const nav = navFor(user.orgRole, user.memberships.map((m) => m.role)).map(({ id, label, href, ready }) => ({ id, label, href, ready }));
+  const jar = await cookies();
+  const folded = jar.get(SIDE_COOKIE)?.value === "folded"; // open by default
+  const theme = jar.get(THEME_COOKIE)?.value ?? "default";
   return (
-    <div className="app">
+    <div className={folded ? "app folded" : "app"}>
       <header className="top">
         <Link href="/" className="brand">
           <Image src="/orane-logo.png" alt="Orane" width={108} height={26} priority />
@@ -40,9 +48,11 @@ export async function Shell({ user, children }: { user: CurrentUser; children: R
         </div>
       </header>
       <nav className="side">
+        <SideToggle initialFolded={folded} />
         <NavLinks items={nav} />
       </nav>
       <main className="page">{children}</main>
+      <StatusBar version={APP_VERSION} theme={theme} />
       <AskPulse />
     </div>
   );
