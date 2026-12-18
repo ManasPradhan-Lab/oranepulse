@@ -26,6 +26,23 @@ export const SETTINGS = [
   { key: "ams.crLimitPgm", module: "Change Board", type: "number", default: null, min: 0, label: "CR Approval: Program Manager Up To", help: "Above this the Portfolio Manager approves. Empty = default (INR 25 L, USD 30,000)." },
   { key: "ams.crLimitCpm", module: "Change Board", type: "number", default: null, min: 0, label: "CR Approval: Customer PM (CPM) Up To", help: "Above this the Customer Sponsor approves. Empty = default (INR 10 L, USD 12,000)." },
   { key: "ams.crMarginFloor", module: "Change Board", type: "number", default: 20, min: 0, max: 100, unit: "%", label: "CR Margin Floor", help: "Below this margin the Portfolio Manager always approves." },
+  // People (M4): the three rules that were guesses when Attendance was built. Defaults = that behaviour.
+  {
+    key: "people.projectLevel", module: "People", type: "select", default: "STREAM",
+    label: "What \"Project\" Means In Attendance Filters",
+    help: "A stream inside this program (default), or the program itself (then the register shows no extra Project filter).",
+    options: [{ value: "STREAM", label: "A Stream in the Program" }, { value: "PROGRAM", label: "The Program Itself" }],
+  },
+  {
+    key: "people.unmarkedAbsent", module: "People", type: "bool", default: true,
+    label: "Past Day Nobody Marked Counts As Absent",
+    help: "On (default): a past working day with no attendance counts as Absent. Off: it counts as Work From Office. Applies to people whose main program is this one.",
+  },
+  {
+    key: "people.dmCanEdit", module: "People", type: "bool", default: false,
+    label: "Delivery Manager Changes Attendance And Decides Leave",
+    help: "Off (default): Delivery Managers see the register only. People Manager, Program Manager, Module Lead and HR always can.",
+  },
   {
     key: "meetings.timeZone", module: "Meetings", type: "select", default: "",
     label: "Meeting Time Zone",

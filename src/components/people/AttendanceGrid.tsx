@@ -18,6 +18,7 @@ const STYLE: Record<string, { bg: string; fg: string; label: string; short: stri
   ...ATT,
   PH: { short: "PH", label: "Public Holiday", bg: "#dcfff1", fg: "#216e4e" },
   NM: { short: "A", label: "Past Day Not Marked (Counted Absent)", bg: "#f8b7b0", fg: "#5d1f1a" },
+  NO: { short: "WFO", label: "Past Day Not Marked (Counted Office by Program Setting)", bg: "#dcfff1", fg: "#216e4e" },
 };
 const SELF: AttCode[] = ["WFO", "WFH", "CS"];
 
@@ -75,7 +76,7 @@ export function AttendanceGrid({ days, rows }: { days: GridDay[]; rows: GridRow[
                               <i style={{ background: ATT[k].bg, color: ATT[k].fg }}>{ATT[k].short}</i>{ATT[k].label}
                             </button>
                           ))}
-                          {ed === "ALL" && c.code && c.code !== "NM" && c.code !== "PH" && (
+                          {ed === "ALL" && c.code && !["NM", "NO", "PH"].includes(c.code) && (
                             <button type="button" role="menuitem" onClick={() => pick(r.id, d.iso, null)}><i />Clear</button>
                           )}
                         </div>
@@ -94,10 +95,10 @@ export function AttendanceGrid({ days, rows }: { days: GridDay[]; rows: GridRow[
   );
 }
 
-export function Legend() {
+export function Legend({ office = false }: { office?: boolean }) {
   return (
     <div className="arleg">
-      {(["WFO", "WFH", "CS", "L", "HL", "A", "NM", "PH"] as const).map((k) => (
+      {(["WFO", "WFH", "CS", "L", "HL", "A", "NM", ...(office ? (["NO"] as const) : []), "PH"] as const).map((k) => (
         <span key={k}><i style={{ background: STYLE[k].bg, color: STYLE[k].fg }}>{STYLE[k].short}</i>{STYLE[k].label}</span>
       ))}
       <span><i className="arch" style={{ background: ATT.WFO.bg, color: "#fff" }}>WFO</i>Changed by a Manager (Logged)</span>

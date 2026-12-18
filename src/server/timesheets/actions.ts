@@ -97,7 +97,7 @@ async function move(id: string, action: TsAction, comment: string, userId: strin
       await db.task.updateMany({ where: { id: l.taskId!, actualStart: null }, data: { actualStart: utcDate(addDaysIso(isoDay(s.weekStart), first)) } });
     }
   }
-  await audit(`TS_${action}`, { userId, entity: "Timesheet", entityId: id, detail: { ref: s.ref, to } });
+  await audit(`TS_${action}`, { userId, entity: "Timesheet", entityId: id, programId: s.programId, ref: s.ref, detail: { ref: s.ref, to }, summary: `changed ${s.ref} (${s.resource.name}): status ${s.status.replace("_", " ")} → ${to.replace("_", " ")}` });
   revalidatePath("/timesheets");
   go(id, "ok=" + encodeURIComponent(`${s.ref}: ${to.replace("_", " ").toLowerCase()}.`));
 }
