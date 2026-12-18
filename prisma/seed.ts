@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { formatRef, milestoneRef, PROJECT_TYPES, type RefCode } from "../src/lib/refs";
+import { seedPeople } from "./seed-people";
 import { seedM6 } from "./seed-m6";
 import { rollup } from "../src/lib/progress";
 import { seedAms } from "./seed-ams";
@@ -251,6 +252,7 @@ async function main() {
       ],
     });
 
+  await seedPeople(db, userIds); // People module (M4)
   await seedM6(db); // M6: meetings, vault register, service account
   await seedInsight(userIds);
   await seedDelivery(userIds);
