@@ -4,6 +4,7 @@ import "server-only";
 // read with getSetting(programId, key). Program Settings (/programs/[code]/settings) lists and edits them all.
 import type { Prisma } from "@prisma/client";
 import { db } from "./db";
+import { TIME_ZONES, tzLabel } from "@/server/settings/m6-types";
 
 type Base = { key: string; module: string; label: string; help?: string };
 export type SettingDef =
@@ -36,6 +37,27 @@ export const SETTINGS = [
     key: "people.dmCanEdit", module: "People", type: "bool", default: false,
     label: "Delivery Manager Changes Attendance And Decides Leave",
     help: "Off (default): Delivery Managers see the register only. People Manager, Program Manager, Module Lead and HR always can.",
+  },
+  {
+    key: "meetings.timeZone", module: "Meetings", type: "select", default: "",
+    label: "Meeting Time Zone",
+    help: "Local Office Time means 10:00 is 10:00 wherever the meeting is held. Pick a zone to send invites in that zone.",
+    options: TIME_ZONES.map((z) => ({ value: z, label: tzLabel(z) })),
+  },
+  {
+    key: "meetings.actionTasks", module: "Meetings", type: "select", default: "ALWAYS",
+    label: "Meeting Actions Become Tasks",
+    help: "Always (Manas, 18 Dec): every action becomes a task on its owner's MyPulse, even when the meeting has no module.",
+    options: [
+      { value: "ALWAYS", label: "Always, for the Owner" },
+      { value: "WHEN_MODULE", label: "Only When the Meeting Has a Module" },
+      { value: "NEVER", label: "Never (Create Task by Hand)" },
+    ],
+  },
+  {
+    key: "meetings.fallbackModule", module: "Meetings", type: "text", default: "",
+    label: "Module for Action Tasks Without a Module",
+    help: "A module code of this program (e.g. PMO). Empty = the program's General (Program Level) bucket.",
   },
 ] as const satisfies readonly SettingDef[];
 

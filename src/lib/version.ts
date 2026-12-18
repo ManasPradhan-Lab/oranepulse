@@ -9,6 +9,8 @@ export const VERSIONS: Release[] = [
     changes: [
       "People settings per program (Program Settings and Attendance > Settings): what \"Project\" means in attendance filters, whether a past unmarked day counts as Absent or Office, whether a Delivery Manager may change attendance and decide leave.",
       "Timesheet steps, allocations, releases and resource requests show in the Project Log.",
+      "Meetings: time zone per program (Local Office Time by default) used in invites and minutes; meeting actions become tasks for their owner even without a module (Manas), with Only With a Module and Never as options; settings live in Program Settings.",
+      "Admin > Settings: personal vault unlock (Passphrase, or Passphrase + Emailed Code) and the time zone of General meetings.",
     ],
   },
   {
