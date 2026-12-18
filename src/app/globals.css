@@ -157,3 +157,5 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; border: 1px sol
 }
 details.row-edit { position: relative; } details.row-edit[open] > form, details.row-edit[open] > form + form { background: #fff; padding: 6px 0; }
 details.row-edit .stack { min-width: 220px; }
+.findbar { position: fixed; top: 56px; left: 50%; transform: translateX(-50%); z-index: 40; display: flex; gap: 10px; align-items: center; background: #fff; border: 1px solid var(--link); border-radius: 4px; box-shadow: 0 8px 24px rgba(9,30,66,.18); padding: 6px 10px; }
+.findbar input { font: inherit; border: 0; outline: none; width: 280px; }

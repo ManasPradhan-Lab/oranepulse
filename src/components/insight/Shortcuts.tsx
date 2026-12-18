@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 const KEYS: [string, string][] = [
-  ["Ctrl K or ⌘ K", "Search everything"], ["/", "Search everything"], ["?", "Show this list"], ["G then ?", "Reference codes"],
+  ["Ctrl K or ⌘ K", "Search everything (all programs, by permission)"], ["/", "Search this screen (filters the rows you see)"], ["?", "Show this list"], ["G then ?", "Reference codes"],
   ["Q", "Open sticky notes and start a note"], ["F", "Add or remove this page from Favorites"], ["[", "Show or hide the sidebar"], ["Esc", "Close a panel or dialog"],
 ];
 /** G then a letter. Only destinations the person can open (ready sidebar entries) are active. */
@@ -38,7 +38,7 @@ export function Shortcuts({ allowed }: { allowed: string[] }) {
         return;
       }
       if (e.key === "g" || e.key === "G") { g = Date.now(); return; }
-      if (e.key === "/") { e.preventDefault(); fire("pulse:search"); }
+      if (e.key === "/") { e.preventDefault(); fire("pulse:find"); }
       else if (e.key === "?") setHelp((h) => (h ? "" : "keys"));
       else if (e.key === "q" || e.key === "Q") { e.preventDefault(); fire("pulse:notes"); }
       else if (e.key === "f" || e.key === "F") fire("pulse:fav");

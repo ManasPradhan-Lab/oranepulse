@@ -7,6 +7,7 @@ import { CommandK } from "./CommandK";
 import { FavStar, LinksMenu, type QL } from "./Favorites";
 import { StickyNotes } from "./StickyNotes";
 import { Shortcuts } from "./Shortcuts";
+import { ScreenSearch } from "./ScreenSearch";
 
 const LINK_EDITORS = ["ADMIN", "PROGRAM_MGR", "PORTFOLIO_MGR"];
 
@@ -27,6 +28,7 @@ export async function InsightTools({ user, readyHrefs }: { user: CurrentUser; re
       <LinksMenu favs={favs} links={ql} programs={editable} />
       <StickyNotes initial={notes.map((n) => ({ id: n.id, text: n.text, color: n.color, page: n.page, createdAt: n.createdAt.toISOString() }))} />
       <Shortcuts allowed={readyHrefs} />
+      <ScreenSearch />
     </>
   );
 }
