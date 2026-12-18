@@ -13,6 +13,7 @@ import crypto from "node:crypto";
 import { formatRef, milestoneRef, PROJECT_TYPES, type RefCode } from "../src/lib/refs";
 import { seedM6 } from "./seed-m6";
 import { rollup } from "../src/lib/progress";
+import { seedAms } from "./seed-ams";
 
 const db = new PrismaClient();
 const d = JSON.parse(fs.readFileSync(path.join(__dirname, "seed-data/eep-sample.json"), "utf8"));
@@ -253,6 +254,7 @@ async function main() {
   await seedM6(db); // M6: meetings, vault register, service account
   await seedInsight(userIds);
   await seedDelivery(userIds);
+  await seedAms(db); // ==== AMS ====
 
   const n = await db.task.count();
   console.log(`Seeded 3 programs, ${n} tasks (${d.dev_object.length} RICEFW objects), ${d.gap.length} Gaps, ${d.dependency.length} dependencies, ${d.resource.length} resources, ${USERS.length} users.`);
