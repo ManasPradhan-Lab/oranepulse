@@ -3,9 +3,9 @@ import "server-only";
 import { db } from "@/lib/db";
 import type { CurrentUser } from "@/lib/auth";
 import {
-  canChangeAttendance, cellCode, isAttCode, monthDays, totals, weekday, isWeekend, SELF_CODES, type CellCode, type Viewer,
+  canChangeAttendance, cellCode, isAttCode, mainProgram, monthDays, totals, weekday, isWeekend, SELF_CODES, type CellCode, type Viewer,
 } from "@/lib/people";
-import { asPerson, filterOptions, loadViewer, scopedPeople, todayIso, type PeopleFilter } from "./context";
+import { asPerson, filterOptions, loadViewer, scopedPeople, settingsFor, todayIso, type PeopleFilter } from "./context";
 
 const WD = ["S", "M", "T", "W", "T", "F", "S"];
 
@@ -32,14 +32,17 @@ export async function buildRegister(user: CurrentUser, month: string | undefined
   const mark = new Map(marks.map((a) => [`${a.resourceId}|${a.date.toISOString().slice(0, 10)}`, a]));
   const byIds = [...new Set([...changes.map((c) => c.byId), ...marks.map((x) => x.markedById)].filter(Boolean) as string[])];
   const names = new Map((await db.user.findMany({ where: { id: { in: byIds } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+  const settings = await settingsFor([...new Set(people.flatMap((p) => p.allocations.map((a) => a.programId)))]);
   const days = isoDays.map((d) => ({ iso: d, d: Number(d.slice(8)), wd: WD[weekday(d)], weekend: isWeekend(d), today: d === today, holiday: holiday.get(d) }));
 
   const rows = people.map((p) => {
+    const main = mainProgram(p.allocations);
+    const unmarkedAbsent = main ? settings.get(main)?.unmarkedAbsent !== false : true;
     const mgr = canChangeAttendance(v, asPerson(p));
     const own = v.resourceId === p.id;
     const cells = isoDays.map((d) => {
       const a = mark.get(`${p.id}|${d}`);
-      const code: CellCode = cellCode({ marked: a && isAttCode(a.code) ? a.code : null, holiday: holiday.has(d), date: d, today });
+      const code: CellCode = cellCode({ marked: a && isAttCode(a.code) ? a.code : null, holiday: holiday.has(d), date: d, today, unmarkedAbsent });
       return { code, changed: a?.source === "MANAGER", note: a ? `${a.source === "REQUEST" ? "From an approved request" : "Marked by " + (names.get(a.markedById ?? "") ?? "the person")}` : undefined };
     });
     const t = totals(cells.map((c) => c.code));
@@ -54,12 +57,13 @@ export async function buildRegister(user: CurrentUser, month: string | undefined
   const log = changes.map((c) => ({ at: c.at, by: names.get(c.byId ?? "") ?? "", person: personName.get(c.resourceId) ?? c.resourceId, date: c.date, from: c.fromCode, to: c.toCode }));
   const filtered = Boolean(f.programId || f.streamId || f.moduleId || f.q);
   const programs = await filterOptions(filtered ? await scopedPeople(v, {}) : people);
-  return { v, today, month: key, y, m, days, rows, log, programs, canEditAny: rows.some((r) => r.edit.some((e) => e === "ALL")), selfCodes: SELF_CODES };
+  const progSettings = await settingsFor(programs.map((p) => p.id));
+  return { v, today, month: key, y, m, days, rows, log, programs, progSettings, canEditAny: rows.some((r) => r.edit.some((e) => e === "ALL")), selfCodes: SELF_CODES };
 }
 
 /** Register as rows for CSV / clipboard (codes per day, then totals). */
 export function registerTable(r: Awaited<ReturnType<typeof buildRegister>>) {
   const head = ["Staff", "Details", ...r.days.map((d) => `${d.d} ${d.wd}`), "WFO", "WFH", "CS", "L", "HL", "A"];
-  const body = r.rows.map((x) => [x.name, x.sub, ...x.cells.map((c) => (c.code === "NM" ? "A" : c.code)), x.t.WFO, x.t.WFH, x.t.CS, x.t.L, x.t.HL, x.t.A]);
+  const body = r.rows.map((x) => [x.name, x.sub, ...x.cells.map((c) => (c.code === "NM" ? "A" : c.code === "NO" ? "WFO" : c.code)), x.t.WFO, x.t.WFH, x.t.CS, x.t.L, x.t.HL, x.t.A]);
   return [head, ...body];
 }

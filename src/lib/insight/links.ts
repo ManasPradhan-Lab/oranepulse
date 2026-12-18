@@ -8,10 +8,11 @@ export const href = {
   program: (code: string) => `/programs/${encodeURIComponent(code)}`,
   module: (code: string, mod: string) => `/programs/${encodeURIComponent(code)}/${encodeURIComponent(mod)}`,
   task: (id: string) => `/tasks/${encodeURIComponent(id)}`,
-  dependency: (code: string, id: string) => (ready("dependencies") ? `/dependencies/${encodeURIComponent(id)}` : `/programs/${encodeURIComponent(code)}#dependencies`),
-  risk: (code: string, id: string) => (ready("requirements") ? `/risks/${encodeURIComponent(id)}` : `/programs/${encodeURIComponent(code)}#risks`),
+  dependency: (code: string, id: string) => (ready("dependencies") ? `/programs/${encodeURIComponent(code)}/dependencies/${encodeURIComponent(id)}` : `/programs/${encodeURIComponent(code)}`),
+  risk: (code: string, id: string) => (ready("risks") ? `/programs/${encodeURIComponent(code)}/risks/${encodeURIComponent(id)}` : `/programs/${encodeURIComponent(code)}`),
+  gap: (code: string, id: string) => (ready("requirements") ? `/programs/${encodeURIComponent(code)}/requirements/${encodeURIComponent(id)}` : `/programs/${encodeURIComponent(code)}`),
   milestone: (code: string, id: string) => `/programs/${encodeURIComponent(code)}#ms-${encodeURIComponent(id)}`,
-  person: (id: string, name: string) => (ready("resources") ? `/resources?user=${encodeURIComponent(id)}` : `/search?q=${encodeURIComponent(name)}`),
+  person: (_id: string, name: string) => `/search?q=${encodeURIComponent(name)}`, // tasks, dependencies and risks naming them
   pnl: (code: string) => `/pnl/${encodeURIComponent(code)}`,
   dashboard: (tab: string, q: Record<string, string> = {}) => `/dashboards/${tab}${Object.keys(q).length ? "?" + new URLSearchParams(q) : ""}`,
 };

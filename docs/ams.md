@@ -25,8 +25,9 @@ SLA sweep in `sweep.ts`. Seed: `prisma/seed-ams.ts`.
 
 ## Change Board
 Draft > Impact Assessment > Internal Approval > Customer Approval > Contract Update (billable only) > In Delivery >
-Customer Acceptance > Invoiced (billable only) > Closed; side exits Rejected, Deferred. Approval limits per currency in
-`change-board.ts` (`LIMITS`, `MARGIN_FLOOR`). Recording the change order adds the price to the program's contract value
+Customer Acceptance > Invoiced (billable only) > Closed; side exits Rejected, Deferred. Approval limits are a per-program
+setting in the program's currency (Program Settings: `ams.crLimitDm`, `ams.crLimitPgm`, `ams.crLimitCpm`, `ams.crMarginFloor`;
+empty = currency default); defaults per currency in `change-board.ts` (`DEFAULT_LIMITS`, `DEFAULT_MARGIN_FLOOR`). Recording the change order adds the price to the program's contract value
 and the chosen milestone (and moves its due date by the schedule impact), and adds a delivery task to the module plan.
 Acceptance raises an invoice number (billable) or draws the hours from the AMS reserved pool (reserved hours).
 

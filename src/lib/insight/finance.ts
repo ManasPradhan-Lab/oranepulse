@@ -71,9 +71,9 @@ export function actualCurve(dates: Date[], snaps: Snapshot[], today: Date, actua
  * Forecast finish: carries today's actual forward at the pace of the last ~90 days of snapshots
  * (or the average pace since the first snapshot). Returns the projected % per date (null before today) and the finish date.
  */
-export function progressForecast(dates: Date[], snaps: Snapshot[], today: Date, actualNow: number) {
+export function progressForecast(dates: Date[], snaps: Snapshot[], today: Date, actualNow: number, windowDays = 90) {
   const s = [...snaps].filter((x) => x.asOf < today).sort((a, b) => a.asOf.getTime() - b.asOf.getTime());
-  const ref = s.filter((x) => daysBetween(x.asOf, today) <= 100)[0] ?? s[0];
+  const ref = s.filter((x) => daysBetween(x.asOf, today) <= windowDays + 10)[0] ?? s[0];
   const days = ref ? Math.max(1, daysBetween(ref.asOf, today)) : 0;
   const pace = ref ? Math.max(0, (actualNow - ref.actualPct) / days) : 0; // fraction per day
   const finish = pace > 0 ? new Date(utcDay(today).getTime() + Math.ceil((1 - actualNow) / pace) * DAY) : null;
@@ -81,15 +81,15 @@ export function progressForecast(dates: Date[], snaps: Snapshot[], today: Date, 
   return { values, pace, finish };
 }
 
-export type PnlInput = { contractValue: number; actualPct: number; actualCost: number; budgetCost?: number | null };
+export type PnlInput = { contractValue: number; actualPct: number; actualCost: number; budgetCost?: number | null; eacMethod?: "CPI" | "LINEAR" };
 
-export function pnl({ contractValue, actualPct, actualCost, budgetCost }: PnlInput) {
+export function pnl({ contractValue, actualPct, actualCost, budgetCost, eacMethod = "CPI" }: PnlInput) {
   const ev = contractValue * actualPct;
   const margin = ev - actualCost;
   const marginPct = ev > 0 ? margin / ev : 0;
   let eac: number | null = null;
   let cpi: number | null = null;
-  if (budgetCost && budgetCost > 0) {
+  if (eacMethod === "CPI" && budgetCost && budgetCost > 0) {
     const earnedCost = budgetCost * actualPct;
     cpi = actualCost > 0 ? earnedCost / actualCost : null;
     eac = cpi ? budgetCost / cpi : budgetCost;
@@ -109,10 +109,10 @@ export type Bill = { id: string; programId: string; label: string; due: Date; am
 export type PipeKind = "RECEIVED" | "INVOICED" | "ON_TRACK" | "AT_RISK";
 
 export const PIPE: Record<PipeKind, { label: string; color: string }> = {
-  RECEIVED: { label: "Received", color: "#22A06B" },
-  INVOICED: { label: "Invoiced, Awaiting Payment", color: "#0073B1" },
-  ON_TRACK: { label: "Expected, On Track", color: "#7FC4E8" },
-  AT_RISK: { label: "Expected, At Risk", color: "#E2B203" },
+  RECEIVED: { label: "Received", color: "var(--g)" },
+  INVOICED: { label: "Invoiced, Awaiting Payment", color: "var(--link)" },
+  ON_TRACK: { label: "Expected, On Track", color: "var(--c-light)" },
+  AT_RISK: { label: "Expected, At Risk", color: "var(--a)" },
 };
 
 export function pipeKind(b: Bill, today: Date): PipeKind {
@@ -179,4 +179,30 @@ export function costCurves(dates: Date[], planned: number[], costs: { month: Dat
     forecast = dates.map((_, i) => (i < ti ? null : acNow + rest * (p0 >= 1 ? 1 : Math.max(0, (planned[i] - p0) / (1 - p0)))));
   }
   return { baseline, actual, forecast, actualNow: acNow };
+}
+
+// ---------------------------------------------------------------- overheads (Manas, 18 Dec: settings per program, standard defaults)
+/** Standard overhead per FTE per month when a program has not set its own (seat, laptop, IT, admin). */
+export const STANDARD_OVERHEAD_PER_EMPLOYEE: Record<string, number> = { INR: 15_000, USD: 250, EUR: 230, GBP: 200 };
+export const STANDARD_COMPANY_OVERHEAD_PCT = 12;
+export const standardPerEmployee = (currency: string) => STANDARD_OVERHEAD_PER_EMPLOYEE[currency] ?? 250;
+
+export type OverheadSettings = { perEmployee: number; mode: "PCT" | "FIXED"; pct: number; fixedMonthly: number };
+
+/**
+ * Overhead cost lines per month, from the first month with direct cost up to the month of `asOf`:
+ * employee overhead = FTE x per-employee rate; company overhead = % of (direct + employee overhead), or a fixed monthly amount.
+ */
+export function overheadLines(direct: { month: Date; amount: number }[], fte: number, s: OverheadSettings, asOf: Date) {
+  if (!direct.length) return [];
+  const first = direct.reduce((m, c) => (c.month < m ? c.month : m), direct[0].month);
+  const out: { month: Date; category: string; label: string; amount: number }[] = [];
+  for (let m = monthStart(first); m <= asOf; m = addMonths(m, 1)) {
+    const d = direct.filter((c) => c.month.getTime() === m.getTime()).reduce((a, c) => a + c.amount, 0);
+    const emp = fte * s.perEmployee;
+    const co = s.mode === "FIXED" ? s.fixedMonthly : (s.pct / 100) * (d + emp);
+    if (emp) out.push({ month: m, category: "EMPLOYEE_OVERHEAD", label: `Employee overhead (${Math.round(fte * 10) / 10} FTE)`, amount: emp });
+    if (co) out.push({ month: m, category: "COMPANY_OVERHEAD", label: s.mode === "FIXED" ? "Company overhead (fixed)" : `Company overhead (${s.pct}%)`, amount: co });
+  }
+  return out;
 }

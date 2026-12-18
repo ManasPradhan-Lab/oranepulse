@@ -4,10 +4,10 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { formatDate } from "@/lib/dates";
 import {
-  ATT, band, canChangeAttendance, canSeeAttendance, canSeePay, canSeePerformance, canStaff, monthDays, STAFF_STATUS, totals, cellCode,
+  ATT, band, canChangeAttendance, canSeeAttendance, canSeePay, canSeePerformance, canStaff, monthDays, STAFF_STATUS, totals, cellCode, mainProgram,
   isAttCode, TS_LABEL, utcDate, type StaffStatus, type TsStatus,
 } from "@/lib/people";
-import { asPerson, loadViewer, todayIso } from "@/server/people/context";
+import { asPerson, loadViewer, settingsFor, todayIso } from "@/server/people/context";
 import { performanceOf } from "@/server/people/performance";
 import { releaseFromProgram, setAllocation, setManager, setStaffStatus } from "@/server/people/actions";
 import { DateInput } from "@/components/DateInput";
@@ -35,7 +35,9 @@ export default async function ResourcePage({ params, searchParams }: { params: P
   const marks = await db.attendance.findMany({ where: { resourceId: r.id, date: { gte: utcDate(month[0]), lte: utcDate(month[month.length - 1]) } } });
   const hol = new Set((await db.holiday.findMany({ where: { date: { gte: utcDate(month[0]), lte: utcDate(month[month.length - 1]) } } })).map((h) => h.date.toISOString().slice(0, 10)));
   const mk = new Map(marks.map((m) => [m.date.toISOString().slice(0, 10), m.code]));
-  const t = totals(month.map((d) => { const c = mk.get(d); return cellCode({ marked: c && isAttCode(c) ? c : null, holiday: hol.has(d), date: d, today }); }));
+  const main = mainProgram(r.allocations);
+  const unmarkedAbsent = main ? (await settingsFor([main])).get(main)!.unmarkedAbsent : true;
+  const t = totals(month.map((d) => { const c = mk.get(d); return cellCode({ marked: c && isAttCode(c) ? c : null, holiday: hol.has(d), date: d, today, unmarkedAbsent }); }));
   const staffRoles = [user.orgRole, ...user.memberships.map((m) => m.role)];
   const mayStaff = staffRoles.some(canStaff);
   const myStaffProgs = ["ADMIN", "PORTFOLIO_MGR", "HR_HEAD"].includes(user.orgRole)

@@ -4,9 +4,9 @@ import { db } from "@/lib/db";
 import { formatDate } from "@/lib/dates";
 import { isCustomer } from "@/lib/permissions";
 import { canChangeAttendance, canDecideLeave, canRecommendLeave, utcDate } from "@/lib/people";
-import { asPerson, loadViewer, scopedPeople, todayIso } from "@/server/people/context";
+import { asPerson, loadViewer, scopedPeople, settingsFor, todayIso } from "@/server/people/context";
 import { buildRegister, registerTable } from "@/server/people/register";
-import { decideLeave, requestLeave } from "@/server/people/actions";
+import { decideLeave, requestLeave, savePeopleSettings } from "@/server/people/actions";
 import { AttendanceGrid, CopyButton, Legend } from "@/components/people/AttendanceGrid";
 import { AutoSubmit } from "@/components/people/AutoSubmit";
 import { WhosOutToday } from "@/components/people/WhosOut";
@@ -24,7 +24,9 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
   const sp = await searchParams;
   const user = await requireUser();
   if (isCustomer(user.orgRole)) redirect("/");
-  const tab = sp.tab === "requests" || sp.tab === "out" ? sp.tab : "register";
+  const setProgs = ["ADMIN", "PORTFOLIO_MGR"].includes(user.orgRole) ? null : user.memberships.filter((m) => m.role === "PROGRAM_MGR").map((m) => m.programId);
+  const canSettings = setProgs === null || setProgs.length > 0;
+  const tab = sp.tab === "requests" || sp.tab === "out" || (sp.tab === "settings" && canSettings) ? sp.tab : "register";
   const qs = (o: Partial<SP>) => "?" + new URLSearchParams(Object.entries({ ...sp, e: undefined, ok: undefined, ...o }).filter(([, v]) => v) as [string, string][]).toString();
   return (
     <>
@@ -34,12 +36,14 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
         <Link href={qs({ tab: "register" })} className={tab === "register" ? "on" : ""}>Register</Link>
         <Link href={qs({ tab: "requests" })} className={tab === "requests" ? "on" : ""}>Leave and WFH Requests</Link>
         <Link href={qs({ tab: "out" })} className={tab === "out" ? "on" : ""}>Who&apos;s Out Today</Link>
+        {canSettings && <Link href={qs({ tab: "settings" })} className={tab === "settings" ? "on" : ""}>Settings</Link>}
       </nav>
       {sp.e && <p className="err">{sp.e}</p>}
       {sp.ok && <p className="ok">{sp.ok}</p>}
       {tab === "register" && <Register sp={sp} qs={qs} />}
       {tab === "requests" && <Requests />}
       {tab === "out" && <WhosOutToday full />}
+      {tab === "settings" && <Settings only={setProgs} />}
     </>
   );
 }
@@ -48,9 +52,12 @@ async function Register({ sp, qs }: { sp: SP; qs: (o: Partial<SP>) => string }) 
   const user = await requireUser();
   const r = await buildRegister(user, sp.m, { programId: sp.p, streamId: sp.s, moduleId: sp.mod, q: sp.q });
   const prog = r.programs.find((p) => p.id === sp.p);
-  const streams = prog ? prog.streams : r.programs.flatMap((p) => p.streams);
+  const streamProgs = r.programs.filter((p) => r.progSettings.get(p.id)?.projectLevel !== "PROGRAM");
+  const showProject = prog ? r.progSettings.get(prog.id)?.projectLevel !== "PROGRAM" : streamProgs.length > 0;
+  const streams = prog ? (showProject ? prog.streams : []) : streamProgs.flatMap((p) => p.streams);
   const stream = streams.find((s) => s.id === sp.s);
-  const modules = stream ? stream.modules : streams.flatMap((s) => s.modules);
+  const modules = stream ? stream.modules : (prog ? prog.streams : r.programs.flatMap((p) => p.streams)).flatMap((s) => s.modules);
+  const officeRule = [...r.progSettings.values()].some((x) => !x.unmarkedAbsent);
   const shift = (n: number) => { const d = new Date(Date.UTC(r.y, r.m - 1 + n, 1)); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`; };
   const selfOnly = r.rows.length <= 1 && !r.canEditAny && !["CEO", "CFO", "ADMIN", "HR_HEAD", "HR_EXEC", "PORTFOLIO_MGR"].includes(user.orgRole);
   const tsv = registerTable(r).map((x) => x.join("\t")).join("\n");
@@ -72,14 +79,14 @@ async function Register({ sp, qs }: { sp: SP; qs: (o: Partial<SP>) => string }) 
           <input type="hidden" name="tab" value="register" />
           <input type="hidden" name="m" value={r.month} />
           <label className="small">Program <select name="p" defaultValue={sp.p ?? ""}><option value="">All</option>{r.programs.map((p) => <option key={p.id} value={p.id}>{p.number} · {p.code}</option>)}</select></label>
-          <label className="small">Project / Stream <select name="s" defaultValue={sp.s ?? ""}><option value="">All</option>{streams.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+          {showProject && <label className="small">Project / Stream <select name="s" defaultValue={sp.s ?? ""}><option value="">All</option>{streams.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}
           <label className="small">Module <select name="mod" defaultValue={sp.mod ?? ""}><option value="">All</option>{modules.map((m) => <option key={m.id} value={m.id}>{m.code} · {m.name}</option>)}</select></label>
           <input name="q" defaultValue={sp.q ?? ""} placeholder="Find a Person" aria-label="Find a person" />
           <button className="btn">Apply</button>
           {(sp.p || sp.s || sp.mod || sp.q) && <Link href={qs({ p: undefined, s: undefined, mod: undefined, q: undefined })}>Clear</Link>}
         </AutoSubmit>
       )}
-      <Legend />
+      <Legend office={officeRule} />
       <div className="arsum small">
         {r.rows.length} people · WFO {sum.WFO} · WFH {sum.WFH} · Client Site {sum.CS} · Leave {sum.L} · Half Day {sum.HL} · Absent {sum.A} days
         {r.canEditAny && <span className="muted"> · Click a cell to change it. Every change is logged.</span>}
@@ -193,5 +200,37 @@ async function Requests() {
         </table>
       </section>
     </>
+  );
+}
+
+async function Settings({ only }: { only: string[] | null }) {
+  const programs = await db.program.findMany({ where: only ? { id: { in: only } } : {}, orderBy: { number: "asc" } });
+  const st = await settingsFor(programs.map((p) => p.id));
+  return (
+    <section className="widget">
+      <header>Attendance Settings per Program</header>
+      <p className="muted small">Where the rules were not clear, each program decides. Defaults are what Pulse does today. Program Manager, Portfolio Manager or Admin change them; changes are logged.</p>
+      <table>
+        <tbody>
+          {programs.map((p) => {
+            const x = st.get(p.id)!;
+            return (
+              <tr key={p.id}>
+                <td colSpan={5}>
+                  <form action={savePeopleSettings} className="form-row">
+                    <input type="hidden" name="programId" value={p.id} />
+                    <b style={{ minWidth: 140 }}>{p.number} · {p.code}</b>
+                    <label className="small">&quot;Project&quot; Filter Means <select name="projectLevel" defaultValue={x.projectLevel}><option value="STREAM">A Stream in the Program (Default)</option><option value="PROGRAM">The Program Itself (No Extra Filter)</option></select></label>
+                    <label className="small">Past Day Nobody Marked <select name="unmarkedAbsent" defaultValue={x.unmarkedAbsent ? "ABSENT" : "OFFICE"}><option value="ABSENT">Counts as Absent (Default)</option><option value="OFFICE">Counts as Work From Office</option></select></label>
+                    <label className="small">Delivery Manager Changes Attendance and Decides Leave <select name="dmCanEdit" defaultValue={x.dmCanEdit ? "YES" : "NO"}><option value="NO">No, View Only (Default)</option><option value="YES">Yes</option></select></label>
+                    <button className="btn primary">Save</button>
+                  </form>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </section>
   );
 }

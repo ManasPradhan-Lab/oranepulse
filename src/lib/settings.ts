@@ -21,6 +21,28 @@ export const SETTINGS = [
     options: [{ value: "PROGRAM_MGR", label: "Program Manager and Above" }, { value: "DELIVERY_MGR", label: "Delivery Manager and Above" }],
   },
   { key: "log.feedDays", module: "Project Log", type: "number", default: 7, min: 1, max: 31, label: "Days Shown In The Status Bar Feed" },
+  // AMS Change Board approval limits, in the program's currency. Empty = the default for that currency (src/server/ams/change-board.ts).
+  { key: "ams.crLimitDm", module: "Change Board", type: "number", default: null, min: 0, label: "CR Approval: Delivery Manager Up To", help: "Internal approval by price. Empty = default (INR 5 L, USD 6,000)." },
+  { key: "ams.crLimitPgm", module: "Change Board", type: "number", default: null, min: 0, label: "CR Approval: Program Manager Up To", help: "Above this the Portfolio Manager approves. Empty = default (INR 25 L, USD 30,000)." },
+  { key: "ams.crLimitCpm", module: "Change Board", type: "number", default: null, min: 0, label: "CR Approval: Customer PM (CPM) Up To", help: "Above this the Customer Sponsor approves. Empty = default (INR 10 L, USD 12,000)." },
+  { key: "ams.crMarginFloor", module: "Change Board", type: "number", default: 20, min: 0, max: 100, unit: "%", label: "CR Margin Floor", help: "Below this margin the Portfolio Manager always approves." },
+  // People (M4): the three rules that were guesses when Attendance was built. Defaults = that behaviour.
+  {
+    key: "people.projectLevel", module: "People", type: "select", default: "STREAM",
+    label: "What \"Project\" Means In Attendance Filters",
+    help: "A stream inside this program (default), or the program itself (then the register shows no extra Project filter).",
+    options: [{ value: "STREAM", label: "A Stream in the Program" }, { value: "PROGRAM", label: "The Program Itself" }],
+  },
+  {
+    key: "people.unmarkedAbsent", module: "People", type: "bool", default: true,
+    label: "Past Day Nobody Marked Counts As Absent",
+    help: "On (default): a past working day with no attendance counts as Absent. Off: it counts as Work From Office. Applies to people whose main program is this one.",
+  },
+  {
+    key: "people.dmCanEdit", module: "People", type: "bool", default: false,
+    label: "Delivery Manager Changes Attendance And Decides Leave",
+    help: "Off (default): Delivery Managers see the register only. People Manager, Program Manager, Module Lead and HR always can.",
+  },
   {
     key: "meetings.timeZone", module: "Meetings", type: "select", default: "",
     label: "Meeting Time Zone",
@@ -42,6 +64,46 @@ export const SETTINGS = [
     label: "Module for Action Tasks Without a Module",
     help: "A module code of this program (e.g. PMO). Empty = the program's General (Program Level) bucket.",
   },
+  // ---- Delivery records (M2). Manas confirmed the first two defaults (18 Dec).
+  {
+    key: "delivery.approversEditGaps", module: "Delivery", type: "bool", default: true,
+    label: "Program and Portfolio Managers Can Edit Gaps",
+    help: "They can import FRDs, add Gaps and move stages, not only sign off. Off: only Admin, Delivery Managers and Module Leads edit Gaps; Program Managers still sign off.",
+  },
+  {
+    key: "delivery.customersSeeRisks", module: "Delivery", type: "bool", default: false,
+    label: "Customers Can See The Risk Register",
+    help: "Customer Sponsor, CPM and Customer Resources can read risks. They can never edit them.",
+  },
+  {
+    key: "delivery.hideInternalFolders", module: "Delivery", type: "bool", default: true,
+    label: "Hide Internal Folders From Customers",
+    help: "Folders marked Internal, and everything in them, are hidden from customer users. Off: customers see them like any other folder.",
+  },
+  {
+    key: "delivery.estimateLeadDays", module: "Delivery", type: "number", default: 14, min: 0, max: 365, unit: "days",
+    label: "Days To Assume When A Dependency Has No Needed By Date",
+    help: "Such a dependency is treated as due this many days after it was raised (shown as est.) for days late and escalation.",
+  },
+  // ---- Finance (M5 Insight: P&L, dashboards). Money settings; the P&L reads them with getSetting.
+  {
+    key: "finance.evMethod", module: "Finance", type: "select", default: "AUTO", label: "Earned Value Method",
+    help: "Standard: contract value × % complete for projects, fees due to date for AMS.",
+    options: [{ value: "AUTO", label: "Standard (by program type)" }, { value: "PROGRESS", label: "Contract Value × % Complete" }, { value: "FEES_DUE", label: "Billing Due To Date" }, { value: "BILLED", label: "Invoiced or Paid To Date" }],
+  },
+  {
+    key: "finance.eacMethod", module: "Finance", type: "select", default: "CPI", label: "Forecast Cost at Completion",
+    options: [{ value: "CPI", label: "Budget ÷ Cost Performance (Standard)" }, { value: "LINEAR", label: "Actual Cost ÷ % Complete" }],
+  },
+  { key: "finance.includeOverheads", module: "Finance", type: "bool", default: true, label: "Add Overheads To Cost", help: "Off = direct cost lines only." },
+  { key: "finance.overheadPerEmployee", module: "Finance", type: "number", default: null, min: 0, unit: "per FTE per month", label: "Overhead per Employee", help: "Seat, laptop, IT, admin. Empty = standard (₹15,000 or $250 per FTE month)." },
+  {
+    key: "finance.companyOverheadMode", module: "Finance", type: "select", default: "PCT", label: "Company Overhead",
+    options: [{ value: "PCT", label: "% of Direct Cost + Employee Overhead" }, { value: "FIXED", label: "Fixed Amount per Month" }],
+  },
+  { key: "finance.companyOverheadPct", module: "Finance", type: "number", default: 12, min: 0, max: 100, unit: "%", label: "Company Overhead %" },
+  { key: "finance.companyOverheadFixed", module: "Finance", type: "number", default: null, min: 0, unit: "per month", label: "Company Overhead per Month (If Fixed)" },
+  { key: "finance.forecastWindowDays", module: "Finance", type: "number", default: 90, min: 14, max: 365, unit: "days", label: "Forecast Finish Uses The Last" },
 ] as const satisfies readonly SettingDef[];
 
 export type SettingKey = (typeof SETTINGS)[number]["key"];

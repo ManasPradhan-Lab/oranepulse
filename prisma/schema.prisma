@@ -1407,3 +1407,29 @@ model ProgramSetting {
 
   @@id([programId, key])
 }
+
+// ==== GRID (M1) ====
+/// Saved view of the program's one master task sheet (Manas 18 Dec: module/stream "sheets" are views, never copies).
+/// config = { streamId?, moduleId?, status?, owner?, q?, sort?: {col, dir}, hidden?: string[] }.
+/// shared = public to everyone in the program (Program Manager and above can publish); otherwise private to its owner.
+model GridView {
+  id        String   @id @default(cuid())
+  programId String
+  ownerId   String
+  name      String
+  shared    Boolean  @default(false)
+  config    Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([programId])
+}
+
+/// Per-user default view of a program's grid.
+model GridViewDefault {
+  userId    String
+  programId String
+  viewId    String
+
+  @@id([userId, programId])
+}

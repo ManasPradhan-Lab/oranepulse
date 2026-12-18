@@ -30,7 +30,8 @@ export default async function DependencyPage({ params, searchParams }: { params:
     escalationRules(program.id), notesOf("DEPENDENCY", d.id),
     db.gap.findMany({ where: { gapCode: { in: d.linkedGapCodes }, frd: { module: { stream: { programId: program.id } } } }, select: { id: true, gapCode: true, title: true, stage: true } }),
   ]);
-  const lv = escalationLevel(d, rules, today), late = daysLate(d, today), need = neededBy(d);
+  const lead = may.settings.estimateLeadDays;
+  const lv = escalationLevel(d, rules, today, lead), late = daysLate(d, today, lead), need = neededBy(d, lead);
   const canChange = may.dep.edit || (may.dep.ownOnly && d.ownerId === user.id);
   const canNote = canChange || (may.customer && d.ownerSide === "CUSTOMER");
   const members = canChange
@@ -54,7 +55,7 @@ export default async function DependencyPage({ params, searchParams }: { params:
             <dt>Our Owner</dt><dd>{d.ownerUser?.name ?? d.internalOwner ?? "–"}</dd>
             <dt>Customer Owner</dt><dd>{d.customerOwner ?? "–"}</dd>
             <dt>Raised</dt><dd>{formatDate(d.raisedOn) || "–"}</dd>
-            <dt>Needed By</dt><dd>{formatDate(need.date) || "–"}{need.estimated && " (estimated: raised + 14 days)"}</dd>
+            <dt>Needed By</dt><dd>{formatDate(need.date) || "–"}{need.estimated && ` (estimated: raised + ${lead} days)`}</dd>
             <dt>Days Late</dt><dd style={{ color: late ? "var(--r)" : undefined }}>{late || "Not late"}</dd>
             <dt>Escalation</dt><dd>{lv ? `${lv.level} · notify ${lv.notify}` : "–"}</dd>
             {d.closedOn && <><dt>Closed</dt><dd>{formatDate(d.closedOn)}</dd></>}

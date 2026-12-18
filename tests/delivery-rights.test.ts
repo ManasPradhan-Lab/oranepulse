@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canSeeVault, canWriteDoc, deliveryRights } from "../src/server/delivery/rights";
+import { DEFAULT_SETTINGS, canSeeVault, canWriteDoc, deliveryRights } from "../src/server/delivery/rights";
 
 describe("delivery rights", () => {
   it("lets internal approvers edit Gaps but customers only sign off", () => {
@@ -26,5 +26,13 @@ describe("delivery rights", () => {
     const c = deliveryRights("CONTRACTOR");
     expect(canWriteDoc(c, "PROJECT", true)).toBe(true);
     expect(canWriteDoc(c, "PROJECT", false)).toBe(false);
+  });
+  it("follows the program settings", () => {
+    const off = { ...DEFAULT_SETTINGS, approversEditGaps: false, customersSeeRisks: true };
+    expect(deliveryRights("PROGRAM_MGR", off).req.edit).toBe(false);
+    expect(deliveryRights("MODULE_LEAD", off).req.edit).toBe(true);
+    expect(deliveryRights("CUST_PM", off).risk).toEqual({ view: true, edit: false });
+    expect(deliveryRights("PROGRAM_MGR").manage).toBe(true);
+    expect(deliveryRights("MODULE_LEAD").manage).toBe(false);
   });
 });

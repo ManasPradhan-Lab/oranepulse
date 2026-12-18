@@ -3,16 +3,19 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import type { CurrentUser } from "@/lib/auth";
-import { canSeeAttendance, isoDay, type Person, type Viewer } from "@/lib/people";
+import { getSetting } from "@/lib/settings";
+import { canSeeAttendance, isoDay, type PeopleSettings, type Person, type Viewer } from "@/lib/people";
 
 export async function loadViewer(user: CurrentUser): Promise<Viewer> {
-  const [led, res] = await Promise.all([
+  const dmProgs = user.memberships.filter((m) => m.role === "DELIVERY_MGR").map((m) => m.programId);
+  const [led, res, dm] = await Promise.all([
     db.module.findMany({ where: { leadId: user.id }, select: { id: true } }),
     db.resource.findUnique({ where: { userId: user.id }, select: { id: true } }),
+    Promise.all(dmProgs.map(async (programId) => ({ programId, on: await getSetting(programId, "people.dmCanEdit") }))).then((x) => x.filter((d) => d.on)),
   ]);
   return {
     userId: user.id, orgRole: user.orgRole, memberships: user.memberships.map((m) => ({ programId: m.programId, role: m.role })),
-    ledModuleIds: led.map((m) => m.id), resourceId: res?.id ?? null,
+    ledModuleIds: led.map((m) => m.id), resourceId: res?.id ?? null, dmEditPrograms: dm.map((d) => d.programId),
   };
 }
 
@@ -54,3 +57,13 @@ export async function filterOptions(people: PersonRow[]) {
 
 /** Today as YYYY-MM-DD. Orane runs on India time, so "today" is the IST date (UTC+5:30). */
 export const todayIso = () => isoDay(new Date(Date.now() + 330 * 60e3));
+
+/** Per-program People settings (src/lib/settings.ts keys people.*) with defaults filled in. */
+export async function settingsFor(programIds: string[]): Promise<Map<string, PeopleSettings>> {
+  const m = new Map<string, PeopleSettings>();
+  for (const id of programIds) {
+    const [level, absent, dm] = await Promise.all([getSetting(id, "people.projectLevel"), getSetting(id, "people.unmarkedAbsent"), getSetting(id, "people.dmCanEdit")]);
+    m.set(id, { projectLevel: level === "PROGRAM" ? "PROGRAM" : "STREAM", unmarkedAbsent: absent, dmCanEdit: dm });
+  }
+  return m;
+}

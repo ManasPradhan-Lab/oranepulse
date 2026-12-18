@@ -59,22 +59,22 @@ export const DEFAULT_ESCALATION: EscRule[] = [
   { level: "L3", daysLate: 30, notify: "Delivery Head + Customer Sponsor", enabled: true },
 ];
 
-/** When the register has no needed-by date, it is assumed to be raised + 14 days (shown as "est."). */
+/** When the register has no needed-by date, it is assumed to be raised + 14 days (shown as "est."); per program: setting "delivery.estimateLeadDays". */
 export const ASSUMED_LEAD_DAYS = 14;
 
 const DAY = 864e5;
 const utcDay = (d: Date) => Math.floor(d.getTime() / DAY);
 
-export function neededBy(dep: { neededBy: Date | null; raisedOn: Date | null }): { date: Date | null; estimated: boolean } {
+export function neededBy(dep: { neededBy: Date | null; raisedOn: Date | null }, leadDays = ASSUMED_LEAD_DAYS): { date: Date | null; estimated: boolean } {
   if (dep.neededBy) return { date: dep.neededBy, estimated: false };
-  if (dep.raisedOn) return { date: new Date(dep.raisedOn.getTime() + ASSUMED_LEAD_DAYS * DAY), estimated: true };
+  if (dep.raisedOn) return { date: new Date(dep.raisedOn.getTime() + leadDays * DAY), estimated: true };
   return { date: null, estimated: false };
 }
 
 /** Whole days past needed-by (0 when not late, closed or undated). */
-export function daysLate(dep: { status: string; neededBy: Date | null; raisedOn: Date | null }, today: Date): number {
+export function daysLate(dep: { status: string; neededBy: Date | null; raisedOn: Date | null }, today: Date, leadDays = ASSUMED_LEAD_DAYS): number {
   if (dep.status !== "OPEN") return 0;
-  const n = neededBy(dep).date;
+  const n = neededBy(dep, leadDays).date;
   if (!n) return 0;
   return Math.max(0, utcDay(today) - utcDay(n));
 }
@@ -83,9 +83,9 @@ export function daysLate(dep: { status: string; neededBy: Date | null; raisedOn:
  * Escalation level of an open dependency: the highest enabled level whose threshold it has reached. Past needed-by by
  * 0 days (due today or overdue) reaches L1 with the default matrix. Not yet due, closed or undated: null.
  */
-export function escalationLevel(dep: { status: string; neededBy: Date | null; raisedOn: Date | null }, rules: EscRule[], today: Date): EscRule | null {
+export function escalationLevel(dep: { status: string; neededBy: Date | null; raisedOn: Date | null }, rules: EscRule[], today: Date, leadDays = ASSUMED_LEAD_DAYS): EscRule | null {
   if (dep.status !== "OPEN") return null;
-  const n = neededBy(dep).date;
+  const n = neededBy(dep, leadDays).date;
   if (!n || utcDay(today) < utcDay(n)) return null;
   const late = utcDay(today) - utcDay(n);
   const hit = rules.filter((r) => r.enabled && late >= r.daysLate).sort((a, b) => a.daysLate - b.daysLate);

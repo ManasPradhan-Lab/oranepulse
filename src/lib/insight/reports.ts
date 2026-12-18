@@ -3,7 +3,7 @@ import { daysBetween } from "./finance";
 
 export type Cause = "Customer" | "Internal" | "Contractor";
 export const CAUSES: Cause[] = ["Customer", "Internal", "Contractor"];
-export const CAUSE_COLOR: Record<Cause, string> = { Customer: "#E34935", Internal: "#E2B203", Contractor: "#6E5DC6" };
+export const CAUSE_COLOR: Record<Cause, string> = { Customer: "var(--r)", Internal: "var(--a)", Contractor: "var(--c-purple)" };
 
 type LateTask = { id: string; side: string; ownerName: string | null; gapCodes: string[] };
 type OpenDep = { taskId: string | null; linkedGapCodes: string[]; ownerSide: string | null; status: string };

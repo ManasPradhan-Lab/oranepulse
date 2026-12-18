@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   allocationError, band, canChangeAttendance, canDecideLeave, canMarkSelf, canSeeAttendance, canSeePerformance, canTsAction, cellCode,
-  disciplineScore, monthDays, nextCode, parseCsv, productivityScore, sheetHours, billableHours, toCsv, totals, tsWarnings, weekStart, workingDays,
+  disciplineScore, mainProgram, monthDays, nextCode, parseCsv, productivityScore, sheetHours, billableHours, toCsv, totals, tsWarnings, weekStart, workingDays,
   type Person, type Viewer,
 } from "@/lib/people";
 
@@ -112,5 +112,24 @@ describe("CSV", () => {
   it("round-trips quotes, commas and new lines", () => {
     const rows = [["Name", "Note"], ["Das, Rohan", 'said "hi"\nok']];
     expect(parseCsv(toCsv(rows))).toEqual(rows);
+  });
+});
+
+describe("per-program settings (Manas: keep unclear rules as settings)", () => {
+  it("unmarked past day counts absent by default, office when the program says so", () => {
+    expect(cellCode({ date: "2026-12-17", today: "2026-12-18" })).toBe("NM");
+    expect(cellCode({ date: "2026-12-17", today: "2026-12-18", unmarkedAbsent: false })).toBe("NO");
+    expect(totals(["NO", "WFO"]).WFO).toBe(2);
+    expect(totals(["NO"]).absent).toBe(0);
+  });
+  it("Delivery Manager changes attendance only where the program allows it", () => {
+    const dm = V({ orgRole: "DELIVERY_MGR", memberships: [{ programId: "EEP", role: "DELIVERY_MGR" }] });
+    expect(canChangeAttendance(dm, shivam)).toBe(false);
+    expect(canChangeAttendance({ ...dm, dmEditPrograms: ["EEP"] }, shivam)).toBe(true);
+    expect(canChangeAttendance({ ...dm, dmEditPrograms: ["FMCG"] }, shivam)).toBe(false);
+  });
+  it("main program is the largest allocation", () => {
+    expect(mainProgram([{ programId: "A", pct: 30 }, { programId: "B", pct: 70 }])).toBe("B");
+    expect(mainProgram([])).toBeNull();
   });
 });

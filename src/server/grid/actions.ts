@@ -1,0 +1,212 @@
+"use server";
+// Saves a batch of grid edits in one transaction: cell updates, new rows, indent/outdent, row order and deletes.
+// Every row is checked against the permission matrix (O-level roles edit only their own tasks; structure changes need E).
+import { randomUUID } from "node:crypto";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import type { Prisma } from "@prisma/client";
+import { requireUser } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { canEdit, canEditItem, canManageProgram, canView, roleIn } from "@/lib/permissions";
+import { formatRef, reserveRefs } from "@/lib/refs";
+import { MAX_DEPTH, rowErrors, STATUS_LABEL, type GridStatus } from "@/lib/grid";
+import { formatDate } from "@/lib/dates";
+
+const iso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable();
+const PatchZ = z.object({
+  title: z.string().trim().min(1).max(500), owner: z.string().trim().max(120).nullable(), milestone: z.string().trim().max(20).nullable(),
+  plannedStart: iso, plannedEnd: iso, actualStart: iso, actualEnd: iso,
+  pct: z.number().min(0).max(1), status: z.enum(["NOT_STARTED", "IN_PROGRESS", "ON_HOLD", "COMPLETE"]),
+}).partial();
+const SaveZ = z.object({
+  program: z.string(),
+  updates: z.array(z.object({ id: z.string(), patch: PatchZ })).max(20000),
+  creates: z.array(z.object({ tempId: z.string(), moduleId: z.string(), parentId: z.string().nullable(), kind: z.enum(["TASK", "SECTION"]), depth: z.number().int().min(0).max(MAX_DEPTH), patch: PatchZ })).max(2000),
+  moves: z.array(z.object({ id: z.string(), parentId: z.string().nullable(), depth: z.number().int().min(0).max(MAX_DEPTH) })).max(20000),
+  order: z.record(z.string(), z.array(z.string())),
+  deletes: z.array(z.string()).max(5000),
+});
+export type SavePayload = z.infer<typeof SaveZ>;
+export type SaveResult = { ok: true; saved: number } | { ok: false; error: string; rowErrors?: Record<string, string> };
+
+const day = (s: string | null | undefined) => (s == null ? s : new Date(s + "T00:00:00Z"));
+const show = (k: string, v: unknown) =>
+  v == null || v === "" ? "blank" : k === "pct" ? `${Math.round(Number(v) * 100)}%` : k === "status" ? STATUS_LABEL[v as GridStatus] : v instanceof Date ? formatDate(v) : /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? formatDate(new Date(String(v) + "T00:00:00Z")) : String(v);
+const FIELD: Record<string, string> = { title: "name", owner: "owner", milestone: "milestone", plannedStart: "planned start", plannedEnd: "planned end", actualStart: "actual start", actualEnd: "actual end", pct: "%", status: "status" };
+
+export async function saveGrid(input: SavePayload): Promise<SaveResult> {
+  const user = await requireUser();
+  const p = SaveZ.safeParse(input);
+  if (!p.success) return { ok: false, error: "The changes could not be read. Reload the grid and try again." };
+  const v = p.data;
+  const program = await db.program.findUnique({ where: { code: v.program } });
+  if (!program) return { ok: false, error: "Program not found." };
+  const role = roleIn(user, program.id);
+  if (!role || !canView(role, "PLAN")) return { ok: false, error: "You cannot open this program's plan." };
+  const structural = v.creates.length || v.moves.length || v.deletes.length || Object.keys(v.order).length;
+  if (structural && !canEdit(role, "PLAN")) return { ok: false, error: "Only the plan editors (Program, Delivery Manager, Module Lead) can add, move or delete rows." };
+
+  const tasks = await db.task.findMany({
+    where: { module: { stream: { programId: program.id } } },
+    select: { id: true, ref: true, kind: true, title: true, ownerId: true, ownerName: true, coOwnerId: true, moduleId: true, parentId: true, depth: true, milestoneId: true, plannedStart: true, plannedEnd: true, actualStart: true, actualEnd: true, pctComplete: true, status: true, module: { select: { streamId: true } }, owner: { select: { name: true } }, milestone: { select: { code: true } } },
+  });
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const modules = new Map((await db.module.findMany({ where: { stream: { programId: program.id } }, select: { id: true, streamId: true } })).map((m) => [m.id, m]));
+  const milestones = await db.milestone.findMany({ where: { programId: program.id }, select: { id: true, code: true, streamId: true } });
+  const msFor = (streamId: string, code: string) => milestones.find((m) => m.code.toUpperCase() === code && m.streamId === streamId) ?? milestones.find((m) => m.code.toUpperCase() === code && !m.streamId);
+  const users = await db.user.findMany({ where: { active: true }, select: { id: true, name: true } });
+  const userByName = new Map(users.map((u) => [u.name.toLowerCase(), u.id]));
+
+  const errs: Record<string, string> = {};
+  const toData = (streamId: string, patch: z.infer<typeof PatchZ>, key: string) => {
+    const data: Prisma.TaskUncheckedUpdateInput = {};
+    if (patch.title !== undefined) data.title = patch.title;
+    if (patch.owner !== undefined) { data.ownerName = patch.owner; data.ownerId = patch.owner ? userByName.get(patch.owner.toLowerCase()) ?? null : null; }
+    if (patch.milestone !== undefined) {
+      if (!patch.milestone) data.milestoneId = null;
+      else { const m = msFor(streamId, patch.milestone.toUpperCase()); if (m) data.milestoneId = m.id; else errs[key] = `No milestone ${patch.milestone} in this stream.`; }
+    }
+    for (const k of ["plannedStart", "plannedEnd", "actualStart", "actualEnd"] as const) if (patch[k] !== undefined) data[k] = day(patch[k]);
+    if (patch.pct !== undefined) data.pctComplete = patch.pct;
+    if (patch.status !== undefined) data.status = patch.status;
+    return data;
+  };
+
+  // ---- updates: per-row permission and date checks
+  type Log = { kind: "CREATE" | "UPDATE" | "DELETE"; ref: string | null; entityId: string; summary: string };
+  const logs: Log[] = [];
+  const updates: { id: string; data: Prisma.TaskUncheckedUpdateInput }[] = [];
+  for (const u of v.updates) {
+    const t = byId.get(u.id);
+    if (!t) { errs[u.id] = "Row no longer exists (deleted by someone else?)."; continue; }
+    const owns = t.ownerId === user.id || t.coOwnerId === user.id;
+    if (!canEditItem(role, "PLAN", owns)) { errs[u.id] = `You can edit only your own tasks (${t.ref ?? t.title}).`; continue; }
+    const patch = t.kind === "SECTION" ? { title: u.patch.title } : u.patch;
+    const data = toData(t.module.streamId, patch, u.id);
+    const merged = {
+      plannedStart: patch.plannedStart !== undefined ? patch.plannedStart : t.plannedStart?.toISOString().slice(0, 10) ?? null,
+      plannedEnd: patch.plannedEnd !== undefined ? patch.plannedEnd : t.plannedEnd?.toISOString().slice(0, 10) ?? null,
+      actualStart: patch.actualStart !== undefined ? patch.actualStart : t.actualStart?.toISOString().slice(0, 10) ?? null,
+      actualEnd: patch.actualEnd !== undefined ? patch.actualEnd : t.actualEnd?.toISOString().slice(0, 10) ?? null,
+    };
+    const re = rowErrors(merged);
+    if (re.length) { errs[u.id] = `${t.ref ?? t.title}: ${re.join(" ")}`; continue; }
+    const before: Record<string, unknown> = { title: t.title, owner: t.owner?.name ?? t.ownerName, milestone: t.milestone?.code ?? null, plannedStart: t.plannedStart, plannedEnd: t.plannedEnd, actualStart: t.actualStart, actualEnd: t.actualEnd, pct: t.pctComplete, status: t.status };
+    const diffs = Object.entries(patch).filter(([k, val]) => show(k, before[k]) !== show(k, val)).map(([k, val]) => `${FIELD[k]} ${show(k, before[k])} → ${show(k, val)}`);
+    if (!diffs.length) continue;
+    updates.push({ id: t.id, data });
+    logs.push({ kind: "UPDATE", ref: t.ref, entityId: t.id, summary: `changed ${t.ref ?? `"${t.title.slice(0, 40)}"`}: ${diffs.join(", ")}`.slice(0, 1000) });
+  }
+
+  // ---- creates: validate module and parent (parent may be another new row)
+  const newIds = new Map<string, string>();
+  for (const c of v.creates) newIds.set(c.tempId, `${program.id}.N-${randomUUID().slice(0, 8)}`);
+  const resolve = (id: string | null) => (id == null ? null : newIds.get(id) ?? id);
+  for (const c of v.creates) {
+    if (!modules.has(c.moduleId)) errs[c.tempId] = "Unknown module.";
+    if (c.kind === "TASK" && !c.patch.title) errs[c.tempId] = "A new row needs a task name.";
+  }
+  for (const m of v.moves) if (!byId.has(m.id) && !newIds.has(m.id)) errs[m.id] = "Row no longer exists.";
+  for (const id of v.deletes) {
+    const t = byId.get(id);
+    if (t && !t.parentId && t.kind === "SECTION" && tasks.some((x) => x.parentId === id && !v.deletes.includes(x.id))) errs[id] = `Delete the rows under "${t.title.slice(0, 40)}" first.`;
+  }
+  if (Object.keys(errs).length) return { ok: false, error: `${Object.keys(errs).length} row(s) could not be saved. Nothing was saved.`, rowErrors: errs };
+
+  try {
+    await db.$transaction(async (tx) => {
+      for (const u of updates) await tx.task.update({ where: { id: u.id }, data: u.data });
+      const taskCreates = v.creates.filter((c) => c.kind === "TASK");
+      let n = taskCreates.length ? await reserveRefs(tx, program.id, "TSK", taskCreates.length) : 0;
+      // parents before children so the foreign key holds
+      const pending = [...v.creates];
+      for (let guard = 0; pending.length && guard < 10; guard++) {
+        for (const c of [...pending]) {
+          const parent = resolve(c.parentId);
+          if (parent && newIds.has(c.parentId!) && pending.some((x) => x.tempId === c.parentId)) continue;
+          const id = newIds.get(c.tempId)!;
+          const ref = c.kind === "TASK" ? formatRef(program.number, "TSK", n++) : null;
+          const data = toData(modules.get(c.moduleId)!.streamId, c.patch, c.tempId) as Prisma.TaskUncheckedCreateInput;
+          await tx.task.create({ data: { ...data, id, ref, kind: c.kind, title: c.patch.title ?? "New section", moduleId: c.moduleId, parentId: parent, depth: c.kind === "SECTION" ? 0 : c.depth } });
+          logs.push({ kind: "CREATE", ref, entityId: id, summary: `added ${c.kind === "SECTION" ? "section" : "task"} ${ref ?? ""} "${(c.patch.title ?? "").slice(0, 60)}"` });
+          pending.splice(pending.indexOf(c), 1);
+        }
+      }
+      for (const m of v.moves) {
+        const id = resolve(m.id)!;
+        await tx.task.update({ where: { id }, data: { parentId: resolve(m.parentId), depth: m.depth } });
+        const t = byId.get(id);
+        if (t && t.depth !== m.depth) logs.push({ kind: "UPDATE", ref: t.ref, entityId: id, summary: `${m.depth > t.depth ? "indented" : "outdented"} ${t.ref ?? `"${t.title.slice(0, 40)}"`}` });
+      }
+      for (const [moduleId, ids] of Object.entries(v.order)) {
+        if (!modules.has(moduleId)) continue;
+        for (let i = 0; i < ids.length; i++) await tx.task.updateMany({ where: { id: resolve(ids[i])!, moduleId }, data: { sortOrder: (i + 1) * 10 } });
+      }
+      // deepest first so children go before their parents
+      const del = v.deletes.map((id) => byId.get(id)).filter((t): t is NonNullable<typeof t> => !!t).sort((a, b) => b.depth - a.depth);
+      for (const t of del) {
+        await tx.taskGap.deleteMany({ where: { taskId: t.id } });
+        await tx.taskLink.deleteMany({ where: { taskId: t.id } });
+        await tx.task.updateMany({ where: { parentId: t.id }, data: { parentId: t.parentId } });
+        await tx.task.delete({ where: { id: t.id } });
+        logs.push({ kind: "DELETE", ref: t.ref, entityId: t.id, summary: `deleted ${t.ref ?? "section"} "${t.title.slice(0, 60)}"` });
+      }
+      if (logs.length)
+        await tx.auditLog.createMany({ data: logs.map((l) => ({ action: `GRID_${l.kind}`, userId: user.id, entity: "Task", entityId: l.entityId, programId: program.id, kind: l.kind, ref: l.ref, summary: l.summary })) });
+    }, { timeout: 120_000 });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "";
+    if (/foreign key|violates|P2003/i.test(msg)) return { ok: false, error: "A row you deleted still has timesheet hours, dependencies or meeting actions. Set it to Complete or On Hold instead." };
+    console.error("[grid] save failed", e);
+    return { ok: false, error: "Saving failed. Nothing was saved." };
+  }
+  revalidatePath(`/programs/${program.code}/grid`);
+  return { ok: true, saved: logs.length };
+}
+
+// ---------------------------------------------------------------- saved views
+const ViewZ = z.object({
+  streamId: z.string().optional(), moduleId: z.string().optional(), status: z.string().optional(), owner: z.string().optional(), q: z.string().max(200).optional(),
+  sort: z.object({ col: z.string(), dir: z.enum(["asc", "desc"]) }).nullable().optional(), hidden: z.array(z.string()).optional(),
+});
+export type ViewConfig = z.infer<typeof ViewZ>;
+
+async function programRole(code: string) {
+  const user = await requireUser();
+  const program = await db.program.findUnique({ where: { code } });
+  const role = program && roleIn(user, program.id);
+  if (!program || !role) throw new Error("Program not found");
+  return { user, program, role };
+}
+
+export async function saveView(code: string, name: string, shared: boolean, config: ViewConfig, viewId?: string) {
+  const { user, program, role } = await programRole(code);
+  const c = ViewZ.parse(config);
+  const nm = name.trim().slice(0, 60);
+  if (!nm) return { ok: false as const, error: "Give the view a name." };
+  const pub = shared && canManageProgram(role);
+  if (viewId) {
+    const v = await db.gridView.findUnique({ where: { id: viewId } });
+    if (!v || v.programId !== program.id || (v.ownerId !== user.id && !canManageProgram(role))) return { ok: false as const, error: "You can change only your own views." };
+    await db.gridView.update({ where: { id: viewId }, data: { name: nm, shared: pub, config: c } });
+    return { ok: true as const, id: viewId };
+  }
+  const v = await db.gridView.create({ data: { programId: program.id, ownerId: user.id, name: nm, shared: pub, config: c } });
+  return { ok: true as const, id: v.id };
+}
+
+export async function deleteView(code: string, viewId: string) {
+  const { user, program, role } = await programRole(code);
+  const v = await db.gridView.findUnique({ where: { id: viewId } });
+  if (!v || v.programId !== program.id || (v.ownerId !== user.id && !canManageProgram(role))) return { ok: false as const };
+  await db.gridViewDefault.deleteMany({ where: { viewId } });
+  await db.gridView.delete({ where: { id: viewId } });
+  return { ok: true as const };
+}
+
+export async function setDefaultView(code: string, viewId: string | null) {
+  const { user, program } = await programRole(code);
+  if (!viewId) await db.gridViewDefault.deleteMany({ where: { userId: user.id, programId: program.id } });
+  else await db.gridViewDefault.upsert({ where: { userId_programId: { userId: user.id, programId: program.id } }, update: { viewId }, create: { userId: user.id, programId: program.id, viewId } });
+  return { ok: true as const };
+}

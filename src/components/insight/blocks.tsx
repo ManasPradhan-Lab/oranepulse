@@ -95,7 +95,7 @@ export async function ProgressCurve({ s }: { s: ProgramStat }) {
   const snaps = await snapshots(s.p.id);
   const planned = plannedSeries(s, dates);
   const actual = actualCurve(dates, snaps, s.asOf, s.r.actual);
-  const fc = progressForecast(dates, snaps, s.asOf, s.r.actual);
+  const fc = progressForecast(dates, snaps, s.asOf, s.r.actual, s.forecastWindowDays);
   const ti = dates.findIndex((d) => d >= s.asOf);
   return (
     <>
@@ -103,7 +103,7 @@ export async function ProgressCurve({ s }: { s: ProgramStat }) {
         series={[{ label: "Baseline (Planned)", color: C.baseline, values: planned, dash: true }, { label: "Actual", color: C.actual, values: actual, width: 2.5 }, { label: "Forecast", color: C.forecast, values: fc.values, dash: true }]} />
       <p className="muted small">
         {snaps.length ? `Actual from ${snaps.length} weekly snapshots. ` : "No snapshots yet: actual shows today only. "}
-        {fc.finish ? `At the pace of the last 3 months the program finishes around ${formatDate(fc.finish)}.` : "Not enough history to forecast a finish date."}
+        {fc.finish ? `At the pace of the last ${s.forecastWindowDays} days the program finishes around ${formatDate(fc.finish)}.` : "Not enough history to forecast a finish date."}
       </p>
     </>
   );
@@ -135,7 +135,7 @@ export function PipelineLines({ bills, today, period, currency, codeOf }: { bill
         <thead><tr><th>Due</th><th>Program</th><th>What</th><th className="num">Amount</th><th>Status</th></tr></thead>
         <tbody>
           {p.lines.sort((a, b) => a.due.getTime() - b.due.getTime()).map((l) => (
-            <tr key={l.id}><td className="nw">{formatDate(l.due)}</td><td><Link href={href.pnl(codeOf(l.programId))}>{codeOf(l.programId)}</Link></td><td>{l.label}</td><td className="num">{fmtMoney(l.amount, currency)}</td><td><span className="loz" style={{ background: PIPE[l.kind].color + "33", color: "#172B4D" }}>{PIPE[l.kind].label}</span></td></tr>
+            <tr key={l.id}><td className="nw">{formatDate(l.due)}</td><td><Link href={href.pnl(codeOf(l.programId))}>{codeOf(l.programId)}</Link></td><td>{l.label}</td><td className="num">{fmtMoney(l.amount, currency)}</td><td><span className="loz" style={{ background: `color-mix(in srgb, ${PIPE[l.kind].color} 22%, transparent)`, color: "var(--text)" }}>{PIPE[l.kind].label}</span></td></tr>
           ))}
           {!p.lines.length && <tr><td colSpan={5} className="muted">No billing planned in this period.</td></tr>}
         </tbody>

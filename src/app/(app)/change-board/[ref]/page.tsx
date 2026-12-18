@@ -3,9 +3,9 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { formatDate } from "@/lib/dates";
 import { canSeeMoney, isCustomer, ROLE_LABEL } from "@/lib/permissions";
-import { crForUser, factsOf, totalsOf } from "@/server/ams/cr-data";
+import { crForUser, factsOf, limitsOf, totalsOf } from "@/server/ams/cr-data";
 import {
-  APPROVER_LABEL, BILLING_LABEL, canAssessCr, crActions, customerApprover, internalApprover, LIMITS, LIVE, MARGIN_FLOOR,
+  APPROVER_LABEL, BILLING_LABEL, canAssessCr, crActions, customerApprover, internalApprover, LIVE,
   PRICING_LABEL, SOURCE_LABEL, STAGE_LABEL, STAGE_TONE, STAGES, type Stage,
 } from "@/server/ams/change-board";
 import { addCrEffort, editCr, moveCr, removeCrEffort } from "@/server/ams/cr-actions";
@@ -24,7 +24,8 @@ export default async function CrPage({ params, searchParams }: { params: Promise
   const cust = isCustomer(role), money = canSeeMoney(role);
   const cur = c.program.currency;
   const x = totalsOf(c);
-  const facts = factsOf(c);
+  const L = await limitsOf(c.program);
+  const facts = factsOf(c, L);
   const { actions, notes } = crActions(facts, role);
   const edit = canAssessCr(role) && ["DRAFT", "IMPACT_ASSESSMENT"].includes(c.stage);
   const off = ["REJECTED", "DEFERRED"].includes(c.stage);
@@ -40,7 +41,6 @@ export default async function CrPage({ params, searchParams }: { params: Promise
   const appr = (step: string) => c.approvals.filter((a) => a.step === step).at(-1);
   const contract = Number(c.program.contractValue ?? 0);
   const needComment = actions.some((a) => ["REJECTED", "DEFERRED"].includes(a.to) || (c.stage === "CUSTOMER_ACCEPTANCE" && a.to === "IN_DELIVERY"));
-  const L = LIMITS[cur] ?? LIMITS.USD;
 
   return (
     <>
@@ -82,7 +82,7 @@ export default async function CrPage({ params, searchParams }: { params: Promise
           <dl className="kv">
             <dt>Price</dt><dd><b>{fmtMoney(x.price, cur)}</b> <span className="muted small">{c.billing === "GOODWILL" || c.billing === "ABSORBED" ? "no charge" : c.pricing === "FIXED" ? "fixed price" : `${x.hours} h at the rate card`}{c.billing === "RESERVED_HOURS" ? " · drawn from reserved hours" : ""}</span></dd>
             {money && <><dt>Estimated Cost</dt><dd>{fmtMoney(x.cost, cur)}</dd>
-              <dt>Margin</dt><dd>{x.margin == null ? "n/a" : <span className={`loz ${x.margin >= MARGIN_FLOOR ? "done" : "late"}`}>{x.margin}%</span>} <span className="muted small">floor {MARGIN_FLOOR}%</span></dd>
+              <dt>Margin</dt><dd>{x.margin == null ? "n/a" : <span className={`loz ${x.margin >= L.marginFloor ? "done" : "late"}`}>{x.margin}%</span>} <span className="muted small">floor {L.marginFloor}%</span></dd>
               <dt>Contract Value</dt><dd>{fmtMoney(contract, cur)} now{LIVE.includes(c.stage as Stage) && c.changeOrderNo ? " (includes this CR)" : c.billing === "BILLABLE" ? ` → ${fmtMoney(contract + x.price, cur)} once the change order is recorded` : ""}</dd></>}
             <dt>Schedule Impact</dt><dd>{c.scheduleImpactDays ? `+${c.scheduleImpactDays} days` : "None"}{c.impact ? ` · ${c.impact}` : ""}</dd>
             <dt>Billed With</dt><dd>{ms ? `${ms.code} · ${ms.name}${ms.due ? ` (due ${formatDate(ms.due)})` : ""}` : "Milestone not set"}</dd>
@@ -155,7 +155,7 @@ export default async function CrPage({ params, searchParams }: { params: Promise
       <section className="widget">
         <header>Approvals</header>
         <dl className="kv">
-          {([["INTERNAL", "Internal", APPROVER_LABEL[internalApprover(x.price, x.margin, cur)]], ["CUSTOMER", "Customer", APPROVER_LABEL[customerApprover(x.price, cur)]], ["ACCEPTANCE", "Acceptance", "After delivery"]] as const).map(([k, l, need]) => {
+          {([["INTERNAL", "Internal", APPROVER_LABEL[internalApprover(x.price, x.margin, L)]], ["CUSTOMER", "Customer", APPROVER_LABEL[customerApprover(x.price, L)]], ["ACCEPTANCE", "Acceptance", "After delivery"]] as const).map(([k, l, need]) => {
             const a = appr(k);
             return (
               <div key={k} style={{ display: "contents" }}>
@@ -165,7 +165,7 @@ export default async function CrPage({ params, searchParams }: { params: Promise
             );
           })}
         </dl>
-        {money && <p className="muted small">Internal: up to {fmtMoney(L.dm, cur)} Delivery Manager, up to {fmtMoney(L.pgm, cur)} Program Manager, above that Portfolio Manager; below {MARGIN_FLOOR}% margin always Portfolio Manager. Customer: up to {fmtMoney(L.cpm, cur)} CPM, above that Customer Sponsor.</p>}
+        {money && <p className="muted small">Internal: up to {fmtMoney(L.dm, cur)} Delivery Manager, up to {fmtMoney(L.pgm, cur)} Program Manager, above that Portfolio Manager; below {L.marginFloor}% margin always Portfolio Manager. Customer: up to {fmtMoney(L.cpm, cur)} CPM, above that Customer Sponsor. {L.custom ? "Set for this program" : "Default limits"} (<Link href={`/programs/${c.program.code}/settings`}>Program Settings</Link>).</p>}
       </section>
 
       <section className="widget">

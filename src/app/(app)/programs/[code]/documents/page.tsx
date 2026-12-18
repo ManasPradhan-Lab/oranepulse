@@ -19,7 +19,8 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
   const vaults = [may.docs.view && "PROJECT", may.docs.finView && "FINANCIAL"].filter(Boolean) as string[];
 
   let folders: Folder[] = await db.docFolder.findMany({ where: { programId: program.id, vault: { in: vaults } }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] });
-  const hidden = may.customer ? internalFolderIds(folders) : new Set<string>();
+  const hideInternal = may.customer && may.settings.hideInternalFolders;
+  const hidden = hideInternal ? internalFolderIds(folders) : new Set<string>();
   folders = folders.filter((f) => !hidden.has(f.id));
   const visibleFolder = (id: string | null) => !id || folders.some((f) => f.id === id);
   const counts = new Map((await db.document.groupBy({ by: ["folderId"], where: { programId: program.id, vault: { in: vaults } }, _count: true })).map((g) => [g.folderId, g._count]));
@@ -72,7 +73,7 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
       </div>
       <p className="muted small">
         {may.docs.finView ? "The Financial Vault is visible to CEO, CFO, Admin, Portfolio and Program Managers only." : "Every upload keeps its earlier versions."}
-        {may.customer ? "" : " Folders marked Internal are hidden from customer users."}
+        {may.customer ? "" : may.settings.hideInternalFolders ? " Folders marked Internal are hidden from customer users." : " Internal folders are visible to customers in this program (Settings)."}
       </p>
       <Flash e={sp.e} ok={sp.ok} />
       <div className="split">

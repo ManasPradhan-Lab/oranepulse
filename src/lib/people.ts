@@ -27,19 +27,29 @@ export const nextCode = (c: AttCode | null): AttCode => (c ? ATT_CYCLE[(ATT_CYCL
  * What a register cell shows. Marked wins; then holiday (PH); weekend and future days stay blank;
  * a past working day nobody marked shows NM ("not marked", counted as absent, as in Manas's reference).
  */
-export type CellCode = AttCode | "PH" | "NM" | "";
-export function cellCode(o: { marked?: AttCode | null; holiday?: boolean; date: string; today: string }): CellCode {
+export type CellCode = AttCode | "PH" | "NM" | "NO" | "";
+/** `unmarkedAbsent` is the program setting: true (default) = NM, counted absent; false = NO, counted Work From Office. */
+export function cellCode(o: { marked?: AttCode | null; holiday?: boolean; date: string; today: string; unmarkedAbsent?: boolean }): CellCode {
   if (o.marked) return o.marked;
   if (o.holiday) return "PH";
   if (isWeekend(o.date)) return "";
   if (o.date >= o.today) return "";
-  return "NM";
+  return o.unmarkedAbsent === false ? "NO" : "NM";
+}
+
+// ---------------------------------------------------------------- per-program settings (Manas: "keep it a setting, project-wise")
+export type PeopleSettings = { projectLevel: "STREAM" | "PROGRAM"; unmarkedAbsent: boolean; dmCanEdit: boolean };
+
+/** A person in several programs: their main program (largest allocation) decides how their unmarked days count. */
+export function mainProgram(allocs: { programId: string; pct?: number }[]) {
+  return [...allocs].sort((a, b) => (b.pct ?? 0) - (a.pct ?? 0))[0]?.programId ?? null;
 }
 
 /** Day counts for the totals columns. Half-day leave counts 0.5 present + 0.5 leave in `presentDays`. */
 export function totals(cells: CellCode[]) {
-  const t = { WFO: 0, WFH: 0, CS: 0, L: 0, HL: 0, A: 0, PH: 0, NM: 0 };
+  const t = { WFO: 0, WFH: 0, CS: 0, L: 0, HL: 0, A: 0, PH: 0, NM: 0, NO: 0 };
   for (const c of cells) if (c) t[c]++;
+  t.WFO += t.NO;
   return { ...t, absent: t.A + t.NM, presentDays: t.WFO + t.WFH + t.CS + t.HL * 0.5, leaveDays: t.L + t.HL * 0.5 };
 }
 
@@ -75,6 +85,8 @@ export type Viewer = {
   ledModuleIds: string[];
   /** The user's own Resource id, if they are on the resource list. */
   resourceId?: string | null;
+  /** Programs whose setting lets a Delivery Manager change attendance (PeopleSetting.dmCanEdit). */
+  dmEditPrograms?: string[];
 };
 /** A person on the register. */
 export type Person = { id: string; managerId: string | null; allocations: { programId: string; moduleId: string | null }[] };
@@ -110,6 +122,7 @@ export function canChangeAttendance(v: Viewer, p: Person): boolean {
   if (p.managerId === v.userId) return true;
   const roles = progRoles(v, p);
   if (roles.includes("PROGRAM_MGR")) return true;
+  if (p.allocations.some((a) => v.dmEditPrograms?.includes(a.programId) && v.memberships.some((m) => m.programId === a.programId && m.role === "DELIVERY_MGR"))) return true;
   return roles.includes("MODULE_LEAD") && leadsModuleOf(v, p);
 }
 

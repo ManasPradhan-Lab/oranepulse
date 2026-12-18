@@ -174,3 +174,39 @@ describe("dashboards by role", () => {
     expect(landingPath("CUST_PM")).toBe("/");
   });
 });
+
+import { overheadLines, standardPerEmployee } from "../src/lib/insight/finance";
+describe("overheads", () => {
+  const direct = [{ month: D("2026-10-01"), amount: 1000 }, { month: D("2026-11-01"), amount: 2000 }];
+  it("charges employee overhead per FTE and company overhead as a % every month to today", () => {
+    const L = overheadLines(direct, 2, { perEmployee: 100, mode: "PCT", pct: 10, fixedMonthly: 0 }, today);
+    expect(L.filter((l) => l.category === "EMPLOYEE_OVERHEAD").map((l) => l.amount)).toEqual([200, 200, 200]); // Oct, Nov, Dec
+    expect(L.filter((l) => l.category === "COMPANY_OVERHEAD").map((l) => l.amount)).toEqual([120, 220, 20]);
+  });
+  it("supports a fixed company overhead and no lines without direct cost", () => {
+    const L = overheadLines(direct, 0, { perEmployee: 100, mode: "FIXED", pct: 10, fixedMonthly: 50 }, today);
+    expect(L.map((l) => l.amount)).toEqual([50, 50, 50]);
+    expect(overheadLines([], 3, { perEmployee: 100, mode: "PCT", pct: 10, fixedMonthly: 0 }, today)).toEqual([]);
+  });
+  it("has standard rates by currency", () => {
+    expect(standardPerEmployee("INR")).toBe(15000);
+    expect(standardPerEmployee("XYZ")).toBe(250);
+  });
+  it("reads lakh and crore", () => {
+    expect(parseAmount("2L")).toBe(200000);
+    expect(parseAmount("1.5Cr")).toBe(15_000_000);
+  });
+});
+
+describe("finance settings", () => {
+  it("LINEAR forecast ignores the budget", () => {
+    expect(pnl({ contractValue: 1000, actualPct: 0.5, actualCost: 400, budgetCost: 700, eacMethod: "LINEAR" }).eac).toBeCloseTo(800);
+    expect(pnl({ contractValue: 1000, actualPct: 0.25, actualCost: 400, budgetCost: 700, eacMethod: "LINEAR" }).eac).toBeCloseTo(1600);
+  });
+  it("forecast window changes which history sets the pace", () => {
+    const snaps = [{ asOf: D("2026-06-21"), actualPct: 0.05, expectedPct: 0.1 }, { asOf: D("2026-11-18"), actualPct: 0.28, expectedPct: 0.4 }];
+    const dates = monthEnds(D("2026-12-01"), D("2027-12-01"));
+    expect(progressForecast(dates, snaps, today, 0.3, 30).pace).toBeCloseTo(0.02 / 30);
+    expect(progressForecast(dates, snaps, today, 0.3, 365).pace).toBeCloseTo(0.25 / 180);
+  });
+});
