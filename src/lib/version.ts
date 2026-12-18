@@ -5,11 +5,13 @@ export type Release = { version: string; date: string; title: string; changes: s
 
 export const VERSIONS: Release[] = [
   {
-    version: "Unreleased", date: "", title: "Next build",
+    version: "Unreleased", date: "", title: "Next",
     changes: [
+      "Meetings: time zone per program (Local Office Time by default) used in invites and minutes; meeting actions become tasks for their owner even without a module (Manas), with Only With a Module and Never as options; settings live in Program Settings.",
+      "Admin > Settings: personal vault unlock (Passphrase, or Passphrase + Emailed Code) and the time zone of General meetings.",
       "P&L: employee overhead per FTE and company overhead (% or fixed per month) added to cost and margin; standard values until changed.",
       "Program Settings › Finance: earned value method, forecast cost method, overheads on or off, overhead rates and forecast window per program.",
-      "MyPulse lists your open actions from General meetings (town halls).",
+      "MyPulse lists your open General meeting (town hall) actions that are not tasks yet.",
       "Dashboards, P&L and reports follow the Paper White theme; dependency, risk and requirement links open the record.",
     ],
   },
