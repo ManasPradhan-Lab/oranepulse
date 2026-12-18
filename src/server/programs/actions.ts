@@ -65,7 +65,7 @@ export async function createProgram(form: FormData) {
   }
   await audit("PROGRAM_CREATED", { userId: user.id, entity: "Program", entityId: created.id, ref: String(created.number), summary: `created program ${created.number} ${created.code}`, detail: { number: created.number, code: created.code } });
   revalidatePath("/programs");
-  redirect(`/programs/${encodeURIComponent(created.code)}/import?new=1`);
+  redirect(`/programs/${encodeURIComponent(created.code)}/setup?new=1`);
 }
 
 // ---------------------------------------------------------------- settings and close

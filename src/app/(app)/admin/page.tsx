@@ -9,6 +9,8 @@ import { createUser, importUsers, removeMembership, saveAi, saveOrgSettings, set
 import { orgM6, TIME_ZONES, tzLabel } from "@/server/settings/m6";
 import { getAiSettings, keyStatus, MODELS, RECORD_TYPES, TYPE_LABEL } from "@/server/ask/settings";
 import { pushConfigured } from "@/lib/push";
+import { formatRef, REF_CODES, REF_WIDTH } from "@/lib/refs";
+import { moveSequence, saveProjectType } from "@/server/admin/numbering";
 import "@/styles/m6.css";
 
 export const metadata = { title: "Admin · Orane Pulse" };
@@ -22,7 +24,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const user = await requireUser();
   if (!canView(user.orgRole, "ADMIN")) redirect("/");
   const editor = canEdit(user.orgRole, "ADMIN");
-  const tabs = [["users", "Users"], ["permissions", "Permission Matrix"], ["settings", "Settings"], ["ai", "AI Assistant"], ["system", "System"], ["audit", "Audit Log"]] as const;
+  const tabs = [["users", "Users"], ["permissions", "Permission Matrix"], ["settings", "Settings"], ["ai", "AI Assistant"], ["numbering", "Numbering"], ["system", "System"], ["audit", "Audit Log"]] as const;
   const tab = tabs.some(([k]) => k === sp.tab) ? sp.tab! : "users";
   const programs = await db.program.findMany({ select: { id: true, code: true, number: true, name: true }, orderBy: { number: "asc" } });
 
@@ -184,6 +186,43 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             {logs.map((l) => <tr key={l.id}><td className="small">{formatDate(l.createdAt)} {l.createdAt.toISOString().slice(11, 16)}</td><td>{names.get(l.userId)}</td><td>{l.question}</td><td className="small">{l.provider}{l.model ? ` · ${l.model}` : ""}{!l.ok && <span className="loz late"> Failed</span>}</td><td className="small">{l.refs.join(", ")}</td><td>{l.hidden}</td><td>{l.ms}</td></tr>)}
             {!logs.length && <tr><td colSpan={7} className="muted">No questions yet.</td></tr>}
           </tbody></table>
+        </section>
+      </>
+    );
+  } else if (tab === "numbering") {
+    const [types, seqs] = await Promise.all([db.projectType.findMany({ orderBy: { digit: "asc" } }), db.sequence.findMany()]);
+    const nextOf = new Map(seqs.map((x) => [`${x.programId}:${x.code}`, x.next]));
+    const usedDigits = new Set(types.map((t) => t.digit));
+    const free = [1, 2, 3, 4, 5, 6, 7, 8, 9].filter((d) => !usedDigits.has(d));
+    body = (
+      <>
+        <section className="widget">
+          <header>Engagement Types</header>
+          <p className="small muted">The first digit of every project number: 2001 is the first Digital Transformation program. Renaming a type doesn&apos;t change any number.</p>
+          <table><thead><tr><th>Digit</th><th>Name</th><th>Programs</th></tr></thead><tbody>
+            {types.map((t) => (
+              <tr key={t.digit}><td><b>{t.digit}</b>xxx</td>
+                <td>{editor ? <form action={saveProjectType} className="form-row"><input type="hidden" name="digit" value={t.digit} /><input name="name" defaultValue={t.name} className="m6-input" aria-label={`Name of type ${t.digit}`} /><button className="btn sm">Rename</button></form> : t.name}</td>
+                <td className="small">{programs.filter((p) => Math.floor(p.number / 1000) === t.digit).map((p) => `${p.number} ${p.code}`).join(", ") || "–"}</td></tr>))}
+          </tbody></table>
+          {editor && free.length > 0 && <form action={saveProjectType} className="form-row" style={{ marginTop: 10 }}>
+            <select name="digit" aria-label="Digit">{free.map((d) => <option key={d} value={d}>{d}</option>)}</select>
+            <input name="name" placeholder="New type, e.g. Managed Services" className="m6-input" required aria-label="Type name" /><button className="btn">Add Type</button></form>}
+        </section>
+        <section className="widget">
+          <header>Next Reference Numbers</header>
+          <p className="small muted">Format &lt;project no&gt;-&lt;code&gt;-&lt;number&gt;. Numbers never reset and are never reused, so you can only move one forward, for example to carry on from an old tracker.</p>
+          <div className="scroll-x"><table><thead><tr><th>Program</th>{REF_CODES.map((c) => <th key={c}>{c}</th>)}</tr></thead><tbody>
+            {programs.map((p) => (
+              <tr key={p.id}><td><b>{p.number}</b> {p.code}</td>{REF_CODES.map((c) => <td key={c} className="small">{formatRef(p.number, c, nextOf.get(`${p.id}:${c}`) ?? 1).slice(5)}</td>)}</tr>))}
+          </tbody></table></div>
+          {editor && <form action={moveSequence} className="form-row" style={{ marginTop: 10 }}>
+            <select name="programId" aria-label="Program">{programs.map((p) => <option key={p.id} value={p.id}>{p.number} {p.code}</option>)}</select>
+            <select name="code" aria-label="Code">{REF_CODES.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+            <input name="next" type="number" min={2} required placeholder="Next number" className="m6-input" style={{ width: 130 }} aria-label="Next number" />
+            <button className="btn">Move Forward</button>
+            <span className="small muted">Widths: {REF_CODES.map((c) => `${c} ${REF_WIDTH[c]}`).join(", ")}</span>
+          </form>}
         </section>
       </>
     );
