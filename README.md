@@ -61,6 +61,9 @@ The `Dockerfile` builds one image. On OCI: push it to OCI Container Registry, ru
       refs.ts                   reference numbers 2001-TSK-0042 (nextRef inside a transaction)
       dates.ts                  quick date entry: 1812 = 18 Dec this year (parseDateInput, formatDate)
       progress.ts               progress roll-up and RAG
+      storage.ts                file storage for every module: putFile/getFile/deleteFile + signedUrl (UPLOAD_DIR now, S3 later)
+      tabular.ts · csv.ts       spreadsheet import (.xlsx/.csv by header name) and Download Template builder
+      delivery.ts               Gap lifecycle, dependency escalation, risk scoring (M2 rules)
       otp.ts · mail.ts · audit.ts · password.ts · session.ts · push.ts · db.ts
       notify.ts                 notify(userIds, alert): Notifications inbox row + Firebase push. Use it for every alert.
       secrets.ts                server-side AES-GCM for secrets the server must reveal (VAULT_SERVER_KEY)

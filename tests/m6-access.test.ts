@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Role } from "@prisma/client";
 import { canCreateMeeting, meetingRights } from "@/server/meetings/access";
 import { canManageAccounts, canRevealAccount, changeDue, hasVault, registerFlag, registerScope } from "@/server/vault/rules";
-import { parseCsv } from "@/lib/csv";
+import { parseCsvRecords } from "@/lib/csv";
 
 const u = (orgRole: Role, memberships: [string, Role][] = [], id = "me") => ({ id, orgRole, memberships: memberships.map(([programId, role]) => ({ programId, role })) });
 const pm = u("PROGRAM_MGR", [["EEP", "PROGRAM_MGR"]]);
@@ -66,6 +66,6 @@ describe("vault rules", () => {
 
 describe("csv", () => {
   it("reads quoted cells and lower-cases headers", () => {
-    expect(parseCsv('\uFEFFName,Note\n"Rao, Sanjay","say ""hi"""\n')).toEqual([{ name: "Rao, Sanjay", note: 'say "hi"' }]);
+    expect(parseCsvRecords('\uFEFFName,Note\n"Rao, Sanjay","say ""hi"""\n')).toEqual([{ name: "Rao, Sanjay", note: 'say "hi"' }]);
   });
 });

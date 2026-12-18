@@ -8,6 +8,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 /** Sequence width per code (shared design note, "Reference numbering"). */
 export const REF_WIDTH = {
   TSK: 4, INC: 4, SR: 4, UAT: 4, CR: 3, DEP: 3, MTG: 4, DOC: 4, RSK: 3, REQ: 3, TS: 4,
+  DEC: 3, // open items and decisions (M2)
 } as const;
 export type RefCode = keyof typeof REF_WIDTH;
 export const REF_CODES = Object.keys(REF_WIDTH) as RefCode[];

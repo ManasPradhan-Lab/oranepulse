@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { formatDate } from "@/lib/dates";
 import { canOpenProgram, canImportPlan, roleIn } from "@/lib/permissions";
+import { DeliveryLinks } from "@/components/delivery/ui";
 import { rollup, rag, pct } from "@/lib/progress";
 import { Rag, Bar } from "@/components/Shell";
 
@@ -38,6 +39,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ code: 
         </span>
       </div>
       <p className="muted">{p.customer?.name} · {p.portfolio.name} · As of {formatDate(asOf)}</p>
+      <DeliveryLinks code={p.code} role={roleIn(user, p.id)!} />
 
       <div className="tiles">
         <div className="tile"><label>Overall Progress</label><b>{pct(r.actual)}</b><span>Expected {pct(r.expected)}</span></div>
