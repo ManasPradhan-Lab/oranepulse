@@ -29,7 +29,7 @@ export const NAV: NavItem[] = [
   { id: "requirements", label: "Requirements", href: "/requirements", area: "REQUIREMENTS", ready: false },
   { id: "waiting", label: "Waiting On You", href: "/waiting", customer: true, customerOnly: true, ready: false },
   { id: "dependencies", label: "Dependencies", href: "/dependencies", area: "DEPENDENCIES", ready: false },
-  { id: "meetings", label: "Meetings", href: "/meetings", area: "MEETINGS", customer: true, ready: false },
+  { id: "meetings", label: "Meetings", href: "/meetings", area: "MEETINGS", customer: true, ready: true },
   { id: "documents", label: "Documents", href: "/documents", area: "PROJECT_VAULT", customer: true, ready: false },
   { id: "tickets", label: "Tickets", href: "/tickets", area: "TICKETS", customer: true, ready: false },
   { id: "crs", label: "Change Board", href: "/change-board", area: "CHANGE_REQUESTS", customer: true, ready: false },
@@ -37,10 +37,10 @@ export const NAV: NavItem[] = [
   { id: "attendance", label: "Attendance", href: "/attendance", ready: true },
   { id: "timesheets", label: "Timesheets", href: "/timesheets", roles: ["ADMIN", "CFO", "PROGRAM_MGR", "DELIVERY_MGR", "MODULE_LEAD", "ENGINEER", "CONTRACTOR", "HR_HEAD", "HR_EXEC"], ready: true },
   { id: "hr", label: "HR", href: "/hr", roles: ["CEO", "CFO", "ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR", "DELIVERY_MGR", "MODULE_LEAD", "HR_HEAD", "HR_EXEC"], ready: true },
-  { id: "vault", label: "Vault", href: "/vault", roles: ["CEO", "CFO", "ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR", "DELIVERY_MGR", "MODULE_LEAD", "ENGINEER", "CONTRACTOR", "HR_HEAD", "HR_EXEC"], ready: false },
+  { id: "vault", label: "Vault", href: "/vault", roles: ["CEO", "CFO", "ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR", "DELIVERY_MGR", "MODULE_LEAD", "ENGINEER", "CONTRACTOR", "HR_HEAD", "HR_EXEC"], ready: true },
   { id: "reports", label: "Reports", href: "/reports", roles: ["CEO", "CFO", "ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR", "DELIVERY_MGR", "MODULE_LEAD"], ready: false },
   { id: "access", label: "Access Requests", href: "/admin/access", roles: ["ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR"], ready: true },
-  { id: "admin", label: "Admin", href: "/admin", area: "ADMIN", ready: false },
+  { id: "admin", label: "Admin", href: "/admin", area: "ADMIN", ready: true },
 ];
 
 /** The sidebar for a user: their org role plus every program role they hold. */
