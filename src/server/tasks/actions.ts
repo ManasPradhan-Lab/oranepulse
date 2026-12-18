@@ -42,10 +42,11 @@ export async function updateTask(form: FormData) {
 
   const data = { status, pctComplete: pct, plannedStart: v.plannedStart, plannedEnd: v.plannedEnd, actualStart: v.actualStart, actualEnd };
   await db.task.update({ where: { id: t.id }, data });
+  const title = (s: string) => s.toLowerCase().split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
   const pctTxt = (x: number) => `${Math.round(x * 100)}%`;
   const day = (x: Date | null) => (x ? formatDate(x) : "blank");
   const diffs = [
-    t.status !== status && `status ${t.status.replace("_", " ")} → ${status.replace("_", " ")}`,
+    t.status !== status && `status ${title(t.status)} → ${title(status)}`,
     t.pctComplete !== pct && status !== "COMPLETE" && `% ${pctTxt(t.pctComplete)} → ${pctTxt(pct)}`,
     +(t.plannedStart ?? 0) !== +(v.plannedStart ?? 0) && `planned start ${day(t.plannedStart)} → ${day(v.plannedStart)}`,
     +(t.plannedEnd ?? 0) !== +(v.plannedEnd ?? 0) && `planned end ${day(t.plannedEnd)} → ${day(v.plannedEnd)}`,
