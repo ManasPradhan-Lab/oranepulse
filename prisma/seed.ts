@@ -10,6 +10,7 @@ import bcrypt from "bcryptjs";
 import fs from "node:fs";
 import path from "node:path";
 import { formatRef, milestoneRef, PROJECT_TYPES, type RefCode } from "../src/lib/refs";
+import { seedM6 } from "./seed-m6";
 import { seedAms } from "./seed-ams";
 
 const db = new PrismaClient();
@@ -248,6 +249,7 @@ async function main() {
       ],
     });
 
+  await seedM6(db); // M6: meetings, vault register, service account
   await seedAms(db); // ==== AMS ====
 
   const n = await db.task.count();
