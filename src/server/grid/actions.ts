@@ -1,22 +1,25 @@
 "use server";
 // Saves a batch of grid edits in one transaction: cell updates, new rows, indent/outdent, row order and deletes.
 // Every row is checked against the permission matrix (O-level roles edit only their own tasks; structure changes need E).
+import { cascadeAutoComplete } from "@/server/tasks/deps";
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { canEdit, canEditItem, canManageProgram, canView, roleIn } from "@/lib/permissions";
 import { formatRef, reserveRefs } from "@/lib/refs";
-import { MAX_DEPTH, rowErrors, STATUS_LABEL, type GridStatus } from "@/lib/grid";
+import { CF_SLOTS, isCf, MAX_DEPTH, parseCustom, rowErrors, STATUS_LABEL, type GridStatus } from "@/lib/grid";
 import { formatDate } from "@/lib/dates";
+import { isOnTask, splitOwners } from "@/lib/assignees";
 
 const iso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable();
 const PatchZ = z.object({
   title: z.string().trim().min(1).max(500), owner: z.string().trim().max(120).nullable(), milestone: z.string().trim().max(20).nullable(),
   plannedStart: iso, plannedEnd: iso, actualStart: iso, actualEnd: iso,
   pct: z.number().min(0).max(1), status: z.enum(["NOT_STARTED", "IN_PROGRESS", "ON_HOLD", "COMPLETE"]),
+  ...Object.fromEntries(Array.from({ length: CF_SLOTS }, (_, i) => [`cf${i + 1}`, z.string().max(500).nullable()])),
 }).partial();
 const SaveZ = z.object({
   program: z.string(),
@@ -48,20 +51,40 @@ export async function saveGrid(input: SavePayload): Promise<SaveResult> {
 
   const tasks = await db.task.findMany({
     where: { module: { stream: { programId: program.id } } },
-    select: { id: true, ref: true, kind: true, title: true, ownerId: true, ownerName: true, coOwnerId: true, moduleId: true, parentId: true, depth: true, milestoneId: true, plannedStart: true, plannedEnd: true, actualStart: true, actualEnd: true, pctComplete: true, status: true, module: { select: { streamId: true } }, owner: { select: { name: true } }, milestone: { select: { code: true } } },
+    select: { id: true, ref: true, kind: true, title: true, ownerId: true, ownerName: true, coOwnerId: true, moduleId: true, parentId: true, depth: true, milestoneId: true, plannedStart: true, plannedEnd: true, actualStart: true, actualEnd: true, pctComplete: true, status: true, custom: true, assignees: { select: { userId: true } }, module: { select: { streamId: true } }, owner: { select: { name: true } }, milestone: { select: { code: true } } },
   });
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const modules = new Map((await db.module.findMany({ where: { stream: { programId: program.id } }, select: { id: true, streamId: true } })).map((m) => [m.id, m]));
   const milestones = await db.milestone.findMany({ where: { programId: program.id }, select: { id: true, code: true, streamId: true } });
   const msFor = (streamId: string, code: string) => milestones.find((m) => m.code.toUpperCase() === code && m.streamId === streamId) ?? milestones.find((m) => m.code.toUpperCase() === code && !m.streamId);
   const users = await db.user.findMany({ where: { active: true }, select: { id: true, name: true } });
+  const fields = new Map((await db.customField.findMany({ where: { programId: program.id } })).map((f) => [`cf${f.slot}`, f]));
   const userByName = new Map(users.map((u) => [u.name.toLowerCase(), u.id]));
 
   const errs: Record<string, string> = {};
-  const toData = (streamId: string, patch: z.infer<typeof PatchZ>, key: string) => {
+  const assign = new Map<string, string[]>(); // task id (or temp id) -> assignee user ids, from owner cells
+  const toData = (streamId: string, patch: z.infer<typeof PatchZ>, key: string, custom?: Prisma.JsonValue) => {
     const data: Prisma.TaskUncheckedUpdateInput = {};
+    // Custom fields (cf1..cf10) merge into Task.custom, keyed by slot.
+    const cf = Object.entries(patch).filter(([k]) => isCf(k));
+    if (cf.length) {
+      const next: Record<string, unknown> = { ...((custom && typeof custom === "object" && !Array.isArray(custom) ? custom : {}) as Record<string, unknown>) };
+      for (const [k, raw] of cf) {
+        const f = fields.get(k);
+        if (!f) { errs[key] = "That custom field no longer exists. Reload the grid."; continue; }
+        const r = parseCustom(f.type, String(raw ?? ""));
+        if ("error" in r) { errs[key] = `${f.label}: ${r.error}`; continue; }
+        if (r.value == null) delete next[String(f.slot)]; else next[String(f.slot)] = r.value;
+      }
+      data.custom = Object.keys(next).length ? (next as Prisma.InputJsonValue) : Prisma.JsonNull;
+    }
     if (patch.title !== undefined) data.title = patch.title;
-    if (patch.owner !== undefined) { data.ownerName = patch.owner; data.ownerId = patch.owner ? userByName.get(patch.owner.toLowerCase()) ?? null : null; }
+    if (patch.owner !== undefined) {
+      // "A / B" assigns both (Manas, 18 Dec): the first known person leads, everyone known is an assignee.
+      const ids = splitOwners(patch.owner).map((n) => userByName.get(n.toLowerCase())).filter((x): x is string => !!x);
+      data.ownerName = patch.owner; data.ownerId = ids[0] ?? null;
+      assign.set(key, [...new Set(ids)]);
+    }
     if (patch.milestone !== undefined) {
       if (!patch.milestone) data.milestoneId = null;
       else { const m = msFor(streamId, patch.milestone.toUpperCase()); if (m) data.milestoneId = m.id; else errs[key] = `No milestone ${patch.milestone} in this stream.`; }
@@ -79,10 +102,10 @@ export async function saveGrid(input: SavePayload): Promise<SaveResult> {
   for (const u of v.updates) {
     const t = byId.get(u.id);
     if (!t) { errs[u.id] = "Row no longer exists (deleted by someone else?)."; continue; }
-    const owns = t.ownerId === user.id || t.coOwnerId === user.id;
+    const owns = isOnTask(t, user.id);
     if (!canEditItem(role, "PLAN", owns)) { errs[u.id] = `You can edit only your own tasks (${t.ref ?? t.title}).`; continue; }
     const patch = t.kind === "SECTION" ? { title: u.patch.title } : u.patch;
-    const data = toData(t.module.streamId, patch, u.id);
+    const data = toData(t.module.streamId, patch, u.id, t.custom);
     const merged = {
       plannedStart: patch.plannedStart !== undefined ? patch.plannedStart : t.plannedStart?.toISOString().slice(0, 10) ?? null,
       plannedEnd: patch.plannedEnd !== undefined ? patch.plannedEnd : t.plannedEnd?.toISOString().slice(0, 10) ?? null,
@@ -91,8 +114,9 @@ export async function saveGrid(input: SavePayload): Promise<SaveResult> {
     };
     const re = rowErrors(merged);
     if (re.length) { errs[u.id] = `${t.ref ?? t.title}: ${re.join(" ")}`; continue; }
-    const before: Record<string, unknown> = { title: t.title, owner: t.owner?.name ?? t.ownerName, milestone: t.milestone?.code ?? null, plannedStart: t.plannedStart, plannedEnd: t.plannedEnd, actualStart: t.actualStart, actualEnd: t.actualEnd, pct: t.pctComplete, status: t.status };
-    const diffs = Object.entries(patch).filter(([k, val]) => show(k, before[k]) !== show(k, val)).map(([k, val]) => `${FIELD[k]} ${show(k, before[k])} → ${show(k, val)}`);
+    const cur = (t.custom && typeof t.custom === "object" ? t.custom : {}) as Record<string, unknown>;
+    const before: Record<string, unknown> = { ...Object.fromEntries([...fields].map(([k, f]) => [k, cur[String(f.slot)] ?? null])), title: t.title, owner: t.owner?.name ?? t.ownerName, milestone: t.milestone?.code ?? null, plannedStart: t.plannedStart, plannedEnd: t.plannedEnd, actualStart: t.actualStart, actualEnd: t.actualEnd, pct: t.pctComplete, status: t.status };
+    const diffs = Object.entries(patch).filter(([k, val]) => show(k, before[k]) !== show(k, val)).map(([k, val]) => `${FIELD[k] ?? fields.get(k)?.label ?? k} ${show(k, before[k])} → ${show(k, val)}`);
     if (!diffs.length) continue;
     updates.push({ id: t.id, data });
     logs.push({ kind: "UPDATE", ref: t.ref, entityId: t.id, summary: `changed ${t.ref ?? `"${t.title.slice(0, 40)}"`}: ${diffs.join(", ")}`.slice(0, 1000) });
@@ -116,6 +140,9 @@ export async function saveGrid(input: SavePayload): Promise<SaveResult> {
   try {
     await db.$transaction(async (tx) => {
       for (const u of updates) await tx.task.update({ where: { id: u.id }, data: u.data });
+      // Rows set to Complete in this save complete the tasks waiting on them with auto-complete.
+      const completed = updates.filter((u) => (u.data.status === "COMPLETE" || u.data.pctComplete === 1) && byId.get(u.id)?.status !== "COMPLETE").map((u) => u.id);
+      for (const a of await cascadeAutoComplete(tx, completed)) logs.push({ kind: "UPDATE", ref: a.ref, entityId: a.taskId, summary: a.summary });
       const taskCreates = v.creates.filter((c) => c.kind === "TASK");
       let n = taskCreates.length ? await reserveRefs(tx, program.id, "TSK", taskCreates.length) : 0;
       // parents before children so the foreign key holds
@@ -131,6 +158,11 @@ export async function saveGrid(input: SavePayload): Promise<SaveResult> {
           logs.push({ kind: "CREATE", ref, entityId: id, summary: `added ${c.kind === "SECTION" ? "section" : "task"} ${ref ?? ""} "${(c.patch.title ?? "").slice(0, 60)}"` });
           pending.splice(pending.indexOf(c), 1);
         }
+      }
+      for (const [k, ids] of assign) {
+        const id = resolve(k)!;
+        await tx.taskAssignee.deleteMany({ where: { taskId: id } });
+        if (ids.length) await tx.taskAssignee.createMany({ data: ids.map((userId) => ({ taskId: id, userId })), skipDuplicates: true });
       }
       for (const m of v.moves) {
         const id = resolve(m.id)!;

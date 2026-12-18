@@ -1,6 +1,6 @@
 "use client";
 // Device preferences for the shell (Manas 18 Dec): sidebar open by default, « or the [ key folds it to icons;
-// theme Default or Paper White (e-ink). Both are kept in cookies on this device so the server renders them without a flash.
+// theme Default or Paper White (Nivi's paper look). Both are kept in cookies on this device so the server renders them without a flash.
 import { useEffect, useState } from "react";
 
 import { SIDE_COOKIE, THEME_COOKIE } from "@/lib/prefs";

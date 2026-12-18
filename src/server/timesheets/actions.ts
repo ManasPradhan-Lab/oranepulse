@@ -9,6 +9,7 @@ import { nextRef } from "@/lib/refs";
 import { roleIn } from "@/lib/permissions";
 import { addDaysIso, canTsAction, isoDay, TS_ACTIONS, TS_CATEGORIES, tsNext, utcDate, weekStart, type TsAction, type TsStatus } from "@/lib/people";
 import { todayIso } from "@/server/people/context";
+import { assignedTo } from "@/lib/assignees";
 
 const go = (id: string, q = ""): never => redirect(`/timesheets/${id}${q ? "?" + q : ""}`);
 
@@ -25,7 +26,7 @@ export async function startTimesheet(form: FormData) {
   const alloc = res!.allocations.find((a) => a.programId === programId)!.pct;
   const sat = addDaysIso(wk, 5);
   const tasks = await db.task.findMany({
-    where: { kind: "TASK", status: { not: "COMPLETE" }, module: { stream: { programId } }, OR: [{ ownerId: user.id }, { coOwnerId: user.id }], plannedStart: { lte: utcDate(sat) }, plannedEnd: { gte: utcDate(wk) } },
+    where: { kind: "TASK", status: { not: "COMPLETE" }, module: { stream: { programId } }, ...assignedTo(user.id), plannedStart: { lte: utcDate(sat) }, plannedEnd: { gte: utcDate(wk) } },
     orderBy: { plannedEnd: "asc" }, take: 6,
   });
   const perDay = Math.round(((8 * alloc) / 100 / Math.max(1, tasks.length)) * 2) / 2;

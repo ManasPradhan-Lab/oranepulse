@@ -10,7 +10,7 @@ export default async function Versions() {
     <>
       <div className="crumbs">About</div>
       <div className="page-head"><h1>Version History</h1><span className="muted">You are on {APP_VERSION}</span></div>
-      {VERSIONS.map((v) => (
+      {VERSIONS.filter((v) => v.changes.length).map((v) => (
         <section className="widget" key={v.version}>
           <h3>{v.version} · {v.title} <span className="muted small">{v.version === "Unreleased" ? "" : formatDate(new Date(v.date + "T00:00:00Z"))}</span></h3>
           <ul>{v.changes.map((c) => <li key={c}>{c}</li>)}</ul>

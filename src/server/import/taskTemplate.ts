@@ -23,16 +23,17 @@ export const TEMPLATE_COLUMNS = [
   ["Status", "Not Started, In Progress, On Hold or Complete. Blank = from % Complete."],
   ["Gap IDs", "Optional. Requirement codes, comma separated, e.g. FG-PS-001, FG-PS-004."],
 ] as const;
+const CUSTOM_NOTE = "Custom field of this program. Any extra column after Gap IDs becomes a custom field with that label (up to 10 per program).";
 
 const STATUS: Record<string, TaskStatus> = { "not started": "NOT_STARTED", "in progress": "IN_PROGRESS", "on hold": "ON_HOLD", complete: "COMPLETE", completed: "COMPLETE", done: "COMPLETE" };
 const safe = (x: string) => x.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60) || "x";
 
 /** The downloadable template: Tasks sheet with the exact columns and one example row, plus a Notes sheet. */
-export async function buildTemplate() {
+export async function buildTemplate(customLabels: string[] = []) {
   const wb = new ExcelJS.Workbook();
   wb.creator = "Orane Pulse";
   const ws = wb.addWorksheet("Tasks", { views: [{ state: "frozen", ySplit: 1 }] });
-  ws.columns = TEMPLATE_COLUMNS.map(([h]) => ({ header: h, key: h, width: Math.max(12, h.length + 4) }));
+  ws.columns = [...TEMPLATE_COLUMNS.map(([h]) => h), ...customLabels].map((h) => ({ header: h, key: h, width: Math.max(12, h.length + 4) }));
   ws.getRow(1).font = { bold: true };
   ws.addRow(["", "SAP Stabilisation", "PS", "Project System", "A. Requirements and Design", "Budget approval workflow design", "CJ30 > CJ32 approval steps",
     "Ishaan Bhat", "M1", new Date(Date.UTC(2027, 0, 4)), new Date(Date.UTC(2027, 0, 22)), null, null, 0, "Not Started", "FG-PS-001"]);
@@ -41,6 +42,8 @@ export async function buildTemplate() {
   notes.columns = [{ header: "Column", key: "c", width: 18 }, { header: "What to put in it", key: "n", width: 90 }];
   notes.getRow(1).font = { bold: true };
   for (const [c, n] of TEMPLATE_COLUMNS) notes.addRow([c, n]);
+  for (const c of customLabels) notes.addRow([c, CUSTOM_NOTE]);
+  if (!customLabels.length) notes.addRow(["(your columns)", CUSTOM_NOTE]);
   notes.addRow([]);
   notes.addRow(["Re-import", "Upload the same file again after changes: rows are matched by Row ID (or row number) and updated; new rows are added with new reference numbers."]);
   return Buffer.from(await wb.xlsx.writeBuffer());
@@ -65,9 +68,13 @@ export function parseTaskTemplate(wb: ExcelJS.Workbook, source = "tasks.xlsx"): 
   const issues: Record<string, number> = {};
   const issue = (k: string) => { issues[k] = (issues[k] ?? 0) + 1; };
   const v = (r: Cell[], name: string) => { const i = col(name); return i >= 0 ? r[i] ?? null : null; };
+  // Extra columns = custom fields, by label (writeProgram matches them to the program's slots).
+  const known = new Set(TEMPLATE_COLUMNS.map(([c]) => c.toLowerCase()));
+  const extra = (rows[0] ?? []).map((c, i) => ({ i, label: (s(c) ?? "").trim() })).filter((x) => x.label && !known.has(x.label.toLowerCase())).slice(0, 10);
 
   const out: ParsedProgram = {
-    source, reportDate: null, ragGreen: -0.05, ragAmber: -0.15, streams: [], modules: [], milestones: [], customFields: [], gaps: [], tasks: [],
+    source, reportDate: null, ragGreen: -0.05, ragAmber: -0.15, streams: [], modules: [], milestones: [],
+    customFields: extra.map((x, k) => ({ slot: k + 1, label: x.label.slice(0, 40), type: /date|eta/i.test(x.label) ? "date" : "text" })), gaps: [], tasks: [],
     dependencies: [], risks: [], openItems: [], deliverables: [], scopeItems: [], resources: [], lifecycle: null, issues,
   };
   const streamKey = (name: string) => {
@@ -111,7 +118,8 @@ export function parseTaskTemplate(wb: ExcelJS.Workbook, source = "tasks.xlsx"): 
     out.tasks.push({
       key, parentKey, moduleCode: mc, kind: "TASK", srcRowNo: i + 2, activityCode: null, gapCodes, milestoneCode: ms, title: title.slice(0, 200), detail: s(v(r, "Detail")),
       ownerName: s(v(r, "Owner")), plannedStart: date(v(r, "Planned Start"), issue), plannedEnd: date(v(r, "Planned End"), issue),
-      actualStart: date(v(r, "Actual Start"), issue), actualEnd: date(v(r, "Actual End"), issue), pct, status, sourceStatus: raw, custom: {}, itemType: "TASK", lifecycleStep: null,
+      actualStart: date(v(r, "Actual Start"), issue), actualEnd: date(v(r, "Actual End"), issue), pct, status, sourceStatus: raw, itemType: "TASK", lifecycleStep: null,
+      custom: Object.fromEntries(extra.flatMap((x, k) => { const c = r[x.i]; const val = c instanceof Date ? isoDate(c) : s(c); return val ? [[String(k + 1), val.slice(0, 500)]] : []; })),
     });
   });
   if (!out.tasks.length) throw new Error("No task rows found under the header row.");

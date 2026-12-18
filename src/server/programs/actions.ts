@@ -65,7 +65,7 @@ export async function createProgram(form: FormData) {
   }
   await audit("PROGRAM_CREATED", { userId: user.id, entity: "Program", entityId: created.id, ref: String(created.number), summary: `created program ${created.number} ${created.code}`, detail: { number: created.number, code: created.code } });
   revalidatePath("/programs");
-  redirect(`/programs/${encodeURIComponent(created.code)}/import?new=1`);
+  redirect(`/programs/${encodeURIComponent(created.code)}/setup?new=1`);
 }
 
 // ---------------------------------------------------------------- settings and close
@@ -143,5 +143,37 @@ export async function saveMilestones(form: FormData) {
     await audit("MILESTONE_UPDATED", { userId: user.id, entity: "Milestone", entityId: c.id, programId: program.id, ref: c.ref ?? m.code, summary: `changed milestone ${c.ref ?? m.code}: ${c.text.join(", ")}` });
   }
   revalidatePath(`/programs/${code}/milestones`);
+  back(`saved=${changes.length}`);
+}
+
+/** Custom fields (Manas: at least 10 per program with their own labels). Slot 1..10; empty label removes the field
+ *  (values stay on the tasks and come back if the field is added again). Type changes don't convert stored values. */
+export async function saveCustomFields(form: FormData) {
+  const code = String(form.get("program") ?? "");
+  const { user, program } = await managedProgram(code);
+  const back = (q: string) => redirect(`/programs/${encodeURIComponent(program.code)}/fields?${q}`);
+  const before = new Map((await db.customField.findMany({ where: { programId: program.id } })).map((f) => [f.slot, f]));
+  const want: { slot: number; label: string; type: string }[] = [];
+  for (let slot = 1; slot <= 10; slot++) {
+    const label = String(form.get(`label${slot}`) ?? "").trim().replace(/\s+/g, " ").slice(0, 40);
+    const type = String(form.get(`type${slot}`) ?? "text");
+    if (label) want.push({ slot, label, type: ["text", "number", "date"].includes(type) ? type : "text" });
+  }
+  const dup = want.find((f, i) => want.findIndex((g) => g.label.toLowerCase() === f.label.toLowerCase()) !== i);
+  if (dup) back(`e=${encodeURIComponent(`"${dup.label}" is used twice. Each field needs its own label.`)}`);
+  const changes: string[] = [];
+  await db.$transaction(async (tx) => {
+    for (let slot = 1; slot <= 10; slot++) {
+      const old = before.get(slot); const w = want.find((f) => f.slot === slot);
+      if (old && !w) { await tx.customField.delete({ where: { programId_slot: { programId: program.id, slot } } }); changes.push(`removed field ${slot} "${old.label}"`); }
+      else if (w && !old) { await tx.customField.create({ data: { programId: program.id, ...w } }); changes.push(`added field ${slot} "${w.label}" (${w.type})`); }
+      else if (w && old && (w.label !== old.label || w.type !== old.type)) {
+        await tx.customField.update({ where: { programId_slot: { programId: program.id, slot } }, data: { label: w.label, type: w.type } });
+        changes.push(`field ${slot}: "${old.label}" (${old.type}) → "${w.label}" (${w.type})`);
+      }
+    }
+  });
+  if (changes.length) await audit("CUSTOM_FIELDS_CHANGED", { userId: user.id, entity: "Program", entityId: program.id, programId: program.id, summary: `custom fields: ${changes.join("; ")}`.slice(0, 1000) });
+  revalidatePath(`/programs/${program.code}/grid`);
   back(`saved=${changes.length}`);
 }

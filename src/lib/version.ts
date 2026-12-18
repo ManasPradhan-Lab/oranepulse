@@ -6,9 +6,25 @@ export type Release = { version: string; date: string; title: string; changes: s
 export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
+    changes: [],
+  },
+  {
+    version: "1.2.0", date: "2026-12-18", title: "Dependencies, custom fields, Tasks page, Excel export and program setup",
     changes: [
       "Timeline: planned vs actual bars from the Plan Grid, rolled up by stream and module or task by task, with milestone diamonds, the report date line and Weeks, Months or Quarters zoom.",
       "Milestones page: due dates (DDMM) and weights per milestone; empty weights share what is left of 100% by value; changes go to the Project Log.",
+      "Task dependencies (Asana-style): a task can wait on other tasks; with Auto on it completes itself once everything it waits on is complete and no customer dependency is open (also when that customer dependency is closed). Loops are refused. Program setting: New Dependencies Auto-Complete By Default.",
+      "One task in many places: link a task into another module or milestone; it shows there in the grid as \"linked from\" and completing it anywhere completes it everywhere. Progress counts only in its home module and milestone.",
+      "Task page rebuilt: why it's waiting first (blockers, customer dependencies, Late marks), what it holds up and where else it is shown, a compact Planned/Actual table, the rest under More Details.",
+      "Plan Grid: right-click (or Shift+F10) for Open Task, Add Dependency, Holds Up and Link to Another Place; a Waiting chip on tasks with open blockers.",
+      "Custom fields: up to 10 per program with their own labels and types (Text, Number, Date) under Program › Custom Fields; Plan Grid columns (new Columns menu to show or hide any column), task page, and the task import, where a column with the same label fills the field and the program's template carries them.",
+      "Several people on one task: an owner like \"Umar / Sugandha\" assigns it to both; it stays one task, so one update updates it for all, and it shows on each person's MyPulse and timesheet.",
+      "Paper White keeps the Orane logo in colour; progress bars and status tags use clay tones.",
+      "Tasks page: My Tasks and All Tasks across your programs with program, Open/Late/This Week/Waiting/Done filters and search; each opens the task page.",
+      "Export to Excel from the Tasks page and from the Plan Grid: the rows and columns of the current view (filters, sort, hidden columns, custom fields) with frozen headers, filters, dates, outline levels and an About sheet.",
+      "Program setup: after New Program a five-step setup (Streams and Modules, Milestones, Team, Settings and Custom Fields, Plan) shows what is done and lets you add or remove empty items; reopen it from the program's Setup button.",
+      "Admin › Numbering: rename or add engagement types (the first digit of the project number) and see the next reference number of every record type per program; a number can only be moved forward, never reused.",
+      "Paper White now follows the paper look of Manas's Nivi app with Kindle-style Literata type: warm grained paper, near-black ink, hairline rules, 4px corners.",
     ],
   },
   {

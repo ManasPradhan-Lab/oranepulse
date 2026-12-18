@@ -14,6 +14,8 @@ import { canEdit, canEditItem, roleIn } from "@/lib/permissions";
 import { canCreateMeeting, meetingRights } from "./access";
 import { FREQS, recurText, timeOf, toIcs } from "./recurrence";
 import { actionModuleCode, programM6 } from "@/server/settings/m6";
+import { isOnTask } from "@/lib/assignees";
+import { cascadeAutoComplete } from "@/server/tasks/deps";
 
 const iso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const isoOrEmpty = z.union([z.literal(""), iso]).optional().transform((s) => (s ? new Date(s + "T00:00:00Z") : null));
@@ -217,10 +219,14 @@ export async function toggleAction(form: FormData) {
   const r = meetingRights(user, a.meeting);
   const done = !a.done;
   if (a.taskId) {
-    const t = await db.task.findUnique({ where: { id: a.taskId }, include: { module: { include: { stream: true } } } });
+    const t = await db.task.findUnique({ where: { id: a.taskId }, include: { module: { include: { stream: true } }, assignees: { select: { userId: true } } } });
     const role = t && roleIn(user, t.module.stream.programId);
-    if (!t || !role || !canEditItem(role, "PLAN", t.ownerId === user.id || t.coOwnerId === user.id)) throw new Error("Not allowed");
-    await db.task.update({ where: { id: t.id }, data: done ? { status: "COMPLETE", pctComplete: 1, actualEnd: t.actualEnd ?? new Date(new Date().toISOString().slice(0, 10)) } : { status: "IN_PROGRESS", pctComplete: Math.min(t.pctComplete, 0.9), actualEnd: null } });
+    if (!t || !role || !canEditItem(role, "PLAN", isOnTask(t, user.id))) throw new Error("Not allowed");
+    const auto = await db.$transaction(async (tx) => {
+      await tx.task.update({ where: { id: t.id }, data: done ? { status: "COMPLETE", pctComplete: 1, actualEnd: t.actualEnd ?? new Date(new Date().toISOString().slice(0, 10)) } : { status: "IN_PROGRESS", pctComplete: Math.min(t.pctComplete, 0.9), actualEnd: null } });
+      return done && t.status !== "COMPLETE" ? cascadeAutoComplete(tx, [t.id]) : [];
+    });
+    for (const x of auto) await audit("TASK_AUTO_COMPLETED", { userId: user.id, entity: "Task", entityId: x.taskId, programId: t.module.stream.programId, ref: x.ref, summary: x.summary });
     await audit("TASK_UPDATED", { userId: user.id, entity: "Task", entityId: t.id, detail: { ref: t.ref, via: "meeting action", done } });
   } else if (!(r.edit || a.ownerId === user.id)) throw new Error("Not allowed");
   await db.meetingAction.update({ where: { id: a.id }, data: { done } });

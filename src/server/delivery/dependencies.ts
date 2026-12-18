@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { cascadeAutoComplete } from "@/server/tasks/deps";
 import { audit } from "@/lib/audit";
 import { nextRef } from "@/lib/refs";
 import { parseDateInput } from "@/lib/dates";
@@ -77,6 +78,13 @@ export async function setDependencyStatus(form: FormData) {
   await db.$transaction(async (tx) => {
     await tx.dependency.update({ where: { id: d.id }, data: { status: v.status, closedOn: v.status === "CLOSED" ? new Date() : null } });
     await logNote({ programId: program.id, entity: "DEPENDENCY", entityId: d.id, userId: user.id, kind: "STATUS", text: `${v.status === "CLOSED" ? "Received, closed" : "Reopened"}${v.comment ? `: ${v.comment}` : "."}` }, tx);
+    if (v.status !== "CLOSED") return [];
+    // A task held only by this customer dependency (its task blockers already done, auto-complete on) completes now.
+    const held = (await tx.dependencyTask.findMany({ where: { dependencyId: d.id }, select: { taskId: true } })).map((x) => x.taskId).concat(d.taskId ? [d.taskId] : []);
+    const doneBlockers = await tx.taskDependency.findMany({ where: { taskId: { in: held }, autoComplete: true, blocker: { status: "COMPLETE" } }, select: { blockerId: true } });
+    return cascadeAutoComplete(tx, [...new Set(doneBlockers.map((x) => x.blockerId))]);
+  }).then(async (auto) => {
+    for (const a of auto) await audit("TASK_AUTO_COMPLETED", { userId: user.id, entity: "Task", entityId: a.taskId, programId: program.id, ref: a.ref, summary: a.summary });
   });
   await audit(v.status === "CLOSED" ? "DEPENDENCY_CLOSED" : "DEPENDENCY_REOPENED", { userId: user.id, entity: "Dependency", entityId: d.id, detail: { ref: d.ref } });
   revalidatePath(list(program.code));

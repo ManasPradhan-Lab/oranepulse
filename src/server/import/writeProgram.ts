@@ -3,8 +3,9 @@ import "server-only";
 // and the workbook's own key (sheet row number, Gap code, dependency number...), so a second upload of an updated
 // workbook updates the same rows, keeps their reference numbers, and adds new ones with new numbers.
 // Workbook values win for the fields the workbook holds; rows that are no longer in the workbook are left alone and counted.
-import type { TaskStatus } from "@prisma/client";
+import type { Prisma, TaskStatus } from "@prisma/client";
 import { db } from "@/lib/db";
+import { splitOwners } from "@/lib/assignees";
 import { formatRef, milestoneRef, reserveRefs } from "@/lib/refs";
 import type { ParsedProgram } from "./eepWorkbook";
 
@@ -66,8 +67,19 @@ export async function writeProgram(programId: string, p: ParsedProgram): Promise
     const milestoneFor = (moduleCode: string, code: string | null) => (code ? msId.get(`${streamOfModule.get(moduleCode)}|${code}`) ?? null : null);
 
     // ------------------------------------------------------------ program settings: custom field labels, lifecycle
-    for (const f of p.customFields)
-      await tx.customField.upsert({ where: { programId_slot: { programId: pid, slot: f.slot } }, update: { label: f.label, type: f.type }, create: { programId: pid, ...f } });
+    // Custom fields are matched by label to the program's own slots (set in Custom Fields); a new label takes the
+    // first free slot; past 10 the column is skipped. Task values are re-keyed to the program's slots below.
+    const haveFields = await tx.customField.findMany({ where: { programId: pid } });
+    const slotOf = new Map<string, string>();
+    for (const f of p.customFields) {
+      const hit = haveFields.find((h) => h.label.toLowerCase() === f.label.toLowerCase());
+      if (hit) { slotOf.set(String(f.slot), String(hit.slot)); continue; }
+      const free = Array.from({ length: 10 }, (_, i) => i + 1).find((n) => !haveFields.some((h) => h.slot === n));
+      if (!free) continue;
+      const made = await tx.customField.create({ data: { programId: pid, slot: free, label: f.label, type: f.type } });
+      haveFields.push(made); slotOf.set(String(f.slot), String(free));
+    }
+    const remap = (c: Record<string, string>) => Object.fromEntries(Object.entries(c).flatMap(([k, v]) => (slotOf.has(k) ? [[slotOf.get(k)!, v]] : [])));
     if (p.lifecycle)
       await tx.lifecycle.upsert({
         where: { programId_itemType: { programId: pid, itemType: p.lifecycle.itemType } },
@@ -101,7 +113,7 @@ export async function writeProgram(programId: string, p: ParsedProgram): Promise
     // ------------------------------------------------------------ tasks: parents before children, new ones numbered in one block
     const tid = (key: string) => `${pid}.${key}`;
     const ids = p.tasks.map((t) => tid(t.key));
-    const existing = new Map((await tx.task.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((t) => [t.id, true]));
+    const existing = new Map((await tx.task.findMany({ where: { id: { in: ids } }, select: { id: true, custom: true } })).map((t) => [t.id, t.custom]));
     const fresh = p.tasks.filter((t) => !existing.has(tid(t.key)));
     const freshTasks = fresh.filter((t) => t.kind === "TASK").length;
     let nextNo = await reserveRefs(tx, pid, "TSK", freshTasks);
@@ -120,7 +132,7 @@ export async function writeProgram(programId: string, p: ParsedProgram): Promise
       kind: t.kind, itemType: t.itemType, lifecycleStep: t.lifecycleStep, activityCode: t.activityCode, sourceStatus: t.sourceStatus,
       title: t.title, detail: t.detail, ownerName: t.ownerName,
       plannedStart: day(t.plannedStart), plannedEnd: day(t.plannedEnd), actualStart: day(t.actualStart), actualEnd: day(t.actualEnd),
-      pctComplete: t.pct, status: t.status as TaskStatus, custom: Object.keys(t.custom).length ? t.custom : undefined,
+      pctComplete: t.pct, status: t.status as TaskStatus, custom: Object.keys(t.custom).length ? remap(t.custom) : undefined,
     });
     // Rows keep the workbook's order (sections above their rows), whatever their S.No.
     const position = new Map(p.tasks.map((t, i) => [t.key, i]));
@@ -134,7 +146,10 @@ export async function writeProgram(programId: string, p: ParsedProgram): Promise
     bump(created, "tasks", fresh.length);
     for (const t of p.tasks) {
       if (!existing.has(tid(t.key))) continue;
-      await tx.task.update({ where: { id: tid(t.key) }, data: { ...rowData(t), sortOrder: position.get(t.key)! } });
+      // Re-import keeps custom values typed in Pulse for fields the file doesn't carry.
+      const d = rowData(t); const old = existing.get(tid(t.key));
+      const custom = d.custom ? { ...(old && typeof old === "object" && !Array.isArray(old) ? (old as Record<string, unknown>) : {}), ...d.custom } : undefined;
+      await tx.task.update({ where: { id: tid(t.key) }, data: { ...d, custom: custom as Prisma.InputJsonValue | undefined, sortOrder: position.get(t.key)! } });
       bump(updated, "tasks");
     }
     // Gap links follow the workbook.
@@ -142,6 +157,23 @@ export async function writeProgram(programId: string, p: ParsedProgram): Promise
     const links = p.tasks.flatMap((t) => [...new Set(t.gapCodes)].filter((c) => gapId.has(c)).map((c) => ({ taskId: tid(t.key), gapId: gapId.get(c)! })));
     for (let i = 0; i < links.length; i += 1000) await tx.taskGap.createMany({ data: links.slice(i, i + 1000), skipDuplicates: true });
     const notInWorkbook = await tx.task.count({ where: { module: { stream: { programId: pid } }, id: { notIn: ids } } });
+
+    // ------------------------------------------------------------ assignees: "Umar / Sugandha" assigns both (Manas, 18 Dec)
+    {
+      const users = await tx.user.findMany({ where: { active: true }, select: { id: true, name: true } });
+      const byName = new Map(users.map((u) => [u.name.toLowerCase(), u.id]));
+      const rows: { taskId: string; userId: string }[] = [];
+      const lead = new Map<string, string>();
+      for (const t of p.tasks) {
+        if (t.kind !== "TASK") continue;
+        const who = splitOwners(t.ownerName).map((n) => byName.get(n.toLowerCase())).filter((x): x is string => !!x);
+        if (who[0]) lead.set(tid(t.key), who[0]);
+        for (const u of new Set(who)) rows.push({ taskId: tid(t.key), userId: u });
+      }
+      await tx.taskAssignee.deleteMany({ where: { taskId: { in: ids } } });
+      if (rows.length) await tx.taskAssignee.createMany({ data: rows, skipDuplicates: true });
+      for (const [taskId, userId] of lead) await tx.task.updateMany({ where: { id: taskId, ownerId: null }, data: { ownerId: userId } });
+    }
 
     // ------------------------------------------------------------ dependencies and risks (numbered)
     const depIds = p.dependencies.map((x) => `${pid}.DEP-${x.no}`);

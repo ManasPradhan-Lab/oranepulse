@@ -1,17 +1,31 @@
 // Task grid (M1): one master task sheet per program; module/stream "sheets" are views of it (Manas 18 Dec).
 // Pure helpers shared by the client grid and the server save action: columns, cell parsing, TSV, tree order.
 import { formatDate, isoDate, parseDateInput } from "./dates";
+import { splitOwners } from "./assignees";
 
 export type GridStatus = "NOT_STARTED" | "IN_PROGRESS" | "ON_HOLD" | "COMPLETE";
+/** Custom field columns: cf1..cf10, labels per program (CustomField). Values are text; dates are ISO yyyy-mm-dd. */
+export type CfKey = `cf${number}`;
+export type CfType = "text" | "number" | "date";
+export const CF_SLOTS = 10;
+export const cfKey = (slot: number) => `cf${slot}` as CfKey;
+export const isCf = (k: string): k is CfKey => /^cf\d+$/.test(k);
+
 export type GridRow = {
   id: string; ref: string | null; kind: "SECTION" | "TASK"; parentId: string | null; depth: number;
   streamId: string; moduleId: string; moduleCode: string; title: string;
   owner: string | null; ownerId: string | null; milestone: string | null;
   plannedStart: string | null; plannedEnd: string | null; actualStart: string | null; actualEnd: string | null; // ISO yyyy-mm-dd
   pct: number; status: GridStatus; gaps: string; sortOrder: number;
-};
-export type ColKey = "ref" | "title" | "module" | "owner" | "milestone" | "plannedStart" | "plannedEnd" | "actualStart" | "actualEnd" | "pct" | "status" | "gaps";
-export type Col = { key: ColKey; label: string; width: number; edit: boolean; sectionEdit?: boolean };
+  waiting?: number; // open blockers (tasks not complete + open customer dependencies)
+  linkedTo?: string[]; // other module ids this task is also shown in (TaskLink)
+} & { [k: CfKey]: string | null | undefined };
+export type ColKey = "ref" | "title" | "module" | "owner" | "milestone" | "plannedStart" | "plannedEnd" | "actualStart" | "actualEnd" | "pct" | "status" | "gaps" | CfKey;
+export type Col = { key: ColKey; label: string; width: number; edit: boolean; sectionEdit?: boolean; type?: CfType };
+
+/** Grid columns for a program's custom fields, after the standard ones. */
+export const customCols = (fields: { slot: number; label: string; type: string }[]): Col[] =>
+  fields.map((f) => ({ key: cfKey(f.slot), label: f.label, width: f.type === "date" ? 104 : f.type === "number" ? 80 : 140, edit: true, type: (["number", "date"].includes(f.type) ? f.type : "text") as CfType }));
 
 export const COLS: Col[] = [
   { key: "ref", label: "Ref", width: 120, edit: false },
@@ -51,15 +65,35 @@ export function cellText(r: GridRow, k: ColKey): string {
     case "plannedStart": case "plannedEnd": case "actualStart": case "actualEnd": {
       const v = r[k]; return v ? formatDate(new Date(v + "T00:00:00Z")) : "";
     }
-    default: return (r[k] as string | null) ?? "";
+    default: {
+      const v = (r[k] as string | null | undefined) ?? "";
+      return isCf(k) && /^\d{4}-\d{2}-\d{2}$/.test(v) ? formatDate(new Date(v + "T00:00:00Z")) : v;
+    }
   }
 }
 
-export type Patch = Partial<Pick<GridRow, "title" | "owner" | "milestone" | "plannedStart" | "plannedEnd" | "actualStart" | "actualEnd" | "pct" | "status">>;
+export type Patch = Partial<Pick<GridRow, "title" | "owner" | "milestone" | "plannedStart" | "plannedEnd" | "actualStart" | "actualEnd" | "pct" | "status">> & { [k: CfKey]: string | null | undefined };
+
+/** Checks one custom field value (client and server). Returns the stored text, or an error. */
+export function parseCustom(type: string | undefined, text: string, today = new Date()): { value: string | null } | { error: string } {
+  const t = text.trim();
+  if (!t) return { value: null };
+  if (type === "date") {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return { value: t };
+    const d = parseDateInput(t, today);
+    return d ? { value: isoDate(d) } : { error: `"${t}" is not a date. Type DDMM, e.g. 1812.` };
+  }
+  if (type === "number") {
+    const n = Number(t.replace(/,/g, ""));
+    return Number.isFinite(n) ? { value: String(n) } : { error: `"${t}" is not a number.` };
+  }
+  return { value: t.slice(0, 500) };
+}
 
 /** Parses typed or pasted text for one cell. Returns the patch, or an error message. Empty text clears the cell. */
-export function parseCell(k: ColKey, text: string, today = new Date()): { patch: Patch } | { error: string } {
+export function parseCell(k: ColKey, text: string, today = new Date(), cfType?: CfType): { patch: Patch } | { error: string } {
   const t = text.trim();
+  if (isCf(k)) { const r = parseCustom(cfType, text, today); return "error" in r ? r : { patch: { [k]: r.value } as Patch }; }
   switch (k) {
     case "title": return t ? { patch: { title: t.slice(0, 500) } } : { error: "Task name cannot be empty." };
     case "owner": return { patch: { owner: t || null } };
@@ -140,5 +174,29 @@ export function treeOrder<T extends { id: string; parentId: string | null; modul
   const out: T[] = [];
   const walk = (key: string) => { for (const r of kids.get(key) ?? []) { out.push(r); walk(r.id); } };
   for (const m of moduleOrder) walk(`root:${m}`);
+  return out;
+}
+
+/** The rows a view shows: its filters, then an optional sort (a sorted view is a flat list of tasks; blanks last).
+ *  Shared by the grid and the Excel export so the file matches the screen. */
+export type ViewFilter = { streamId?: string; moduleId?: string; status?: string; owner?: string; q?: string; sort?: { col: string; dir: "asc" | "desc" } | null };
+export function viewRows(rows: GridRow[], cfg: ViewFilter, asOf: string, userName: string): GridRow[] {
+  const q = cfg.q?.trim().toLowerCase();
+  const mine = (owner: string | null) => splitOwners(owner).some((n) => n.toLowerCase() === userName.toLowerCase());
+  let out = rows.filter((r) =>
+    (!cfg.streamId || r.streamId === cfg.streamId) && (!cfg.moduleId || r.moduleId === cfg.moduleId || !!r.linkedTo?.includes(cfg.moduleId)) &&
+    (!cfg.status || (cfg.status === "LATE" ? r.kind === "TASK" && r.pct < 1 && !!r.plannedEnd && r.plannedEnd < asOf : r.status === cfg.status && r.kind === "TASK")) &&
+    (!cfg.owner || (cfg.owner === "__me" ? mine(r.owner) : splitOwners(r.owner).includes(cfg.owner))) &&
+    (!q || `${r.ref ?? ""} ${r.title} ${r.owner ?? ""} ${r.gaps}`.toLowerCase().includes(q)));
+  if (cfg.sort) {
+    const { col, dir } = cfg.sort;
+    const k = (r: GridRow) => (col === "pct" ? r.pct : col === "module" ? r.moduleCode : (r[col as keyof GridRow] as string | null) ?? null);
+    out = out.filter((r) => r.kind === "TASK").sort((a, b) => {
+      const x = k(a), y = k(b);
+      if (x === null || x === "") return y === null || y === "" ? 0 : 1;
+      if (y === null || y === "") return -1;
+      const c = x < y ? -1 : x > y ? 1 : 0; return dir === "asc" ? c : -c;
+    });
+  }
   return out;
 }

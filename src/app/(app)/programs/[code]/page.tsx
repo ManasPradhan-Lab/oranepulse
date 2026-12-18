@@ -42,6 +42,8 @@ export default async function ProgramPage({ params }: { params: Promise<{ code: 
           <Link className="btn" href={`/programs/${p.code}/milestones`}>Milestones</Link>
           {canImport && <Link className="btn" href={`/programs/${p.code}/import`}>Import Plan</Link>}
           {canLog && <Link className="btn" href={`/programs/${p.code}/log`}>Project Log</Link>}
+          {canManage && <Link className="btn" href={`/programs/${p.code}/setup`}>Setup</Link>}
+          {canManage && <Link className="btn" href={`/programs/${p.code}/fields`}>Custom Fields</Link>}
           {canManage && <Link className="btn" href={`/programs/${p.code}/settings`}>Settings</Link>}
         </span>
       </div>

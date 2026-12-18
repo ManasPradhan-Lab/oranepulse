@@ -42,7 +42,7 @@ export default async function NewProgram({ searchParams }: { searchParams: Promi
           <label>Currency<input name="currency" defaultValue="USD" maxLength={3} /></label>
           <DateInput name="start" label="Start " />
           <DateInput name="end" label="End " />
-          <p className="small full">The project number is given automatically from the engagement type (2001, 2002… for Digital Transformation). Next you can import the plan.</p>
+          <p className="small full">The project number is given automatically from the engagement type (2001, 2002… for Digital Transformation). Next a short setup takes you through streams, modules, milestones, team and the plan.</p>
           <div className="full"><SubmitButton>Create Program</SubmitButton> <Link className="btn" href="/programs">Cancel</Link></div>
         </form>
       </section>
