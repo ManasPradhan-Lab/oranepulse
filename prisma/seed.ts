@@ -1,86 +1,256 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- seed reads untyped JSON from the EEP workbook extract */
-/* Seeds a dev database with the EEP sample (prisma/seed-data/eep-sample.json)
-   and the 14 sample users from the v1 prototype. Dev only: the shared password
-   comes from SEED_PASSWORD (default Pulse@2026). */
+/* Dev seed. Loads:
+   - the EEP sample (prisma/seed-data/eep-sample.json, extracted from Manas's real EEP programme workbook) as program 2001
+   - two contrast programs from the v1 prototype: EEP AMS (3001) and FMCG S/4 Rollout (2002)
+   - the sample users of the v1 prototype (<first name>@pulse.local, password SEED_PASSWORD, default Pulse@2026)
+   Every numbered record gets its reference (2001-TSK-0001, 2001-DEP-001, 2001-RSK-001, 2001-MS-SAP-M1) and the
+   sequences are set past them, so new records continue the numbering. Safe to run twice (upserts). Dev only. */
 import { PrismaClient, Role, TaskStatus, TaskSide } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import fs from "node:fs";
 import path from "node:path";
+import { formatRef, milestoneRef, PROJECT_TYPES, type RefCode } from "../src/lib/refs";
 
 const db = new PrismaClient();
 const d = JSON.parse(fs.readFileSync(path.join(__dirname, "seed-data/eep-sample.json"), "utf8"));
 const day = (s?: string | null) => (s ? new Date(s + "T00:00:00Z") : null);
 
-const USERS: [string, string, Role, string][] = [
-  ["Rajiv Menon", "rajiv", "CEO", "Chief Executive Officer"],
-  ["Neha Kapoor", "neha", "CFO", "Chief Financial Officer"],
-  ["Sanjay Rao", "sanjay", "ADMIN", "Administrator"],
-  ["Vikram Sethi", "vikram", "PORTFOLIO_MGR", "Portfolio Manager"],
-  ["Manas Pradhan", "manas", "PROGRAM_MGR", "Program Manager"],
-  ["Arvind Kumar", "arvind", "DELIVERY_MGR", "Delivery Manager"],
-  ["Umar Farooq", "umar", "MODULE_LEAD", "Module Lead MM"],
-  ["Shivam Kumar", "shivam", "ENGINEER", "Engineer"],
-  ["Rohan Das", "rohan", "CONTRACTOR", "Contractor"],
-  ["Deepa Mishra", "deepa", "HR_HEAD", "Head of HR"],
-  ["Ananya Rath", "ananya", "HR_EXEC", "Recruiter"],
-  ["Abebe Tadesse", "abebe", "CUST_SPONSOR", "Customer Sponsor"],
-  ["Selam Bekele", "selam", "CUST_PM", "Customer Project Manager"],
-  ["Dawit Haile", "dawit", "CUST_RESOURCE", "Customer Resource"],
+const EEP = { id: "PG-EEP", number: 2001 };
+const AMS = { id: "PG-EEP-AMS", number: 3001 };
+const FMCG = { id: "PG-FMCG-S4", number: 2002 };
+
+// [name, handle, org role, title, program roles]
+const USERS: [string, string, Role, string, [string, Role][]][] = [
+  ["Rajiv Menon", "rajiv", "CEO", "Chief Executive Officer", []],
+  ["Neha Kapoor", "neha", "CFO", "Chief Financial Officer", []],
+  ["Sanjay Rao", "sanjay", "ADMIN", "Administrator", []],
+  ["Vikram Sethi", "vikram", "PORTFOLIO_MGR", "Portfolio Manager, Power and Utilities", []],
+  ["Manas Pradhan", "manas", "PROGRAM_MGR", "Program Manager", [[EEP.id, "PROGRAM_MGR"], [AMS.id, "PROGRAM_MGR"]]],
+  ["Priya Nair", "priya", "PROGRAM_MGR", "Program Manager", [[FMCG.id, "PROGRAM_MGR"]]],
+  ["Arvind Kumar", "arvind", "DELIVERY_MGR", "Delivery Manager", [[EEP.id, "DELIVERY_MGR"], [AMS.id, "DELIVERY_MGR"]]],
+  ["Umar Shehzad Aslam", "umar", "MODULE_LEAD", "Module Lead MM", [[EEP.id, "MODULE_LEAD"]]],
+  ["Kuldeep Panchal", "kuldeep", "MODULE_LEAD", "Module Lead Finance", [[EEP.id, "MODULE_LEAD"]]],
+  ["Shivam Kumar", "shivam", "ENGINEER", "Engineer", [[EEP.id, "ENGINEER"]]],
+  ["Rohan Das", "rohan", "CONTRACTOR", "SAP EWM Contractor", [[EEP.id, "CONTRACTOR"]]],
+  ["Deepa Mishra", "deepa", "HR_HEAD", "Head of HR", []],
+  ["Ananya Rath", "ananya", "HR_EXEC", "HR Executive / Recruiter", []],
+  ["Abebe Tadesse", "abebe", "CUST_SPONSOR", "Customer Sponsor", [[EEP.id, "CUST_SPONSOR"]]],
+  ["Selam Bekele", "selam", "CUST_PM", "Customer Project Manager", [[EEP.id, "CUST_PM"], [AMS.id, "CUST_PM"]]],
+  ["Dawit Haile", "dawit", "CUST_RESOURCE", "Customer Resource", [[EEP.id, "CUST_RESOURCE"]]],
 ];
+const MODULE_LEADS: Record<string, string> = { "MOD-MM": "umar", "MOD-FIN": "kuldeep" };
+
+async function setSequence(programId: string, code: RefCode, next: number) {
+  await db.sequence.upsert({ where: { programId_code: { programId, code } }, update: { next }, create: { programId, code, next } });
+}
+
+/** "10 - UAT Pending / In Progress" -> { step: "10", status, pct from the lifecycle } */
+function devStatus(s: string | null, steps: { code: string; pct: number }[]) {
+  const code = (s || "01").slice(0, 2);
+  const pct = steps.find((x) => x.code === code)?.pct ?? 0;
+  const status: TaskStatus = code === "12" ? "COMPLETE" : code === "01" ? "NOT_STARTED" : "IN_PROGRESS";
+  return { code, pct, status };
+}
 
 async function main() {
   const hash = await bcrypt.hash(process.env.SEED_PASSWORD || "Pulse@2026", 10);
-  for (const p of d.portfolio) await db.portfolio.upsert({ where: { id: p.id }, update: {}, create: { id: p.id, name: p.name, industry: p.industry } });
-  for (const c of d.customer) await db.customer.upsert({ where: { id: c.id }, update: {}, create: { id: c.id, name: c.name, short: c.short } });
-  for (const g of d.program)
-    await db.program.upsert({
-      where: { id: g.id }, update: {},
-      create: { id: g.id, number: 2001, code: g.code, name: g.name, type: g.type, portfolioId: g.portfolio_id, customerId: g.customer_id,
-        reportDate: day(g.report_date), ragGreen: g.rag_thresholds?.green ?? -0.05, ragAmber: g.rag_thresholds?.amber ?? -0.15 },
-    });
+
+  for (const [digit, name] of Object.entries(PROJECT_TYPES))
+    await db.projectType.upsert({ where: { digit: Number(digit) }, update: {}, create: { digit: Number(digit), name } });
+
+  // ---------------------------------------------------------------- org structure
+  for (const p of [...d.portfolio, { id: "PF-FMCG", name: "FMCG", industry: "FMCG" }])
+    await db.portfolio.upsert({ where: { id: p.id }, update: {}, create: { id: p.id, name: p.name, industry: p.industry } });
+  for (const c of [...d.customer, { id: "CU-ZENITH", name: "Zenith Foods (sample)", short: "ZEN" }])
+    await db.customer.upsert({ where: { id: c.id }, update: {}, create: { id: c.id, name: c.name, short: c.short } });
+
+  const g = d.program[0];
+  await db.program.upsert({
+    where: { id: g.id }, update: {},
+    create: { id: g.id, number: EEP.number, code: g.code, name: g.name, type: g.type, portfolioId: g.portfolio_id, customerId: g.customer_id,
+      reportDate: day(g.report_date), ragGreen: g.rag_thresholds?.green ?? -0.05, ragAmber: g.rag_thresholds?.amber ?? -0.15 },
+  });
+  await db.program.upsert({
+    where: { id: AMS.id }, update: {},
+    create: { id: AMS.id, number: AMS.number, code: "EEP-AMS", name: "EEP AMS", type: "AMS", portfolioId: "PF-POWER", customerId: "CU-EEP", reportDate: day(g.report_date) },
+  });
+  await db.program.upsert({
+    where: { id: FMCG.id }, update: {},
+    create: { id: FMCG.id, number: FMCG.number, code: "FMCG-S4", name: "FMCG S/4 Rollout", type: "PROJECT", portfolioId: "PF-FMCG", customerId: "CU-ZENITH", reportDate: day(g.report_date) },
+  });
+
   for (const s of d.stream) await db.stream.upsert({ where: { id: s.id }, update: {}, create: { id: s.id, programId: s.program_id, name: s.name, weightPct: s.weight_pct ?? 0 } });
   for (const m of d.module) await db.module.upsert({ where: { id: m.id }, update: {}, create: { id: m.id, streamId: m.stream_id, code: m.code, name: m.name, weightPct: m.weight_pct ?? 0 } });
+  const streamKey = (id: string | null) => (id ? id.replace(/^ST-/, "") : null);
   for (const m of d.milestone)
-    await db.milestone.upsert({ where: { id: m.id }, update: {}, create: { id: m.id, programId: m.program_id, streamId: m.stream_id, code: m.code, name: m.name, due: day(m.due), status: m.status } });
-  for (const f of d.frd) await db.frd.upsert({ where: { id: f.id }, update: {}, create: { id: f.id, moduleId: f.module_id, title: f.title, version: f.version } });
-  for (const g of d.gap)
-    await db.gap.upsert({ where: { id: g.id }, update: {}, create: { id: g.id, frdId: g.frd_id, gapCode: g.gap_code, title: g.title, milestoneId: g.milestone_id, stage: g.stage || "NOT_STARTED", owner: g.owner } });
-
-  // tasks: parents before children; depth from the parent chain
-  const byId = new Map<string, any>(d.task.map((t: any) => [t.id, t]));
-  const depth = (t: any): number => (t.parent_id && byId.has(t.parent_id) ? 1 + depth(byId.get(t.parent_id)) : 0);
-  const tasks = [...d.task].sort((a: any, b: any) => depth(a) - depth(b));
-  let seq = 0;
-  for (const t of tasks) {
-    const isTask = t.kind !== "SECTION";
-    await db.task.upsert({
-      where: { id: t.id }, update: {},
-      create: {
-        id: t.id, ref: isTask ? `2001-TSK-${String(++seq).padStart(4, "0")}` : null,
-        parentId: t.parent_id && byId.has(t.parent_id) ? t.parent_id : null, depth: Math.min(depth(t), 2),
-        moduleId: t.module_id, milestoneId: t.milestone_id || null, kind: t.kind || "TASK", itemType: t.item_type || "TASK",
-        title: t.title, detail: t.detail, ownerName: t.owner_name, side: (t.side as TaskSide) || "INTERNAL",
-        plannedStart: day(t.planned_start), plannedEnd: day(t.planned_end), actualStart: day(t.actual_start), actualEnd: day(t.actual_end),
-        pctComplete: t.pct_complete ?? 0, status: (t.status as TaskStatus) || "NOT_STARTED", sortOrder: t.src_row_no ?? 0,
-      },
+    await db.milestone.upsert({
+      where: { id: m.id }, update: {},
+      create: { id: m.id, ref: milestoneRef(EEP.number, streamKey(m.stream_id), m.code), programId: m.program_id, streamId: m.stream_id, code: m.code, name: m.name, due: day(m.due), status: m.status },
     });
-  }
-  await db.sequence.upsert({ where: { programId_code: { programId: "PG-EEP", code: "TSK" } }, update: {}, create: { programId: "PG-EEP", code: "TSK", next: seq + 1 } });
-  for (const tg of d.task_gap) await db.taskGap.upsert({ where: { taskId_gapId: { taskId: tg.task_id, gapId: tg.gap_id } }, update: {}, create: { taskId: tg.task_id, gapId: tg.gap_id } }).catch(() => {});
-  for (const x of d.dependency)
-    await db.dependency.upsert({ where: { id: x.id }, update: {}, create: { id: x.id, programId: x.program_id, module: x.module, description: x.description, itemsCovered: x.items_covered, ownerSide: x.owner_side, owner: x.owner, neededBy: day(x.needed_by), status: x.status || "OPEN" } });
-  for (const r of d.risk)
-    await db.risk.upsert({ where: { id: r.id }, update: {}, create: { id: r.id, programId: r.program_id, area: r.area, title: r.title, severity: r.severity, impact: r.impact, mitigation: r.mitigation } });
+  for (const f of d.frd) await db.frd.upsert({ where: { id: f.id }, update: {}, create: { id: f.id, moduleId: f.module_id, title: f.title, version: f.version } });
+  for (const x of d.gap)
+    await db.gap.upsert({
+      where: { id: x.id }, update: {},
+      create: { id: x.id, frdId: x.frd_id, gapCode: x.gap_code, title: x.title, milestoneId: x.milestone_id, stage: x.stage || "NOT_STARTED", owner: x.owner,
+        sourceStatus: x.source_status, gapType: x.gap_type, deliveredBy: x.delivered_by, due: day(x.due) },
+    });
+  for (const lc of d.lifecycle)
+    await db.lifecycle.upsert({ where: { programId_itemType: { programId: lc.scope_id, itemType: lc.item_type } }, update: {}, create: { programId: lc.scope_id, itemType: lc.item_type, steps: lc.steps } });
+  for (const cf of d.custom_field)
+    await db.customField.upsert({ where: { programId_slot: { programId: cf.scope_id, slot: cf.slot } }, update: {}, create: { programId: cf.scope_id, slot: cf.slot, label: cf.label, type: cf.type } });
 
-  for (const [name, handle, role, title] of USERS) {
+  // ---------------------------------------------------------------- users and memberships
+  const userIds: Record<string, string> = {};
+  for (const [name, handle, role, title, progs] of USERS) {
     const isCust = role.startsWith("CUST_");
     const u = await db.user.upsert({
       where: { email: `${handle}@pulse.local` }, update: {},
       create: { email: `${handle}@pulse.local`, name, passwordHash: hash, orgRole: role, title, customerId: isCust ? "CU-EEP" : null },
     });
-    await db.membership.upsert({ where: { userId_programId: { userId: u.id, programId: "PG-EEP" } }, update: {}, create: { userId: u.id, programId: "PG-EEP", role } });
+    userIds[handle] = u.id;
+    for (const [programId, r] of progs)
+      await db.membership.upsert({ where: { userId_programId: { userId: u.id, programId } }, update: {}, create: { userId: u.id, programId, role: r } });
   }
-  console.log(`Seeded ${d.task.length} tasks, ${d.gap.length} gaps, ${USERS.length} users.`);
+  for (const [moduleId, handle] of Object.entries(MODULE_LEADS)) await db.module.update({ where: { id: moduleId }, data: { leadId: userIds[handle] } });
+  const userByName = new Map(USERS.map(([name, handle]) => [name.toLowerCase(), userIds[handle]]));
+  // The workbook names owners loosely ("Umar / Shriya"). The first name listed owns the task when it is a sample user's
+  // full name, or their first name and no other resource shares it (three Shivams: no match).
+  const firstCount = new Map<string, number>();
+  for (const r of d.resource) { const f = r.name.split(" ")[0].toLowerCase(); firstCount.set(f, (firstCount.get(f) ?? 0) + 1); }
+  const ownerOf = (owner?: string | null) => {
+    const first = String(owner ?? "").split(/[\/+,&]/)[0].trim().toLowerCase();
+    if (!first) return null;
+    if (userByName.has(first)) return userByName.get(first)!;
+    if (first.includes(" ") || firstCount.get(first) !== 1) return null;
+    return USERS.filter(([n]) => n.split(" ")[0].toLowerCase() === first).map(([, h]) => userIds[h])[0] ?? null;
+  };
+
+  // ---------------------------------------------------------------- tasks (parents first), then RICEFW dev objects
+  const byId = new Map<string, any>(d.task.map((t: any) => [t.id, t]));
+  const depth = (t: any): number => (t.parent_id && byId.has(t.parent_id) ? 1 + depth(byId.get(t.parent_id)) : 0);
+  const tasks = [...d.task].sort((a: any, b: any) => depth(a) - depth(b) || (a.src_row_no ?? 0) - (b.src_row_no ?? 0));
+  let tsk = 0;
+  for (const t of tasks) {
+    const isTask = t.kind !== "SECTION";
+    await db.task.upsert({
+      where: { id: t.id }, update: {},
+      create: {
+        id: t.id, ref: isTask ? formatRef(EEP.number, "TSK", ++tsk) : null,
+        parentId: t.parent_id && byId.has(t.parent_id) ? t.parent_id : null, depth: Math.min(depth(t), 2),
+        moduleId: t.module_id, milestoneId: t.milestone_id || null, kind: t.kind || "TASK", itemType: t.item_type || "TASK",
+        title: t.title, detail: t.detail, ownerName: t.owner_name, ownerId: ownerOf(t.owner_name),
+        side: (t.side as TaskSide) || "INTERNAL", activityCode: t.activity_code, sourceStatus: t.source_status,
+        plannedStart: day(t.planned_start), plannedEnd: day(t.planned_end), actualStart: day(t.actual_start), actualEnd: day(t.actual_end),
+        pctComplete: t.pct_complete ?? 0, status: (t.status as TaskStatus) || "NOT_STARTED", sortOrder: t.src_row_no ?? 0,
+      },
+    });
+  }
+  const steps = d.lifecycle.find((l: any) => l.item_type === "DEV_OBJECT")?.steps ?? [];
+  const msByCode = new Map<string, string>(d.milestone.filter((m: any) => m.stream_id === "ST-SAP").map((m: any) => [m.code, m.id]));
+  for (const [i, o] of d.dev_object.entries() as [number, any][]) {
+    const s = devStatus(o.lifecycle_status, steps);
+    await db.task.upsert({
+      where: { id: `DEV-${o.id}` }, update: {},
+      create: {
+        id: `DEV-${o.id}`, ref: formatRef(EEP.number, "TSK", ++tsk), moduleId: "MOD-PS", milestoneId: msByCode.get(o.milestone) ?? null,
+        kind: "TASK", itemType: "DEV_OBJECT", lifecycleStep: s.code, sourceStatus: o.lifecycle_status,
+        title: `${o.type_name}: ${o.description}`, detail: o.history, ownerName: [o.functional, o.abap].filter(Boolean).join(" / ") || null,
+        plannedStart: day(o.planned_start), plannedEnd: day(o.planned_end), actualStart: day(o.actual_start), actualEnd: day(o.actual_end),
+        pctComplete: o.mgmt_pct ?? s.pct, status: s.status, sortOrder: 100_000 + i, custom: { "1": o.id },
+      },
+    });
+    const gap = d.gap.find((x: any) => x.gap_code === o.gap_code);
+    if (gap) await db.taskGap.upsert({ where: { taskId_gapId: { taskId: `DEV-${o.id}`, gapId: gap.id } }, update: {}, create: { taskId: `DEV-${o.id}`, gapId: gap.id } });
+  }
+  await setSequence(EEP.id, "TSK", tsk + 1);
+  for (const tg of d.task_gap)
+    if (byId.has(tg.task_id) && d.gap.some((x: any) => x.id === tg.gap_id))
+      await db.taskGap.upsert({ where: { taskId_gapId: { taskId: tg.task_id, gapId: tg.gap_id } }, update: {}, create: { taskId: tg.task_id, gapId: tg.gap_id } });
+
+  // ---------------------------------------------------------------- dependencies, risks, decisions, deliverables, scope
+  let dep = 0;
+  for (const x of d.dependency)
+    await db.dependency.upsert({
+      where: { id: x.id }, update: {},
+      create: { id: x.id, ref: formatRef(EEP.number, "DEP", ++dep), programId: x.program_id, stream: x.stream, module: x.module, description: x.description,
+        itemsCovered: x.items_covered, linkedGapCodes: x.linked_gap_codes ?? [], requestType: x.request_type, ownerSide: x.owner_side,
+        owner: x.customer_owner || x.internal_owner, internalOwner: x.internal_owner, customerOwner: x.customer_owner,
+        raisedOn: day(x.raised_on), neededBy: day(x.needed_by), status: x.status || "OPEN", log: x.log },
+    });
+  await setSequence(EEP.id, "DEP", dep + 1);
+  let rsk = 0;
+  for (const r of d.risk)
+    await db.risk.upsert({
+      where: { id: r.id }, update: {},
+      create: { id: r.id, ref: formatRef(EEP.number, "RSK", ++rsk), programId: r.program_id, area: r.area, module: r.module, title: r.title,
+        severity: r.severity, impact: r.impact, mitigation: r.mitigation, ownerName: r.owner_name, status: r.status || "Open" },
+    });
+  await setSequence(EEP.id, "RSK", rsk + 1);
+  for (const o of d.open_item)
+    await db.openItem.upsert({
+      where: { id: o.id }, update: {},
+      create: { id: o.id, programId: EEP.id, area: o.area, title: o.title, impact: o.impact, owner: o.owner, neededBy: o.needed_by, linkedGapCode: o.linked_gap_code, status: o.status || "Open" },
+    });
+  for (const x of d.deliverable)
+    await db.deliverable.upsert({
+      where: { id: x.id }, update: {},
+      create: { id: x.id, streamId: x.stream_id, milestoneId: x.milestone_id, title: x.title, planLink: x.plan_link, buildStatus: x.build_status, customerSignoff: x.customer_signoff, evidence: x.evidence },
+    });
+  for (const s of d.scope_item)
+    await db.scopeItem.upsert({
+      where: { id: s.id }, update: {},
+      create: { id: s.id, moduleId: s.module_id, processArea: s.process_area, processCode: s.process_code, title: s.title, detail: s.detail, type: s.type, ownerName: s.owner_name, source: s.source || "CONTRACT", status: s.status || "OPEN" },
+    });
+
+  // ---------------------------------------------------------------- resources and allocation (money left empty: no real pay data)
+  for (const r of d.resource)
+    await db.resource.upsert({
+      where: { id: r.id }, update: {},
+      create: { id: r.id, name: r.name, userId: userByName.get(r.name.toLowerCase()) ?? null, resourceType: r.resource_type, designation: r.designation, location: r.location, compType: r.comp_type },
+    });
+  for (const a of d.allocation)
+    await db.allocation.upsert({ where: { resourceId_programId: { resourceId: a.resource_id, programId: a.program_id } }, update: {}, create: { resourceId: a.resource_id, programId: a.program_id, pct: a.pct ?? 100 } });
+
+  // ---------------------------------------------------------------- contrast programs (small, so lists and scope checks have more than one program)
+  await db.stream.upsert({ where: { id: "ST-AMS-SUP" }, update: {}, create: { id: "ST-AMS-SUP", programId: AMS.id, name: "Application Support", weightPct: 100 } });
+  for (const [code, name] of [["PS", "Project System (PS)"], ["MM", "Materials Management (MM)"]])
+    await db.module.upsert({ where: { id: `MOD-AMS-${code}` }, update: {}, create: { id: `MOD-AMS-${code}`, streamId: "ST-AMS-SUP", code, name } });
+
+  await db.stream.upsert({ where: { id: "ST-FMCG-S4" }, update: {}, create: { id: "ST-FMCG-S4", programId: FMCG.id, name: "S/4HANA Rollout", weightPct: 100 } });
+  await db.milestone.upsert({ where: { id: "MS-FMCG-M1" }, update: {}, create: { id: "MS-FMCG-M1", ref: milestoneRef(FMCG.number, null, "M1"), programId: FMCG.id, code: "M1", name: "Blueprint Sign-off", due: day("2027-01-29") } });
+  const fmcgTasks: [string, string, string, string, string, number, TaskStatus][] = [
+    ["FI", "Finance (FI)", "Chart of accounts mapping", "2026-11-02", "2026-11-27", 1, "COMPLETE"],
+    ["FI", "Finance (FI)", "Asset accounting design workshop", "2026-12-01", "2026-12-19", 0.6, "IN_PROGRESS"],
+    ["FI", "Finance (FI)", "Bank integration design", "2026-12-14", "2027-01-15", 0.1, "IN_PROGRESS"],
+    ["SD", "Sales and Distribution (SD)", "Pricing procedure design", "2026-11-16", "2026-12-11", 0.7, "IN_PROGRESS"],
+    ["SD", "Sales and Distribution (SD)", "Distributor portal requirements", "2026-12-07", "2027-01-08", 0, "NOT_STARTED"],
+  ];
+  let ft = 0;
+  for (const [code, mname, title, start, end, pct, status] of fmcgTasks) {
+    await db.module.upsert({ where: { id: `MOD-FMCG-${code}` }, update: {}, create: { id: `MOD-FMCG-${code}`, streamId: "ST-FMCG-S4", code, name: mname, weightPct: 50 } });
+    const id = `FMCG-T${String(++ft).padStart(3, "0")}`;
+    await db.task.upsert({
+      where: { id }, update: {},
+      create: { id, ref: formatRef(FMCG.number, "TSK", ft), moduleId: `MOD-FMCG-${code}`, milestoneId: "MS-FMCG-M1", title, ownerName: "Priya Nair",
+        plannedStart: day(start), plannedEnd: day(end), pctComplete: pct, status, sortOrder: ft },
+    });
+  }
+  await setSequence(FMCG.id, "TSK", ft + 1);
+
+  // ---------------------------------------------------------------- sample access requests (from the auth prototype)
+  if (!(await db.accessRequest.count()))
+    await db.accessRequest.createMany({
+      data: [
+        { name: "Meron Alemu", email: "meron.alemu@eep.example", side: "CUSTOMER", programId: EEP.id, roleWanted: "CUST_RESOURCE", reason: "EEP finance key user for UAT of PS budgets.", createdAt: day("2026-12-17")! },
+        { name: "Tarun Bedi", email: "tarun.bedi@orane.example", side: "ORANE", programId: EEP.id, roleWanted: "ENGINEER", reason: "Joining MM team as ABAP developer from 21 Dec.", createdAt: day("2026-12-16")! },
+        { name: "Kiran Shah", email: "kiran.shah@orane.example", side: "ORANE", programId: EEP.id, roleWanted: "PROGRAM_MGR", reason: "Backup program manager during January leave.", createdAt: day("2026-12-14")! },
+      ],
+    });
+
+  const n = await db.task.count();
+  console.log(`Seeded 3 programs, ${n} tasks (${d.dev_object.length} RICEFW objects), ${d.gap.length} Gaps, ${d.dependency.length} dependencies, ${d.resource.length} resources, ${USERS.length} users.`);
 }
 
-main().finally(() => db.$disconnect());
+main()
+  .catch((e) => { console.error(e); process.exit(1); })
+  .finally(() => db.$disconnect());

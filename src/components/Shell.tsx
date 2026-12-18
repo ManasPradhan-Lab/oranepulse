@@ -1,20 +1,14 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { CurrentUser } from "@/lib/auth";
-import { ROLE_LABEL, isCustomer } from "@/lib/permissions";
-
-const NAV = [
-  ["MyPulse", "/"], ["Dashboards", "/dashboards"], ["Programs", "/programs"], ["Tasks", "/tasks"],
-  ["Requirements", "/requirements"], ["Meetings", "/meetings"], ["Documents", "/documents"], ["Tickets", "/tickets"],
-  ["Resources", "/resources"], ["Reports", "/reports"], ["Admin", "/admin"],
-];
-const CUST_NAV = [["Overview", "/"], ["Programs", "/programs"], ["Waiting On You", "/waiting"], ["UAT Issues", "/tickets"], ["Meetings", "/meetings"], ["Documents", "/documents"]];
-const READY = new Set(["/", "/programs"]);
+import { ROLE_LABEL } from "@/lib/permissions";
+import { navFor } from "@/modules/registry";
+import { NavLinks } from "./NavLinks";
 
 const initials = (n: string) => n.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 
 export function Shell({ user, children }: { user: CurrentUser; children: React.ReactNode }) {
-  const nav = isCustomer(user.orgRole) ? CUST_NAV : NAV;
+  const nav = navFor(user.orgRole, user.memberships.map((m) => m.role)).map(({ id, label, href, ready }) => ({ id, label, href, ready }));
   return (
     <div className="app">
       <header className="top">
@@ -38,13 +32,7 @@ export function Shell({ user, children }: { user: CurrentUser; children: React.R
         </div>
       </header>
       <nav className="side">
-        {nav.map(([label, href]) =>
-          READY.has(href) ? (
-            <Link key={href + label} href={href}>{label}</Link>
-          ) : (
-            <span key={href + label} className="soon" title="Being ported from the prototype">{label}</span>
-          ),
-        )}
+        <NavLinks items={nav} />
       </nav>
       <main className="page">{children}</main>
     </div>

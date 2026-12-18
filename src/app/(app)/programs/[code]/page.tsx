@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { formatDate } from "@/lib/dates";
 import { canOpenProgram } from "@/lib/permissions";
 import { rollup, rag, pct } from "@/lib/progress";
 import { Rag, Bar } from "@/components/Shell";
@@ -28,7 +29,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ code: 
     <>
       <div className="crumbs"><Link href="/programs">Programs</Link> › {p.code}</div>
       <h1>{p.number} · {p.name}</h1>
-      <p className="muted">{p.customer?.name} · {p.portfolio.name} · As of {asOf.toISOString().slice(0, 10)}</p>
+      <p className="muted">{p.customer?.name} · {p.portfolio.name} · As of {formatDate(asOf)}</p>
 
       <div className="tiles">
         <div className="tile"><label>Overall Progress</label><b>{pct(r.actual)}</b><span>Expected {pct(r.expected)}</span></div>
@@ -74,7 +75,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ code: 
               const mr = rollup(m.tasks, asOf);
               return (
                 <tr key={m.id}>
-                  <td>{m.code}</td><td>{m.name}</td><td>{m.stream?.name}</td><td>{m.due?.toISOString().slice(0, 10)}</td>
+                  <td>{m.code}</td><td>{m.name}</td><td>{m.stream?.name}</td><td>{formatDate(m.due)}</td>
                   <td>{m.tasks.length ? pct(mr.actual) : "–"}</td><td><Rag r={m.tasks.length ? R(mr.actual, mr.expected) : "N"} /></td>
                 </tr>
               );

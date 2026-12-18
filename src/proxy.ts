@@ -13,5 +13,5 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!login|api/health|_next/static|_next/image|favicon.ico|icon.png|orane-logo.png|manifest.webmanifest|sw.js).*)"],
+  matcher: ["/((?!login|request-access|api/health|_next/static|_next/image|favicon.ico|icon.png|orane-logo.png|manifest.webmanifest|sw.js).*)"],
 };

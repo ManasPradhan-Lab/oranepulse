@@ -18,6 +18,9 @@ COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
 COPY --from=build /app/public ./public
 COPY --from=build /app/prisma ./prisma
+# For "npx prisma db seed" inside the container: the seed config and the reference-number helper it imports.
+COPY --from=build /app/package.json ./package.json
+COPY --from=build /app/src/lib/refs.ts ./src/lib/refs.ts
 COPY --from=deps /app/node_modules ./node_modules
 EXPOSE 3000
 # Apply pending database migrations, then start.

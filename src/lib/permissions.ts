@@ -1,27 +1,127 @@
-// Access rules from the shared design note, section 3. Checked on the server for every query.
+// Access rules: shared design note section 3 + notes/pms-auth-and-permissions.md.
+// Pure functions (no DB) so they can run anywhere and be unit-tested. Every server query must go through these.
 import type { Role } from "@prisma/client";
 
 export const ROLE_LABEL: Record<Role, string> = {
   CEO: "CEO", CFO: "CFO", ADMIN: "Admin", PORTFOLIO_MGR: "Portfolio Manager", PROGRAM_MGR: "Program Manager",
   DELIVERY_MGR: "Delivery Manager", MODULE_LEAD: "Module Lead", ENGINEER: "Engineer", CONTRACTOR: "Contractor",
-  HR_HEAD: "Head of HR", HR_EXEC: "HR Executive", CUST_SPONSOR: "Customer Sponsor", CUST_PM: "Customer Project Manager",
+  HR_HEAD: "Head of HR", HR_EXEC: "HR Executive", CUST_SPONSOR: "Customer Sponsor", CUST_PM: "Customer Project Manager (CPM)",
   CUST_RESOURCE: "Customer Resource",
 };
 
+export const ALL_ROLES = Object.keys(ROLE_LABEL) as Role[];
 const MONEY: Role[] = ["CEO", "CFO", "ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR"];
-const ORG_WIDE: Role[] = ["CEO", "CFO", "ADMIN", "PORTFOLIO_MGR"];
+const ORG_WIDE: Role[] = ["CEO", "CFO", "ADMIN", "PORTFOLIO_MGR", "HR_HEAD", "HR_EXEC"];
 
-/** Contracts, P&L, rates, compensation, resource performance. */
+/** Contracts, P&L, rates, compensation. */
 export const canSeeMoney = (r: Role) => MONEY.includes(r);
 export const isCustomer = (r: Role) => r.startsWith("CUST_");
-/** Sees every program without a membership. */
+/** Sees every program without a membership. HR sees programs only through the areas the matrix gives them. */
 export const isOrgWide = (r: Role) => ORG_WIDE.includes(r);
 
+// ---------------------------------------------------------------- permission matrix
+/** Areas of the permission matrix (Admin > Permissions). Same order as the v1 prototype (people.js AREAS). */
+export const AREAS = [
+  "PLAN", "REQUIREMENTS", "DEPENDENCIES", "MEETINGS", "PROJECT_VAULT", "FINANCIAL_VAULT",
+  "PNL", "RESOURCES", "PERFORMANCE", "TICKETS", "CHANGE_REQUESTS", "ADMIN",
+] as const;
+export type Area = (typeof AREAS)[number];
+
+export const AREA_LABEL: Record<Area, string> = {
+  PLAN: "Plan and Tasks", REQUIREMENTS: "Requirements and Sign-off", DEPENDENCIES: "Dependencies", MEETINGS: "Meetings",
+  PROJECT_VAULT: "Project Vault", FINANCIAL_VAULT: "Financial Vault and Contracts", PNL: "P&L, Cost and Rates",
+  RESOURCES: "Resources and Allocation", PERFORMANCE: "Resource Performance", TICKETS: "Tickets (AMS)",
+  CHANGE_REQUESTS: "Change Requests", ADMIN: "Admin and Users",
+};
+
+/**
+ * E edit · A approve (includes view) · V view · O own items: views the area, edits only items they own · - hidden.
+ * Tasks stay visible to every project member (Manas's brief); O limits editing, not seeing.
+ */
+export type Level = "E" | "A" | "V" | "O" | "-";
+
+// One letter per area, in AREAS order. Ported from pulse-v1/js/people.js (PERM).
+const MATRIX: Record<Role, string> = {
+  CEO:           "VVVVVVVVVVAV",
+  CFO:           "VVVVVVVVVVAV",
+  ADMIN:         "EEEEEEEEEEEE",
+  PORTFOLIO_MGR: "EAEEEEEEVEA-",
+  PROGRAM_MGR:   "EAEEEEEEVEA-",
+  DELIVERY_MGR:  "EEEEE--E-EA-",
+  MODULE_LEAD:   "EEEEE--V-EV-",
+  ENGINEER:      "OOVOV----OV-",
+  CONTRACTOR:    "O--OO----O--",
+  HR_HEAD:       "------VEV---",
+  HR_EXEC:       "-------V----",
+  CUST_SPONSOR:  "VAVVV-----A-",
+  CUST_PM:       "VAEEV----EA-",
+  CUST_RESOURCE: "O-VOV----E--",
+};
+
+export function level(role: Role, area: Area): Level {
+  return (MATRIX[role]?.[AREAS.indexOf(area)] ?? "-") as Level;
+}
+
+/** View: anything but hidden. */
+export const canView = (role: Role, area: Area) => level(role, area) !== "-";
+/** Edit any item in the area. */
+export const canEdit = (role: Role, area: Area) => level(role, area) === "E";
+/** Approve / sign off (Admin's E includes approve). */
+export const canApprove = (role: Role, area: Area) => ["A", "E"].includes(level(role, area));
+/** Edit one item: full editors, or O-level users on items they own. */
+export const canEditItem = (role: Role, area: Area, ownsItem: boolean) =>
+  canEdit(role, area) || (level(role, area) === "O" && ownsItem);
+/** True when the role may change only its own items in this area. */
+export const ownOnly = (role: Role, area: Area) => level(role, area) === "O";
+
+// ---------------------------------------------------------------- program scope
+type U = { orgRole: Role; memberships: { programId: string; role: Role }[] };
+
 /** Program ids the user may open, or "ALL". */
-export function programScope(u: { orgRole: Role; memberships: { programId: string }[] }): string[] | "ALL" {
+export function programScope(u: U): string[] | "ALL" {
   return isOrgWide(u.orgRole) ? "ALL" : u.memberships.map((m) => m.programId);
 }
-export function canOpenProgram(u: { orgRole: Role; memberships: { programId: string }[] }, programId: string) {
+export function canOpenProgram(u: U, programId: string) {
   const s = programScope(u);
   return s === "ALL" || s.includes(programId);
+}
+/** The role that applies inside one program: the membership role, else the org role for org-wide users, else null (no access). */
+export function roleIn(u: U, programId: string): Role | null {
+  const m = u.memberships.find((x) => x.programId === programId);
+  if (m) return m.role;
+  return isOrgWide(u.orgRole) ? u.orgRole : null;
+}
+
+// ---------------------------------------------------------------- granting access (Request Access approvals)
+const PGM_GRANTS: Role[] = ["MODULE_LEAD", "ENGINEER", "CONTRACTOR", "CUST_SPONSOR", "CUST_PM", "CUST_RESOURCE"];
+const PFM_GRANTS: Role[] = [...PGM_GRANTS, "PROGRAM_MGR", "DELIVERY_MGR"];
+
+/**
+ * May `granter` (their role in the program) give `wanted` to someone on `side`?
+ * Program Managers grant up to Module Lead in their program; Portfolio Managers and Admin also grant Program and Delivery
+ * Manager; only Admin grants org roles. Customer emails only get customer roles, and only customers get them.
+ */
+export function canGrant(granter: Role, wanted: Role, side: "ORANE" | "CUSTOMER" | "CONTRACTOR"): boolean {
+  if (side === "CUSTOMER" ? !isCustomer(wanted) : isCustomer(wanted)) return false;
+  if (side === "CONTRACTOR" && wanted !== "CONTRACTOR") return false;
+  if (granter === "ADMIN") return true;
+  if (granter === "PORTFOLIO_MGR") return PFM_GRANTS.includes(wanted);
+  if (granter === "PROGRAM_MGR") return PGM_GRANTS.includes(wanted);
+  return false;
+}
+
+// ---------------------------------------------------------------- landing screen by role
+/**
+ * Where a role lands after sign-in (auth note). Until the dashboards, timesheet and customer modules are ported,
+ * roles whose screen is not built yet land on the nearest ported one; each module changes its line when it lands.
+ */
+export function landingPath(r: Role): string {
+  switch (r) {
+    case "CEO": case "PORTFOLIO_MGR": // -> /dashboards/portfolio
+    case "CFO": //                       -> /dashboards/cfo
+    case "PROGRAM_MGR": case "DELIVERY_MGR": // -> program dashboard
+      return "/programs";
+    default: // MODULE_LEAD -> module board, CONTRACTOR -> /timesheets, customers -> customer overview
+      return "/";
+  }
 }
