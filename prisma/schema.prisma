@@ -501,3 +501,160 @@ model ImportJob {
 
   @@index([programId, createdAt])
 }
+
+// ==== M6 COLLABORATION AND ADMIN ====
+// Meetings v2, credential Vault, notifications inbox + push, Ask Pulse. Owner: thread "Build meetings, vault and admin".
+// Core models are untouched; back-relations to User/Program are avoided on purpose (ids only) so other modules'
+// edits to those models do not conflict with this block.
+
+/// A meeting (2001-MTG-0001). programId null = General (town hall, all hands): no reference number, org-wide.
+model Meeting {
+  id          String            @id @default(cuid())
+  ref         String?           @unique
+  programId   String?
+  streamId    String?
+  title       String
+  category    String            @default("Internal") // Scrum Review Customer Steering Workshop Internal | Town Hall All Hands Leadership Training Celebration Other
+  customer    Boolean           @default(false) // customer users see only meetings flagged customer
+  start       DateTime // first occurrence, UTC
+  durationMin Int               @default(30)
+  /// NONE | DAILY | WEEKDAYS | WEEKLY | MONTHLY (rules in src/server/meetings/recurrence.ts)
+  recurFreq   String            @default("NONE")
+  recurEvery  Int               @default(1)
+  recurDays   Int[] // 0=Sun..6=Sat, WEEKLY only; empty = weekday of start
+  recurUntil  DateTime?
+  location    String?
+  moduleCodes String[]
+  tags        String[]
+  notes       String?
+  createdById String?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  attendees   MeetingAttendee[]
+  actions     MeetingAction[]
+
+  @@index([programId, start])
+}
+
+model MeetingAttendee {
+  meetingId String
+  userId    String
+  present   Boolean @default(false)
+  /// Optional invitee (Manas, 18 Dec): the invite is sent as OPT-PARTICIPANT instead of REQ-PARTICIPANT.
+  optional  Boolean @default(false)
+  meeting   Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@id([meetingId, userId])
+}
+
+/// An action from a meeting. "Create Task" turns it into a real Task (one master task table) linked back with
+/// TaskLink(MEETING); from then on its status is the task's status.
+model MeetingAction {
+  id        String    @id @default(cuid())
+  meetingId String
+  title     String
+  ownerId   String?
+  due       DateTime?
+  done      Boolean   @default(false)
+  taskId    String?   @unique
+  createdAt DateTime  @default(now())
+  meeting   Meeting   @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+}
+
+/// Notifications inbox; the same alert is pushed to the person's devices through Firebase (src/lib/notify.ts).
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  title     String
+  body      String?
+  url       String?
+  kind      String    @default("INFO") // INFO MEETING ACTION VAULT ACCESS ...
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, readAt])
+}
+
+/// Personal vault setup: PBKDF2 salt and an encrypted check value. The passphrase and the key never reach the server.
+model VaultKey {
+  userId     String   @id
+  salt       String // base64
+  iterations Int      @default(310000)
+  check      String // base64 AES-GCM of a fixed text: proves the passphrase on unlock, client side
+  checkIv    String
+  createdAt  DateTime @default(now())
+}
+
+/// Personal login, end-to-end encrypted in the browser (AES-256-GCM). Only ciphertext is stored; the label fields
+/// (system, host, folder) stay readable so the list can be searched and Change Due flagged.
+model VaultEntry {
+  id        String   @id @default(cuid())
+  userId    String
+  system    String
+  host      String?
+  folder    String?
+  cipher    String // base64 AES-GCM of {loginId, password, notes}
+  iv        String
+  changedAt DateTime @default(now())
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+/// Shared service accounts (RFC users, SFTP). Secret encrypted on the server with VAULT_SERVER_KEY; reveal needs an
+/// allowed role plus an emailed one-time code, and is audited.
+model ServiceAccount {
+  id          String    @id @default(cuid())
+  programId   String?
+  system      String
+  loginId     String
+  host        String?
+  cipher      String
+  iv          String
+  tag         String
+  revealRoles String[] // roles that may reveal; Admin always may
+  ownerId     String?
+  rotateBy    DateTime?
+  notes       String?
+  changedAt   DateTime  @default(now())
+}
+
+/// Team Access Register: who has which system login (no passwords). Status Active | Expiring | Requested | Not Needed | Remove.
+model AccessRegisterEntry {
+  id        String    @id @default(cuid())
+  programId String?
+  userId    String?
+  person    String
+  system    String
+  loginId   String?
+  status    String    @default("Active")
+  expiresOn DateTime?
+  note      String?
+  updatedAt DateTime  @updatedAt
+
+  @@unique([person, system])
+}
+
+/// Org-wide settings as JSON by key (e.g. "ai"). Secrets inside are encrypted with VAULT_SERVER_KEY.
+model AppSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+  updatedBy String?
+}
+
+/// Ask Pulse question log (Admin > AI Assistant) and per-day rate limit.
+model AskLog {
+  id        String   @id @default(cuid())
+  userId    String
+  question  String
+  provider  String
+  model     String?
+  refs      String[]
+  hidden    Int      @default(0)
+  ms        Int      @default(0)
+  ok        Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
