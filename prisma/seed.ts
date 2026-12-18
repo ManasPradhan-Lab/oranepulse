@@ -9,6 +9,7 @@ import { PrismaClient, Role, TaskStatus, TaskSide } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 import { formatRef, milestoneRef, PROJECT_TYPES, type RefCode } from "../src/lib/refs";
 
 const db = new PrismaClient();
@@ -247,8 +248,85 @@ async function main() {
       ],
     });
 
+  await seedDelivery(userIds);
+
   const n = await db.task.count();
   console.log(`Seeded 3 programs, ${n} tasks (${d.dev_object.length} RICEFW objects), ${d.gap.length} Gaps, ${d.dependency.length} dependencies, ${d.resource.length} resources, ${USERS.length} users.`);
+}
+
+// ---------------------------------------------------------------- M2 delivery records: refs, vault folders, escalation, sample FRD PDF
+async function seedDelivery(userIds: Record<string, string>) {
+  // FRD reference and the deliverables' program (older rows only knew their stream)
+  for (const f of await db.frd.findMany({ where: { ref: null }, include: { module: { include: { stream: { include: { program: true } } } } } }))
+    await db.frd.update({ where: { id: f.id }, data: { ref: `${f.module.stream.program.number}-FRD-${f.module.code}` } });
+  for (const x of await db.deliverable.findMany({ where: { programId: null, streamId: { not: null } }, include: { stream: true } }))
+    await db.deliverable.update({ where: { id: x.id }, data: { programId: x.stream!.programId } });
+  // Open items get 2001-DEC-001 ...
+  let dec = 0;
+  for (const o of await db.openItem.findMany({ where: { programId: EEP.id }, orderBy: { id: "asc" } }))
+    if (!o.ref) await db.openItem.update({ where: { id: o.id }, data: { ref: formatRef(EEP.number, "DEC", ++dec) } });
+    else dec++;
+  if (dec) await setSequence(EEP.id, "DEC", Math.max(dec + 1, (await db.sequence.findUnique({ where: { programId_code: { programId: EEP.id, code: "DEC" } } }))?.next ?? 1));
+
+  // Escalation matrix (the v1 default) for EEP
+  for (const [level, daysLate, notify] of [["L1", 0, "Module Lead"], ["L2", 14, "Program Manager + Customer Project Manager (CPM)"], ["L3", 30, "Delivery Head + Customer Sponsor"]] as const)
+    await db.escalationRule.upsert({ where: { programId_level: { programId: EEP.id, level } }, update: {}, create: { programId: EEP.id, level, daysLate, notify } });
+
+  // Vault folders
+  const folder = async (programId: string, vault: string, path: string[], internal = false) => {
+    let parentId: string | null = null;
+    for (const [i, name] of path.entries()) {
+      const found: { id: string } | null = await db.docFolder.findFirst({ where: { programId, vault, parentId, name } });
+      parentId = found ? found.id : (await db.docFolder.create({ data: { programId, vault, parentId, name, internal: internal && i === path.length - 1 } })).id;
+    }
+    return parentId!;
+  };
+  for (const p of [EEP.id, FMCG.id]) {
+    for (const f of [["Requirements"], ["Solution Documents"], ["Meeting Minutes"], ["Deliverables"], ["Training"]]) await folder(p, "PROJECT", f);
+    await folder(p, "PROJECT", ["Internal Working"], true);
+    for (const f of [["Contracts"], ["Invoices"], ["Contractor SOWs"]]) await folder(p, "FINANCIAL", f);
+  }
+
+  // A small sample FRD PDF so the preview works out of the box (written straight to UPLOAD_DIR, dev only).
+  const frd = await db.frd.findUnique({ where: { id: "FRD-PS" }, include: { gaps: { take: 3, orderBy: { gapCode: "asc" } } } });
+  if (frd && !frd.documentId) {
+    const lines = ["Functional Requirements: Project System (PS)", "2001-FRD-PS · Customer x Orane · SAMPLE", "", ...frd.gaps.map((g) => `${g.gapCode}  ${g.title.slice(0, 70)}`), "", "Sample file created by the dev seed."];
+    const pdf = samplePdf(lines);
+    const key = `${EEP.id}/docs/seed/FRD-PS-sample.pdf`;
+    const dir = path.resolve(process.env.UPLOAD_DIR || path.join(process.cwd(), "uploads"));
+    fs.mkdirSync(path.join(dir, path.dirname(key)), { recursive: true });
+    fs.writeFileSync(path.join(dir, key), pdf);
+    const folderId = await folder(EEP.id, "PROJECT", ["Requirements", "PS"]);
+    const seq = await db.sequence.upsert({ where: { programId_code: { programId: EEP.id, code: "DOC" } }, update: { next: { increment: 1 } }, create: { programId: EEP.id, code: "DOC", next: 2 } });
+    const doc = await db.document.create({
+      data: {
+        ref: formatRef(EEP.number, "DOC", seq.next - 1), programId: EEP.id, folderId, title: "2001-FRD-PS · PS functional requirements (FRD)", kind: "FRD",
+        linkedType: "FRD", linkedId: frd.id, currentVersion: 1, createdById: userIds.manas,
+        versions: { create: { version: 1, storageKey: key, fileName: "FRD-PS-sample.pdf", mime: "application/pdf", size: pdf.length, sha256: crypto.createHash("sha256").update(pdf).digest("hex"), uploadedById: userIds.manas, note: "Sample" } },
+      },
+    });
+    await db.frd.update({ where: { id: frd.id }, data: { documentId: doc.id, status: "SIGNED", version: "1.0", signedOn: day("2026-09-30"), signedBy: "Abebe Tadesse" } });
+  }
+}
+
+/** A one-page PDF with the given lines (Helvetica), built by hand so the seed needs no PDF library. */
+function samplePdf(lines: string[]): Buffer {
+  const esc = (t: string) => t.replace(/[^\x20-\x7e]/g, "-").replace(/([()\\])/g, "\\$1");
+  const text = lines.map((l, i) => `BT /F1 ${i === 0 ? 16 : 11} Tf 60 ${770 - i * 22} Td (${esc(l)}) Tj ET`).join("\n");
+  const objs = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Length ${Buffer.byteLength(text)} >>\nstream\n${text}\nendstream`,
+  ];
+  let out = "%PDF-1.4\n";
+  const offs: number[] = [];
+  objs.forEach((o, i) => { offs.push(Buffer.byteLength(out)); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = Buffer.byteLength(out);
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map((o) => String(o).padStart(10, "0") + " 00000 n \n").join("")}`;
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, "latin1");
 }
 
 main()

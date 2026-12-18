@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { formatDate } from "@/lib/dates";
-import { canOpenProgram } from "@/lib/permissions";
+import { canOpenProgram, roleIn } from "@/lib/permissions";
+import { DeliveryLinks } from "@/components/delivery/ui";
 import { rollup, rag, pct } from "@/lib/progress";
 import { Rag, Bar } from "@/components/Shell";
 
@@ -30,6 +31,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ code: 
       <div className="crumbs"><Link href="/programs">Programs</Link> › {p.code}</div>
       <h1>{p.number} · {p.name}</h1>
       <p className="muted">{p.customer?.name} · {p.portfolio.name} · As of {formatDate(asOf)}</p>
+      <DeliveryLinks code={p.code} role={roleIn(user, p.id)!} />
 
       <div className="tiles">
         <div className="tile"><label>Overall Progress</label><b>{pct(r.actual)}</b><span>Expected {pct(r.expected)}</span></div>
