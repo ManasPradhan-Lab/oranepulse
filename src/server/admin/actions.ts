@@ -10,6 +10,7 @@ import { audit } from "@/lib/audit";
 import { parseCsvRecords } from "@/lib/csv";
 import { ALL_ROLES, canEdit, isCustomer, ROLE_LABEL } from "@/lib/permissions";
 import { getAiSettings, MODELS, RECORD_TYPES, saveAiSettings, sealKey, type Provider, type RecordType } from "@/server/ask/settings";
+import { isTimeZone, saveOrgM6, saveProgramM6, type OrgM6, type ProgramM6 } from "@/server/settings/m6";
 
 async function requireAdmin() {
   const user = await requireUser();
@@ -114,4 +115,28 @@ export async function saveAi(form: FormData) {
   await saveAiSettings(next, admin.id);
   await audit("AI_SETTINGS_SAVED", { userId: admin.id, entity: "AppSetting", entityId: "ai", detail: { provider, model: next.model, keySet: !!key, keyCleared: form.get("clearKey") === "on" } });
   go("ai", "saved=1");
+}
+
+// ---------------------------------------------------------------- M6 settings (Admin > Settings)
+export async function saveOrgSettings(form: FormData) {
+  const admin = await requireAdmin();
+  const tz = String(form.get("generalTimeZone") ?? "");
+  const v: OrgM6 = { vaultUnlock: form.get("vaultUnlock") === "PASSPHRASE_AND_CODE" ? "PASSPHRASE_AND_CODE" : "PASSPHRASE", generalTimeZone: isTimeZone(tz) ? tz : "" };
+  await saveOrgM6(v, admin.id);
+  await audit("SETTINGS_SAVED", { userId: admin.id, entity: "AppSetting", entityId: "org:m6", detail: v });
+  go("settings", "saved=1");
+}
+
+export async function saveProgramSettings(form: FormData) {
+  const admin = await requireAdmin();
+  const programId = String(form.get("programId"));
+  if (!(await db.program.count({ where: { id: programId } }))) throw new Error("Program not found");
+  const tz = String(form.get("timeZone") ?? "");
+  const mode = String(form.get("actionTasks"));
+  const fb = String(form.get("fallbackModuleId") || "") || null;
+  const okModule = fb ? await db.module.count({ where: { id: fb, stream: { programId } } }) : 0;
+  const v: ProgramM6 = { timeZone: isTimeZone(tz) ? tz : "", actionTasks: mode === "WHEN_MODULE" || mode === "NEVER" ? mode : "ALWAYS", fallbackModuleId: okModule ? fb : null };
+  await saveProgramM6(programId, v, admin.id);
+  await audit("SETTINGS_SAVED", { userId: admin.id, entity: "AppSetting", entityId: `program:${programId}:m6`, detail: v });
+  go("settings", "saved=1");
 }

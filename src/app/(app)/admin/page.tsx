@@ -5,7 +5,8 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { formatDate } from "@/lib/dates";
 import { ALL_ROLES, AREA_LABEL, AREAS, canEdit, canView, isCustomer, level, ROLE_LABEL } from "@/lib/permissions";
-import { createUser, importUsers, removeMembership, saveAi, setMembership, updateUser } from "@/server/admin/actions";
+import { createUser, importUsers, removeMembership, saveAi, saveOrgSettings, saveProgramSettings, setMembership, updateUser } from "@/server/admin/actions";
+import { allProgramM6, orgM6, TIME_ZONES, tzLabel } from "@/server/settings/m6";
 import { getAiSettings, keyStatus, MODELS, RECORD_TYPES, TYPE_LABEL } from "@/server/ask/settings";
 import { pushConfigured } from "@/lib/push";
 import "@/styles/m6.css";
@@ -21,7 +22,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const user = await requireUser();
   if (!canView(user.orgRole, "ADMIN")) redirect("/");
   const editor = canEdit(user.orgRole, "ADMIN");
-  const tabs = [["users", "Users"], ["permissions", "Permission Matrix"], ["ai", "AI Assistant"], ["system", "System"], ["audit", "Audit Log"]] as const;
+  const tabs = [["users", "Users"], ["permissions", "Permission Matrix"], ["settings", "Settings"], ["ai", "AI Assistant"], ["system", "System"], ["audit", "Audit Log"]] as const;
   const tab = tabs.some(([k]) => k === sp.tab) ? sp.tab! : "users";
   const programs = await db.program.findMany({ select: { id: true, code: true, number: true, name: true }, orderBy: { number: "asc" } });
 
@@ -125,6 +126,56 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             <ul>{AREAS.map((a) => <li key={a}><b>{AREA_LABEL[a]}</b>: {LV_TEXT[level(preview, a)]}</li>)}</ul>
           </section>
         )}
+      </>
+    );
+  } else if (tab === "settings") {
+    const org = await orgM6();
+    const sets = await allProgramM6(programs.map((p) => p.id));
+    const modules = await db.module.findMany({ where: { stream: { programId: { in: programs.map((p) => p.id) } } }, select: { id: true, code: true, name: true, stream: { select: { programId: true } } }, orderBy: { code: "asc" } });
+    const tzOpts = (v: string) => [...new Set([...TIME_ZONES, v])].map((z) => <option key={z} value={z}>{tzLabel(z)}</option>);
+    body = (
+      <>
+        <section className="widget">
+          <header>Organisation</header>
+          <form action={saveOrgSettings} className="m6-form">
+            <label>Personal Vault Unlock</label>
+            <select name="vaultUnlock" defaultValue={org.vaultUnlock} disabled={!editor}>
+              <option value="PASSPHRASE">Passphrase Only (Default)</option>
+              <option value="PASSPHRASE_AND_CODE">Passphrase + Emailed Code</option>
+            </select>
+            <label>General Meetings Time Zone</label>
+            <select name="generalTimeZone" defaultValue={org.generalTimeZone} disabled={!editor}>{tzOpts(org.generalTimeZone)}</select>
+            <span />{editor && <div><button className="btn primary">Save</button></div>}
+          </form>
+          <p className="muted small">Town halls and other meetings with no program use this time zone. &quot;Local Office Time&quot; means 10:00 is 10:00 wherever the meeting is held, as in the prototype.</p>
+        </section>
+        <section className="widget">
+          <header>Per Program</header>
+          <table>
+            <thead><tr><th>Program</th><th>Meeting Time Zone</th><th>Meeting Actions Become Tasks</th><th>Tasks Without a Module Go To</th><th /></tr></thead>
+            <tbody>{programs.map((p) => {
+              const v = sets.get(p.id)!;
+              const fid = `ps-${p.id}`;
+              return (
+                <tr key={p.id}>
+                  <td><b>{p.number} · {p.code}</b><br /><span className="small muted">{p.name}</span><form id={fid} action={saveProgramSettings}><input type="hidden" name="programId" value={p.id} /></form></td>
+                  <td><select form={fid} name="timeZone" defaultValue={v.timeZone} disabled={!editor} className="m6-input">{tzOpts(v.timeZone)}</select></td>
+                  <td><select form={fid} name="actionTasks" defaultValue={v.actionTasks} disabled={!editor} className="m6-input">
+                    <option value="ALWAYS">Always, for the Owner (Default)</option>
+                    <option value="WHEN_MODULE">Only When the Meeting Has a Module</option>
+                    <option value="NEVER">Never (Create Task by Hand)</option>
+                  </select></td>
+                  <td><select form={fid} name="fallbackModuleId" defaultValue={v.fallbackModuleId ?? ""} disabled={!editor} className="m6-input">
+                    <option value="">General (Program Level)</option>
+                    {modules.filter((m) => m.stream.programId === p.id && m.code !== "GEN").map((m) => <option key={m.id} value={m.id}>{m.code} · {m.name}</option>)}
+                  </select></td>
+                  <td>{editor && <button form={fid} className="btn sm primary">Save</button>}</td>
+                </tr>
+              );
+            })}</tbody>
+          </table>
+          <p className="muted small">Every action lands on its owner&apos;s MyPulse as a task. When the meeting has modules, the task goes to the first one; otherwise to the module chosen here, or the program&apos;s General (Program Level) bucket. Actions from General meetings (no program) stay personal actions on the owner&apos;s MyPulse.</p>
+        </section>
       </>
     );
   } else if (tab === "ai") {

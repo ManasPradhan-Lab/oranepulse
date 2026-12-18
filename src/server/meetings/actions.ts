@@ -13,6 +13,7 @@ import { formatDate } from "@/lib/dates";
 import { canEdit, canEditItem, roleIn } from "@/lib/permissions";
 import { canCreateMeeting, meetingRights } from "./access";
 import { FREQS, recurText, timeOf, toIcs } from "./recurrence";
+import { actionModuleCode, programM6 } from "@/server/settings/m6";
 
 const iso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const isoOrEmpty = z.union([z.literal(""), iso]).optional().transform((s) => (s ? new Date(s + "T00:00:00Z") : null));
@@ -123,10 +124,26 @@ export async function saveAttendance(form: FormData) {
 
 const ActionIn = z.object({ meetingId: z.string(), title: z.string().trim().min(2, "Describe the action.").max(300), ownerId: z.string().optional(), due: isoOrEmpty });
 
-/** Module a meeting action's task goes to: the meeting's first module in its program. */
+/** Module a meeting action's task goes to, under the program setting (Admin > Settings): the meeting's first module,
+ *  the program's fallback module (setting "Always"), or none. */
 async function actionModule(programId: string, codes: string[]) {
-  if (!codes.length) return null;
-  return db.module.findFirst({ where: { code: codes[0], stream: { programId } }, select: { id: true } });
+  const set = await programM6(programId);
+  const which = actionModuleCode(set, codes);
+  if (which === "FIRST") return db.module.findFirst({ where: { code: codes[0], stream: { programId } }, select: { id: true } });
+  if (which === "FALLBACK") {
+    const chosen = set.fallbackModuleId ? await db.module.findFirst({ where: { id: set.fallbackModuleId, stream: { programId } }, select: { id: true } }) : null;
+    return chosen ?? generalModule(programId);
+  }
+  return null;
+}
+
+/** The program's "General (Program Level)" bucket for tasks that belong to no module (created on first use). */
+async function generalModule(programId: string) {
+  const found = await db.module.findFirst({ where: { code: "GEN", stream: { programId } }, select: { id: true } });
+  if (found) return found;
+  const stream = await db.stream.findFirst({ where: { programId }, orderBy: { id: "asc" }, select: { id: true } });
+  if (!stream) return null;
+  return db.module.upsert({ where: { id: `MOD-${programId}-GEN` }, update: {}, create: { id: `MOD-${programId}-GEN`, streamId: stream.id, code: "GEN", name: "General (Program Level)", weightPct: 0 }, select: { id: true } });
 }
 
 /** Creates the task for an action (one master task table) and links it to the meeting. */
@@ -242,7 +259,7 @@ export async function sendInvite(form: FormData) {
   const { m } = await load(user, id);
   const users = await db.user.findMany({ where: { id: { in: m.attendees.map((a) => a.userId) } }, select: { id: true, name: true, email: true } });
   const people = users.map((u) => ({ ...u, optional: !!m.attendees.find((a) => a.userId === u.id)?.optional }));
-  const ics = toIcs(m, people);
+  const ics = toIcs(m, people, (await programM6(m.programId)).timeZone);
   for (const p of people)
     await sendMail({ to: p.email, subject: `${m.ref ? `[${m.ref}] ` : ""}Invitation${p.optional ? " (Optional)" : ""}: ${m.title}`, text: `You are ${p.optional ? "an optional" : "a required"} attendee.\n${m.title}\n${formatDate(m.start)} ${timeOf(m.start)} (${m.durationMin} min) · ${recurText(m)}\n${m.location ?? ""}\n\nCalendar file:\n${ics}` });
   await audit("MEETING_INVITE_SENT", { userId: user.id, entity: "Meeting", entityId: id, detail: { to: people.length } });
