@@ -12,7 +12,7 @@ import { audit } from "@/lib/audit";
 import { nextRef } from "@/lib/refs";
 import { canOpenProgram, canSeeMoney, isCustomer, roleIn } from "@/lib/permissions";
 import { canAssessCr, canRaiseCr, crActions, STAGE_LABEL, type Stage } from "./change-board";
-import { crInclude, factsOf, totalsOf } from "./cr-data";
+import { crInclude, factsOf, limitsOf, totalsOf } from "./cr-data";
 import { fmtMoney } from "./money";
 
 const back = (path: string, e: string): never => redirect(`${path}?e=${encodeURIComponent(e)}`);
@@ -124,7 +124,7 @@ export async function moveCr(form: FormData) {
   const { user, c, role, path } = await load(String(form.get("id")));
   const to = String(form.get("to")) as Stage;
   const comment = String(form.get("comment") || "").trim().slice(0, 1000);
-  const facts = factsOf(c);
+  const facts = factsOf(c, await limitsOf(c.program));
   const act = crActions(facts, role).actions.find((a) => a.to === to);
   if (!act) throw new Error("Not allowed");
   if (to === "INTERNAL_APPROVAL" && !facts.estimated) back(path, c.pricing === "FIXED" ? "Enter the fixed price first." : "Add effort lines first.");
@@ -219,3 +219,4 @@ export async function moveCr(form: FormData) {
   revalidatePath("/change-board");
   redirect(`${path}?saved=1`);
 }
+

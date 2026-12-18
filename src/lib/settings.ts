@@ -20,6 +20,11 @@ export const SETTINGS = [
     options: [{ value: "PROGRAM_MGR", label: "Program Manager and Above" }, { value: "DELIVERY_MGR", label: "Delivery Manager and Above" }],
   },
   { key: "log.feedDays", module: "Project Log", type: "number", default: 7, min: 1, max: 31, label: "Days Shown In The Status Bar Feed" },
+  // AMS Change Board approval limits, in the program's currency. Empty = the default for that currency (src/server/ams/change-board.ts).
+  { key: "ams.crLimitDm", module: "Change Board", type: "number", default: null, min: 0, label: "CR Approval: Delivery Manager Up To", help: "Internal approval by price. Empty = default (INR 5 L, USD 6,000)." },
+  { key: "ams.crLimitPgm", module: "Change Board", type: "number", default: null, min: 0, label: "CR Approval: Program Manager Up To", help: "Above this the Portfolio Manager approves. Empty = default (INR 25 L, USD 30,000)." },
+  { key: "ams.crLimitCpm", module: "Change Board", type: "number", default: null, min: 0, label: "CR Approval: Customer PM (CPM) Up To", help: "Above this the Customer Sponsor approves. Empty = default (INR 10 L, USD 12,000)." },
+  { key: "ams.crMarginFloor", module: "Change Board", type: "number", default: 20, min: 0, max: 100, unit: "%", label: "CR Margin Floor", help: "Below this margin the Portfolio Manager always approves." },
 ] as const satisfies readonly SettingDef[];
 
 export type SettingKey = (typeof SETTINGS)[number]["key"];

@@ -5,6 +5,12 @@ export type Release = { version: string; date: string; title: string; changes: s
 
 export const VERSIONS: Release[] = [
   {
+    version: "Unreleased", date: "", title: "Next",
+    changes: [
+      "Change Board approval limits are per-program settings in the program's currency (Program Settings > Change Board).",
+    ],
+  },
+  {
     version: "1.0.0", date: "2026-12-18", title: "First live build",
     changes: [
       "Sign-in with password or email code, password reset, Request Access with approvals, permission matrix per program role.",

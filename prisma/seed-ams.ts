@@ -40,7 +40,7 @@ export async function seedAms(db: PrismaClient) {
   const contract = await db.amsContract.create({
     data: {
       id: "AMS-CON-EEP-GOLD", programId: AMS.id, name: "EEP AMS · Gold", slaTier: "Gold", model: "RESERVED_HOURS", reservedPerMonth: 400, carryForward: 36,
-      overageRate: 55, utcOffsetMin: 180, dayStart: "09:00", dayEnd: "18:00", workDays: [1, 2, 3, 4, 5], mailbox: "eep-ams@support.orane.example",
+      overageRate: (await db.program.findUniqueOrThrow({ where: { id: AMS.id }, select: { currency: true } })).currency === "INR" ? 4200 : 55, utcOffsetMin: 180, dayStart: "09:00", dayEnd: "18:00", workDays: [1, 2, 3, 4, 5], mailbox: "eep-ams@support.orane.example",
       slaPolicies: { create: DEFAULT_SLA.map((s) => ({ ...s })) },
       escalation: { create: DEFAULT_ESCALATION.map((e) => ({ ...e, contactRole: e.contactRole as Role | null })) },
     },
@@ -128,7 +128,10 @@ export async function seedAms(db: PrismaClient) {
   }
 
   // ---------------------------------------------------------------- Change Board
-  const usd = Object.fromEntries((await db.rateCard.findMany({ where: { currency: "USD" } })).map((r) => [r.role, r]));
+  // CRs are priced in the program's currency (both sample programs use the same one).
+  const cur = (await db.program.findUniqueOrThrow({ where: { id: EEP.id }, select: { currency: true } })).currency;
+  const rateOf = Object.fromEntries((await db.rateCard.findMany({ where: { currency: cur } })).map((r) => [r.role, r]));
+  const money = (inr: number, usdAmount: number) => (cur === "INR" ? inr : usdAmount);
   const FC = "SAP Functional Consultant", TC = "SAP Technical Consultant (ABAP)";
   const d = (daysAgo: number) => new Date(+now - daysAgo * 864e5);
   type A = { step: string; by: typeof manas; role: Role; decision?: string; daysAgo: number };
@@ -137,7 +140,7 @@ export async function seedAms(db: PrismaClient) {
     effort: [string, number][]; days?: number; impact?: string; source: string; sourceRef?: string; ticketId?: string; ms?: string; offAt?: string;
     co?: string; inv?: string; appr?: A[]; log: [number, string, string][]; by: string;
   }) {
-    const amount = o.pricing === "FIXED" ? o.fixed ?? 0 : o.effort.reduce((a, [r, h]) => a + h * Number(usd[r].billRate), 0);
+    const amount = o.pricing === "FIXED" ? o.fixed ?? 0 : o.effort.reduce((a, [r, h]) => a + h * Number(rateOf[r].billRate), 0);
     await db.changeRequest.create({
       data: {
         ref: formatRef(o.number, "CR", o.n), programId: o.programId, moduleId: `${o.programId === AMS.id ? "MOD-AMS-" : "MOD-"}${o.mod}`, milestoneId: o.ms ?? null,
@@ -145,7 +148,7 @@ export async function seedAms(db: PrismaClient) {
         offAtStage: o.offAt ?? null, billing: o.billing, pricing: o.pricing ?? "TM", fixedPrice: o.fixed ?? null, scheduleImpactDays: o.days ?? 0, impact: o.impact ?? null,
         changeOrderNo: o.co ?? null, changeOrderAt: o.co ? d(18) : null, invoiceNo: o.inv ?? null, invoiceAmount: o.inv ? amount : null, invoicedAt: o.inv ? d(3) : null,
         createdAt: d(o.log[0][0]),
-        efforts: { create: o.effort.map(([role, hours]) => ({ role, hours, costRate: usd[role].costRate, billRate: usd[role].billRate })) },
+        efforts: { create: o.effort.map(([role, hours]) => ({ role, hours, costRate: rateOf[role].costRate, billRate: rateOf[role].billRate })) },
         approvals: { create: (o.appr ?? []).map((a) => ({ step: a.step, approverRole: a.role, approverId: a.by.id, approverName: a.by.name, decision: a.decision ?? "APPROVED", at: d(a.daysAgo) })) },
         log: { create: o.log.map(([ago, who, text]) => ({ at: d(ago), who, text })) },
       },
@@ -156,14 +159,14 @@ export async function seedAms(db: PrismaClient) {
     appr: [{ step: "INTERNAL", by: arvind, role: "DELIVERY_MGR", daysAgo: 15 }], log: [[20, "Selam Bekele", "Requested by the customer"], [16, DM, "impact assessed: 96 h"], [15, DM, "approved internally"], [14, selam.name, "deferred · moved to the next budget year"]] });
   await cr({ programId: EEP.id, number: EEP.number, n: 18, title: "Asset revaluation report by region", reason: "Finance needs revaluation figures per region for the annual report.", mod: "FIN", stage: "CONTRACT_UPDATE", billing: "BILLABLE", effort: [[FC, 50], [TC, 30]], source: "CUSTOMER_REQUEST", by: "Abebe Tadesse", ms: "MS-SAP-M4",
     appr: [{ step: "INTERNAL", by: manas, role: "PROGRAM_MGR", daysAgo: 12 }, { step: "CUSTOMER", by: selam, role: "CUST_PM", daysAgo: 9 }], log: [[16, PM, "Raised"], [13, DM, "impact assessed: 80 h"], [12, PM, "approved internally"], [9, selam.name, "approved by the customer"]] });
-  await cr({ programId: EEP.id, number: EEP.number, n: 20, title: "Vendor evaluation report with weighted scoring", reason: "Procurement asked for a scorecard after go-live.", mod: "MM", stage: "INVOICED", billing: "BILLABLE", pricing: "FIXED", fixed: 5200, effort: [[FC, 40], [TC, 20]], source: "CUSTOMER_REQUEST", by: "EEP Procurement", ms: "MS-SAP-M3", co: "EEP-CO-05", inv: "INV-2001-0141",
+  await cr({ programId: EEP.id, number: EEP.number, n: 20, title: "Vendor evaluation report with weighted scoring", reason: "Procurement asked for a scorecard after go-live.", mod: "MM", stage: "INVOICED", billing: "BILLABLE", pricing: "FIXED", fixed: money(240000, 5200), effort: [[FC, 40], [TC, 20]], source: "CUSTOMER_REQUEST", by: "EEP Procurement", ms: "MS-SAP-M3", co: "EEP-CO-05", inv: "INV-2001-0141",
     appr: [{ step: "INTERNAL", by: arvind, role: "DELIVERY_MGR", daysAgo: 36 }, { step: "CUSTOMER", by: selam, role: "CUST_PM", daysAgo: 30 }, { step: "ACCEPTANCE", by: selam, role: "CUST_PM", decision: "ACCEPTED", daysAgo: 6 }],
     log: [[43, "Selam Bekele", "Requested by the customer"], [40, DM, "impact assessed: 60 h, fixed price"], [36, DM, "approved internally"], [30, selam.name, "approved by the customer"], [28, PM, "change order EEP-CO-05 recorded"], [6, selam.name, "accepted"], [3, PM, "invoice INV-2001-0141 raised"]] });
   await cr({ programId: EEP.id, number: EEP.number, n: 21, title: "Payroll report: overtime by cost centre", reason: "HR wants overtime split by cost centre each month.", mod: "HCM", stage: "CUSTOMER_APPROVAL", billing: "BILLABLE", effort: [[FC, 70], [TC, 50]], days: 14, impact: "HCM reporting release moves two weeks.", source: "CUSTOMER_REQUEST", by: "EEP HR", ms: "MS-SAP-M5",
     appr: [{ step: "INTERNAL", by: manas, role: "PROGRAM_MGR", daysAgo: 3 }], log: [[8, "Selam Bekele", "Requested by the customer"], [5, DM, "impact assessed: 120 h, +14 days"], [3, PM, "approved internally"]] });
   await cr({ programId: EEP.id, number: EEP.number, n: 22, title: "Pallet label printing for new warehouse zone", reason: "New zone needs SSCC labels on the RF flow.", mod: "EWM", stage: "CUSTOMER_ACCEPTANCE", billing: "BILLABLE", effort: [[TC, 48]], source: "CUSTOMER_REQUEST", by: "EEP Logistics", ms: "MS-SAP-M3", co: "EEP-CO-06",
     appr: [{ step: "INTERNAL", by: arvind, role: "DELIVERY_MGR", daysAgo: 22 }, { step: "CUSTOMER", by: selam, role: "CUST_PM", daysAgo: 19 }], log: [[26, "Selam Bekele", "Requested by the customer"], [23, DM, "impact assessed: 48 h"], [22, DM, "approved internally"], [19, selam.name, "approved by the customer"], [17, PM, "change order EEP-CO-06 recorded"], [2, DM, "delivered; customer acceptance requested"]] });
-  await cr({ programId: EEP.id, number: EEP.number, n: 26, title: "Mobile push notifications for asset inspections", reason: "Field teams miss inspection due dates.", mod: "EAM", stage: "INTERNAL_APPROVAL", billing: "BILLABLE", pricing: "FIXED", fixed: 32000, effort: [[FC, 60], [TC, 100]], days: 10, impact: "Adds about 2 weeks to the EAM mobile release.", source: "CUSTOMER_REQUEST", by: "EEP Asset Team", ms: "MS-SAP-M5",
+  await cr({ programId: EEP.id, number: EEP.number, n: 26, title: "Mobile push notifications for asset inspections", reason: "Field teams miss inspection due dates.", mod: "EAM", stage: "INTERNAL_APPROVAL", billing: "BILLABLE", pricing: "FIXED", fixed: money(650000, 32000), effort: [[FC, 60], [TC, 100]], days: 10, impact: "Adds about 2 weeks to the EAM mobile release.", source: "CUSTOMER_REQUEST", by: "EEP Asset Team", ms: "MS-SAP-M5",
     log: [[7, "Selam Bekele", "Requested by the customer"], [3, DM, "impact assessed: 160 h, fixed price, +10 days; sent for internal approval"]] });
   // AMS CRs: one converted from a ticket and waiting for the customer, one just raised.
   const release = ams[11];
