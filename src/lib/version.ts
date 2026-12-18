@@ -15,6 +15,10 @@ export const VERSIONS: Release[] = [
       "Admin > Settings: personal vault unlock (Passphrase, or Passphrase + Emailed Code) and the time zone of General meetings.",
     version: "Unreleased", date: "", title: "Next release",
       "Delivery settings per program: whether Program Managers edit Gaps, whether customers see risks, whether Internal folders are hidden, and the days assumed when a dependency has no Needed By date.",
+      "P&L: employee overhead per FTE and company overhead (% or fixed per month) added to cost and margin; standard values until changed.",
+      "Program Settings › Finance: earned value method, forecast cost method, overheads on or off, overhead rates and forecast window per program.",
+      "MyPulse lists your open General meeting (town hall) actions that are not tasks yet.",
+      "Dashboards, P&L and reports follow the Paper White theme; dependency, risk and requirement links open the record.",
     ],
   },
   {

@@ -8,7 +8,7 @@ import { href } from "@/lib/insight/links";
 import { Tile, Widget, ProgramTable, StatusDonut, portfolioProgress, delta } from "../blocks";
 import { Donut, C } from "../charts";
 
-const SEV = [{ k: "Critical", color: "#AE2E24" }, { k: "High", color: C.red }, { k: "Medium", color: C.amber }, { k: "Low", color: C.green }];
+const SEV = [{ k: "Critical", color: C.dark }, { k: "High", color: C.red }, { k: "Medium", color: C.amber }, { k: "Low", color: C.green }];
 
 export function Executive({ S }: { S: ProgramStat[] }) {
   const money = S.some((s) => s.money);

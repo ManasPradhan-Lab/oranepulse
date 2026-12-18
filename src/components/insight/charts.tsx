@@ -2,8 +2,9 @@
 // dashed baseline, amber forecast, red TODAY line. Every chart has an aria-label and per-point <title> tooltips.
 import Link from "next/link";
 
-const GRID = "#EBECF0", AXIS = "#626F86";
-export const C = { actual: "#00A3E4", baseline: "#8590A2", forecast: "#E2B203", cost: "#E34935", green: "#22A06B", amber: "#E2B203", red: "#E34935", blue: "#0073B1", purple: "#6E5DC6", grey: "#DCDFE4" };
+// Theme tokens only (Paper White remaps them); SVG colours go through style so CSS variables resolve.
+const GRID = "var(--row)", AXIS = "var(--muted)";
+export const C = { actual: "var(--brand)", baseline: "var(--n)", forecast: "var(--a)", cost: "var(--r)", green: "var(--g)", amber: "var(--a)", red: "var(--r)", blue: "var(--link)", purple: "var(--c-purple)", grey: "var(--row)", light: "var(--c-light)", dark: "var(--c-dark)" };
 
 export type Series = { label: string; color: string; values: (number | null)[]; dash?: boolean; width?: number };
 
@@ -25,14 +26,14 @@ export function LineChart({ cats, series, todayIndex, yFmt = (v) => `${Math.roun
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={label}>
         {[0, 0.25, 0.5, 0.75, 1].map((f) => (
           <g key={f}>
-            <line x1={L} x2={W - 10} y1={py(mx * f)} y2={py(mx * f)} stroke={GRID} />
-            <text x={L - 6} y={py(mx * f) + 4} fontSize="10" textAnchor="end" fill={AXIS}>{yFmt(mx * f)}</text>
+            <line x1={L} x2={W - 10} y1={py(mx * f)} y2={py(mx * f)} style={{ stroke: GRID }} />
+            <text x={L - 6} y={py(mx * f) + 4} fontSize="10" textAnchor="end" style={{ fill: AXIS }}>{yFmt(mx * f)}</text>
           </g>
         ))}
-        {cats.map((c, i) => (i % step === 0 || i === cats.length - 1 ? <text key={i} x={px(i)} y={H - 6} fontSize="10" textAnchor="middle" fill={AXIS}>{c}</text> : null))}
+        {cats.map((c, i) => (i % step === 0 || i === cats.length - 1 ? <text key={i} x={px(i)} y={H - 6} fontSize="10" textAnchor="middle" style={{ fill: AXIS }}>{c}</text> : null))}
         {series.map((s) => (
           <g key={s.label}>
-            <path d={path(s.values)} fill="none" stroke={s.color} strokeWidth={s.width ?? 2} strokeDasharray={s.dash ? "5 4" : undefined} />
+            <path d={path(s.values)} fill="none" style={{ stroke: s.color }} strokeWidth={s.width ?? 2} strokeDasharray={s.dash ? "5 4" : undefined} />
             {s.values.map((v, i) => (v == null ? null : (
               <circle key={i} cx={px(i)} cy={py(v)} r="5" fill="transparent"><title>{`${s.label} · ${cats[i]}: ${yFmt(v)}`}</title></circle>
             )))}
@@ -40,8 +41,8 @@ export function LineChart({ cats, series, todayIndex, yFmt = (v) => `${Math.roun
         ))}
         {todayIndex != null && todayIndex >= 0 && (
           <g>
-            <line x1={px(todayIndex)} x2={px(todayIndex)} y1={T} y2={H - B} stroke={C.red} strokeDasharray="3 3" />
-            <text x={px(todayIndex) + 4} y={T + 8} fontSize="10" fill={C.red}>TODAY</text>
+            <line x1={px(todayIndex)} x2={px(todayIndex)} y1={T} y2={H - B} style={{ stroke: C.red }} strokeDasharray="3 3" />
+            <text x={px(todayIndex) + 4} y={T + 8} fontSize="10" style={{ fill: C.red }}>TODAY</text>
           </g>
         )}
       </svg>
@@ -80,9 +81,9 @@ export function Donut({ parts, center, label }: { parts: Part[]; center: string;
   return (
     <div className="donut">
       <svg viewBox="0 0 128 128" width="128" height="128" role="img" aria-label={label}>
-        {segs.map(({ d, p }) => <path key={p.label} d={d} fill={p.color}><title>{`${p.label}: ${p.value}`}</title></path>)}
+        {segs.map(({ d, p }) => <path key={p.label} d={d} style={{ fill: p.color }}><title>{`${p.label}: ${p.value}`}</title></path>)}
         <text x="64" y="62" textAnchor="middle" fontSize="16" fontWeight="600" fill="currentColor">{center}</text>
-        <text x="64" y="78" textAnchor="middle" fontSize="9" fill={AXIS}>{label}</text>
+        <text x="64" y="78" textAnchor="middle" fontSize="9" style={{ fill: AXIS }}>{label}</text>
       </svg>
       <div className="donut-legend">
         {parts.map((p) => {
@@ -104,17 +105,17 @@ export function Columns({ cats, series, fmt, label }: { cats: string[]; series: 
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={label}>
         {[0, 0.5, 1].map((f) => (
           <g key={f}>
-            <line x1="56" x2={W} y1={H - 22 - f * (H - 40)} y2={H - 22 - f * (H - 40)} stroke={GRID} />
-            <text x="52" y={H - 18 - f * (H - 40)} fontSize="10" textAnchor="end" fill={AXIS}>{fmt(mx * f)}</text>
+            <line x1="56" x2={W} y1={H - 22 - f * (H - 40)} y2={H - 22 - f * (H - 40)} style={{ stroke: GRID }} />
+            <text x="52" y={H - 18 - f * (H - 40)} fontSize="10" textAnchor="end" style={{ fill: AXIS }}>{fmt(mx * f)}</text>
           </g>
         ))}
         {cats.map((c, i) => (
           <g key={i}>
             {series.map((s, j) => {
               const h = (s.values[i] / mx) * (H - 40);
-              return <rect key={s.label} x={60 + i * bw + j * w + w / 2} y={H - 22 - h} width={Math.max(1, w - 2)} height={h} fill={s.color}><title>{`${s.label} · ${c}: ${fmt(s.values[i])}`}</title></rect>;
+              return <rect key={s.label} x={60 + i * bw + j * w + w / 2} y={H - 22 - h} width={Math.max(1, w - 2)} height={h} style={{ fill: s.color }}><title>{`${s.label} · ${c}: ${fmt(s.values[i])}`}</title></rect>;
             })}
-            <text x={60 + i * bw + bw / 2} y={H - 6} fontSize="10" textAnchor="middle" fill={AXIS}>{c}</text>
+            <text x={60 + i * bw + bw / 2} y={H - 6} fontSize="10" textAnchor="middle" style={{ fill: AXIS }}>{c}</text>
           </g>
         ))}
       </svg>

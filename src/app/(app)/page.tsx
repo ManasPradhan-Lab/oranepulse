@@ -37,6 +37,8 @@ export default async function MyPulse() {
         orderBy: { plannedEnd: "asc" }, take: 12,
       })
     : [];
+  // Personal actions from General meetings (town halls, no program): not tasks, so they are listed here (M6).
+  const actions = await db.meetingAction.findMany({ where: { ownerId: user.id, done: false, taskId: null }, include: { meeting: { select: { id: true, title: true, ref: true } } }, orderBy: [{ due: "asc" }, { createdAt: "asc" }], take: 30 });
   const inbox = await inboxFor(user, now);
   const favorites = await db.favorite.findMany({ where: { userId: user.id }, orderBy: { label: "asc" } });
 
@@ -50,7 +52,7 @@ export default async function MyPulse() {
         <Tile label="Overdue" v={n("OVERDUE")} sub="past planned end" bad={n("OVERDUE") > 0} />
         <Tile label="Due Today" v={n("TODAY")} sub="planned end today" />
         <Tile label="Due This Week" v={n("WEEK")} sub="next 7 days" />
-        <Tile label="In Progress" v={n("IN_PROGRESS")} sub={`${mine.filter((t) => t.status !== "COMPLETE").length} open in total`} />
+        <Tile label="In Progress" v={n("IN_PROGRESS")} sub={`${mine.filter((t) => t.status !== "COMPLETE").length} open tasks${actions.length ? ` · ${actions.length} meeting actions` : ""}`} />
         <Tile label="Inbox" v={inbox.length} sub={`${inbox.filter((i) => i.kind === "Approval").length} approvals waiting`} />
       </div>
 
@@ -81,6 +83,22 @@ export default async function MyPulse() {
               );
             })}
           </section>
+          {actions.length > 0 && (
+            <section className="widget">
+              <header>My Meeting Actions <span className="muted">({actions.length}, from General meetings)</span></header>
+              <table>
+                <tbody>
+                  {actions.map((x) => (
+                    <tr key={x.id}>
+                      <td><Link href={`/meetings/${x.meeting.id}#actions`}>{x.title}</Link><div className="muted small">{x.meeting.ref ? `${x.meeting.ref} · ` : ""}{x.meeting.title}</div></td>
+                      <td className={`nw ${x.due && x.due < now ? "late-text" : ""}`}>{x.due ? formatDate(x.due) : "No due date"}</td>
+                      <td>{x.due && x.due < now ? <Lozenge s="LATE" /> : <Lozenge s="NOT_STARTED" />}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
           {isMgr && (
             <section className="widget">
               <header>Team Lines Past Due <span className="muted">(oldest first)</span></header>

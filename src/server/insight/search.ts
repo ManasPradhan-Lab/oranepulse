@@ -39,7 +39,7 @@ export async function search(user: CurrentUser, raw: string): Promise<{ groups: 
     { group: "Programs", hits: progs.map((p) => ({ title: `${p.number} · ${p.name}`, sub: p.code, href: href.program(p.code) })) },
     { group: "Tasks", hits: tasks.map((t) => ({ title: `${t.ref ?? ""} · ${t.title}`, sub: `${codeOf.get(t.module.stream.programId)} ${t.module.code}${t.ownerName ? " · " + t.ownerName : ""}`, href: href.task(t.id) })) },
     { group: "Milestones", hits: ms.map((m) => ({ title: `${m.ref ?? m.code} · ${m.name}`, sub: codeOf.get(m.programId) ?? "", href: href.milestone(codeOf.get(m.programId)!, m.id) })) },
-    { group: "Requirements", hits: gaps.map((g) => ({ title: `${g.gapCode} · ${g.title}`, sub: `${codeOf.get(g.frd.module.stream.programId)} ${g.frd.module.code} · ${g.stage.replace(/_/g, " ")}`, href: href.program(codeOf.get(g.frd.module.stream.programId)!) + "#requirements" })) },
+    { group: "Requirements", hits: gaps.map((g) => ({ title: `${g.gapCode} · ${g.title}`, sub: `${codeOf.get(g.frd.module.stream.programId)} ${g.frd.module.code} · ${g.stage.replace(/_/g, " ")}`, href: href.gap(codeOf.get(g.frd.module.stream.programId)!, g.id) })) },
     { group: "Dependencies", hits: deps.map((d) => ({ title: `${d.ref ?? ""} · ${depTitle(d)}`.slice(0, 140), sub: `${codeOf.get(d.programId)} · ${d.status}${d.ownerSide ? " · " + d.ownerSide : ""}`, href: href.dependency(codeOf.get(d.programId)!, d.id) })) },
     { group: "Risks", hits: risks.map((r) => ({ title: `${r.ref ?? ""} · ${r.title}`, sub: `${codeOf.get(r.programId)} · ${r.severity ?? ""} · ${r.status}`, href: href.risk(codeOf.get(r.programId)!, r.id) })) },
     { group: "People", hits: people.map((u) => ({ title: u.name, sub: u.title ?? "", href: href.person(u.id, u.name) })) },

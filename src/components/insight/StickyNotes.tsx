@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { addNote, deleteNote } from "@/server/insight/actions";
 
 export type Note = { id: string; text: string; color: string; page: string | null; createdAt: string };
-const COLORS: Record<string, string> = { y: "#FFF4B3", b: "#D6EEFF", g: "#D3F5E3", p: "#F1E3FF" };
+const COLORS: Record<string, string> = { y: "var(--note-y)", b: "var(--note-b)", g: "var(--note-g)", p: "var(--note-p)" };
 const when = (s: string) => new Date(s).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 
 export function StickyNotes({ initial }: { initial: Note[] }) {

@@ -77,6 +77,25 @@ export const SETTINGS = [
     label: "Days To Assume When A Dependency Has No Needed By Date",
     help: "Such a dependency is treated as due this many days after it was raised (shown as est.) for days late and escalation.",
   },
+  // ---- Finance (M5 Insight: P&L, dashboards). Money settings; the P&L reads them with getSetting.
+  {
+    key: "finance.evMethod", module: "Finance", type: "select", default: "AUTO", label: "Earned Value Method",
+    help: "Standard: contract value × % complete for projects, fees due to date for AMS.",
+    options: [{ value: "AUTO", label: "Standard (by program type)" }, { value: "PROGRESS", label: "Contract Value × % Complete" }, { value: "FEES_DUE", label: "Billing Due To Date" }, { value: "BILLED", label: "Invoiced or Paid To Date" }],
+  },
+  {
+    key: "finance.eacMethod", module: "Finance", type: "select", default: "CPI", label: "Forecast Cost at Completion",
+    options: [{ value: "CPI", label: "Budget ÷ Cost Performance (Standard)" }, { value: "LINEAR", label: "Actual Cost ÷ % Complete" }],
+  },
+  { key: "finance.includeOverheads", module: "Finance", type: "bool", default: true, label: "Add Overheads To Cost", help: "Off = direct cost lines only." },
+  { key: "finance.overheadPerEmployee", module: "Finance", type: "number", default: null, min: 0, unit: "per FTE per month", label: "Overhead per Employee", help: "Seat, laptop, IT, admin. Empty = standard (₹15,000 or $250 per FTE month)." },
+  {
+    key: "finance.companyOverheadMode", module: "Finance", type: "select", default: "PCT", label: "Company Overhead",
+    options: [{ value: "PCT", label: "% of Direct Cost + Employee Overhead" }, { value: "FIXED", label: "Fixed Amount per Month" }],
+  },
+  { key: "finance.companyOverheadPct", module: "Finance", type: "number", default: 12, min: 0, max: 100, unit: "%", label: "Company Overhead %" },
+  { key: "finance.companyOverheadFixed", module: "Finance", type: "number", default: null, min: 0, unit: "per month", label: "Company Overhead per Month (If Fixed)" },
+  { key: "finance.forecastWindowDays", module: "Finance", type: "number", default: 90, min: 14, max: 365, unit: "days", label: "Forecast Finish Uses The Last" },
 ] as const satisfies readonly SettingDef[];
 
 export type SettingKey = (typeof SETTINGS)[number]["key"];

@@ -9,7 +9,7 @@ import { Tile, Widget, PipelineCards, PipelineLines, portfolioProgress, delta } 
 import { LineChart, HBars, C } from "../charts";
 import { moneyTotals } from "./Cfo";
 
-const PALETTE = ["#00A3E4", "#6E5DC6", "#22A06B", "#E2B203", "#E34935", "#0073B1"];
+const PALETTE = [C.actual, C.purple, C.green, C.amber, C.red, C.blue];
 
 export async function CeoExecution({ S }: { S: ProgramStat[] }) {
   const g = portfolioProgress(S);
@@ -18,7 +18,7 @@ export async function CeoExecution({ S }: { S: ProgramStat[] }) {
   const dates = monthEnds(addMonths(monthStart(today), -9), addMonths(monthStart(today), 6));
   const rows = S.map((s) => {
     const sn = snaps.filter((x) => x.programId === s.p.id);
-    const fc = progressForecast(dates, sn, s.asOf, s.r.actual);
+    const fc = progressForecast(dates, sn, s.asOf, s.r.actual, s.forecastWindowDays);
     const end = s.tasks.reduce<Date | null>((m, t) => (t.plannedEnd && (!m || t.plannedEnd > m) ? t.plannedEnd : m), null);
     const slip = fc.finish && end ? daysBetween(end, fc.finish) : null;
     return { s, sn, fc, end, slip };
