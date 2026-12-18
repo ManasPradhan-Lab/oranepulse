@@ -43,17 +43,20 @@ export const BILLING_LABEL: Record<string, string> = {
 export const PRICING_LABEL: Record<string, string> = { TM: "Time and Material", FIXED: "Fixed Price" };
 
 /**
- * Approval limits (SAMPLE values from the AMS prototype, to confirm with Manas): internal ≤ 5 L Delivery Manager,
- * ≤ 25 L Program Manager, above Portfolio Manager; margin below 20% always Portfolio Manager; customer ≤ 10 L CPM,
- * above Customer Sponsor. INR figures are Manas's; USD figures are rough equivalents.
+ * Approval limits are a per-program setting (Manas, 18 Dec: "keep a setting on a project"), in the program's own
+ * currency (Program Settings: ams.crLimitDm, ams.crLimitPgm, ams.crLimitCpm, ams.crMarginFloor). These defaults
+ * apply to any value a program has not set: internal
+ * ≤ 5 L Delivery Manager, ≤ 25 L Program Manager, above Portfolio Manager; margin below 20% always Portfolio Manager;
+ * customer ≤ 10 L CPM, above Customer Sponsor. INR figures are Manas's; other currencies are rough equivalents.
  */
-export const LIMITS: Record<string, { dm: number; pgm: number; cpm: number }> = {
+export type Limits = { dm: number; pgm: number; cpm: number; marginFloor: number };
+export const DEFAULT_LIMITS: Record<string, Omit<Limits, "marginFloor">> = {
   INR: { dm: 500_000, pgm: 2_500_000, cpm: 1_000_000 },
   USD: { dm: 6_000, pgm: 30_000, cpm: 12_000 },
   EUR: { dm: 5_500, pgm: 27_500, cpm: 11_000 },
 };
-export const MARGIN_FLOOR = 20;
-const limitsFor = (cur: string) => LIMITS[cur] ?? LIMITS.USD;
+export const DEFAULT_MARGIN_FLOOR = 20;
+export const defaultLimits = (currency: string): Limits => ({ ...(DEFAULT_LIMITS[currency] ?? DEFAULT_LIMITS.USD), marginFloor: DEFAULT_MARGIN_FLOOR });
 
 const RANK: Partial<Record<Role, number>> = { DELIVERY_MGR: 1, PROGRAM_MGR: 2, PORTFOLIO_MGR: 3, CEO: 4, ADMIN: 4, CUST_PM: 1, CUST_SPONSOR: 2 };
 
@@ -70,13 +73,12 @@ export function crTotals(efforts: Effort[], pricing: string, fixedPrice: number 
   return { hours, cost, price, margin };
 }
 
-export function internalApprover(price: number, margin: number | null, currency: string): Role {
-  const L = limitsFor(currency);
-  if (margin != null && margin < MARGIN_FLOOR) return "PORTFOLIO_MGR";
+export function internalApprover(price: number, margin: number | null, L: Limits): Role {
+  if (margin != null && margin < L.marginFloor) return "PORTFOLIO_MGR";
   return price <= L.dm ? "DELIVERY_MGR" : price <= L.pgm ? "PROGRAM_MGR" : "PORTFOLIO_MGR";
 }
-export function customerApprover(price: number, currency: string): Role {
-  return price <= limitsFor(currency).cpm ? "CUST_PM" : "CUST_SPONSOR";
+export function customerApprover(price: number, L: Limits): Role {
+  return price <= L.cpm ? "CUST_PM" : "CUST_SPONSOR";
 }
 /** Does `role` reach the required approver? Internal roles never approve for the customer and the other way round. */
 export function meets(role: Role, required: Role): boolean {
@@ -90,7 +92,7 @@ export const afterCustomerApproval = (billing: string): Stage => (billing === "B
 export const afterAcceptance = (billing: string): Stage => (billing === "BILLABLE" ? "INVOICED" : "CLOSED");
 
 export type CrAction = { to: Stage; label: string; primary?: boolean; kind?: "CHANGE_ORDER" };
-export type CrFacts = { stage: string; billing: string; price: number; margin: number | null; currency: string; estimated: boolean };
+export type CrFacts = { stage: string; billing: string; price: number; margin: number | null; limits: Limits; estimated: boolean };
 
 /** May raise or move CRs on Orane's side: anyone internal who approves CRs, plus Module Leads. */
 const oraneWorker = (r: Role) => !isCustomer(r) && (canApprove(r, "CHANGE_REQUESTS") || r === "MODULE_LEAD");
@@ -111,13 +113,13 @@ export function crActions(cr: CrFacts, role: Role): { actions: CrAction[]; notes
       if (orane && !cr.estimated) notes.push("Add effort lines (or a fixed price) before submitting.");
       break;
     case "INTERNAL_APPROVAL": {
-      const q = internalApprover(cr.price, cr.margin, cr.currency);
+      const q = internalApprover(cr.price, cr.margin, cr.limits);
       if (meets(role, q)) A.push({ to: "CUSTOMER_APPROVAL", label: "Approve and Send to Customer", primary: true }, { to: "IMPACT_ASSESSMENT", label: "Send Back" }, { to: "REJECTED", label: "Reject" });
-      notes.push(`Needs ${APPROVER_LABEL[q]}${cr.margin != null && cr.margin < MARGIN_FLOOR && !cust ? ` because the margin is below the ${MARGIN_FLOOR}% floor` : ""}.`);
+      notes.push(`Needs ${APPROVER_LABEL[q]}${cr.margin != null && cr.margin < cr.limits.marginFloor && !cust ? ` because the margin is below the ${cr.limits.marginFloor}% floor` : ""}.`);
       break;
     }
     case "CUSTOMER_APPROVAL": {
-      const q = customerApprover(cr.price, cr.currency);
+      const q = customerApprover(cr.price, cr.limits);
       const next = afterCustomerApproval(cr.billing);
       if (cust && meets(role, q)) A.push({ to: next, label: "Approve Change", primary: true }, { to: "DEFERRED", label: "Defer" }, { to: "REJECTED", label: "Reject" });
       else if (fin) A.push({ to: next, label: "Record Customer Approval (Email or Signed Form)" });
@@ -158,3 +160,4 @@ export const APPROVER_LABEL: Partial<Record<Role, string>> = {
 export const canRaiseCr = (r: Role) => canView(r, "CHANGE_REQUESTS") && (isCustomer(r) ? canApprove(r, "CHANGE_REQUESTS") : oraneWorker(r));
 /** Who may edit the impact assessment (Draft and Impact Assessment stages). */
 export const canAssessCr = (r: Role) => oraneWorker(r);
+

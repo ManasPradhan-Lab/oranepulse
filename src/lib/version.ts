@@ -8,6 +8,7 @@ export const VERSIONS: Release[] = [
     version: "Unreleased", date: "", title: "Next",
     changes: [
       "Plan Grid: the program's master task sheet with module and stream views, saved views (private or shared), Excel-style editing, paste from Excel, fill down, add rows and sections, indent, sort and a milestone progress strip.",
+      "Change Board approval limits are per-program settings in the program's currency (Program Settings > Change Board).",
       "Meetings: time zone per program (Local Office Time by default) used in invites and minutes; meeting actions become tasks for their owner even without a module (Manas), with Only With a Module and Never as options; settings live in Program Settings.",
       "Admin > Settings: personal vault unlock (Passphrase, or Passphrase + Emailed Code) and the time zone of General meetings.",
     ],
