@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { isGeneralManagement } from "@/server/people/generalManagement";
 import { audit } from "@/lib/audit";
 import { allocationError, parseCsv, utcDate } from "@/lib/people";
 import { parseDateInput, isoDate } from "@/lib/dates";
@@ -60,7 +61,7 @@ export async function importResources(form: FormData) {
         const prog = await db.program.findUnique({ where: { number: pno } });
         const pct = Number(get(r, "Allocation %") || 100);
         if (!prog) { errors.push(`Row ${i + 2}: no program ${pno}.`); continue; }
-        const err = allocationError(await db.allocation.findMany({ where: { resourceId: id } }), prog.id, pct);
+        const err = allocationError(await db.allocation.findMany({ where: { resourceId: id } }), prog.id, pct, await isGeneralManagement(id));
         if (err) { errors.push(`Row ${i + 2} (${name}): ${err}`); continue; }
         const mod = get(r, "Module Code") ? await db.module.findFirst({ where: { code: get(r, "Module Code"), stream: { programId: prog.id } } }) : null;
         const projectRole = get(r, "Project Role") || undefined;

@@ -65,17 +65,21 @@ async function stats() {
     db.timesheet.count({ where: { status: "PM_APPROVED" } }),
     db.resourceRequest.findMany({ where: { status: "FILLED", filledAt: { not: null } } }),
   ]);
-  const booked = people.map((p) => p.allocations.reduce((a, x) => a + x.pct, 0));
-  const bench = people.filter((p) => p.status === "BENCH" || p.allocations.length === 0);
+  // General Management (company overhead, all programs) is neither billable nor on the bench.
+  const gm = people.filter((p) => p.generalManagement);
+  const delivery = people.filter((p) => !p.generalManagement);
+  const booked = delivery.map((p) => p.allocations.reduce((a, x) => a + x.pct, 0));
+  const bench = delivery.filter((p) => p.status === "BENCH" || p.allocations.length === 0);
   const tat = filled.length ? Math.round(filled.reduce((a, q) => a + (q.filledAt!.getTime() - q.createdAt.getTime()) / 864e5, 0) / filled.length) : null;
   const qStart = new Date(Date.UTC(new Date().getUTCFullYear(), Math.floor(new Date().getUTCMonth() / 3) * 3, 1));
   const hired = await db.candidate.count({ where: { stage: "JOINED", updatedAt: { gte: qStart } } });
-  return { people, reqs, cands, tgt: tgt ?? { quarter: "This Quarter", hires: 12, tatDays: 35, utilPct: 85, benchPct: 5 }, toVerify, util: utilisation(booked), bench, tat, hired };
+  return { people, reqs, cands, tgt: tgt ?? { quarter: "This Quarter", hires: 12, tatDays: 35, utilPct: 85, benchPct: 5 }, toVerify, util: utilisation(booked), bench, gm, tat, hired };
 }
 
 async function Dash({ money }: { money: boolean }) {
   const s = await stats();
   const cost = s.people.reduce((a, p) => a + monthlyCost(p.compType, p.compAmount ? Number(p.compAmount) : null), 0);
+  const gmCost = s.gm.reduce((a, p) => a + monthlyCost(p.compType, p.compAmount ? Number(p.compAmount) : null), 0);
   const benchCost = s.bench.reduce((a, p) => a + monthlyCost(p.compType, p.compAmount ? Number(p.compAmount) : null), 0);
   return (
     <div className="tiles">
@@ -86,6 +90,7 @@ async function Dash({ money }: { money: boolean }) {
       <div className="tile"><label>Turnaround Time</label><b>{s.tat ?? "–"}{s.tat != null && <small> days</small>}</b><span>raised to filled · target {s.tgt.tatDays} days</span></div>
       <div className="tile"><label>Hiring Target</label><b>{s.hired}/{s.tgt.hires}</b><span>{s.tgt.quarter}</span></div>
       <Link className="tile" href="/timesheets?tab=hr"><label>Timesheets to Verify</label><b>{s.toVerify}</b><span>PM approved, waiting for HR</span></Link>
+      <Link className="tile" href="/resources?gm=1"><label>General Management</label><b>{s.gm.length}</b><span>company overhead, no timesheet{money ? ` · ${Math.round(gmCost).toLocaleString("en-IN")} a month` : ""}</span></Link>
       {money && <div className="tile"><label>Total HR Cost</label><b>{Math.round(cost / 1000).toLocaleString("en-IN")}k</b><span>a month (hourly x 22 x 6)</span></div>}
     </div>
   );

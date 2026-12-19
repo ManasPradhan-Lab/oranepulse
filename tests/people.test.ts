@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  allocationError, band, projectCount, canChangeAttendance, canEditResource, freeFor, suggestAccessRole, canDecideLeave, canMarkSelf, canSeeAttendance, canSeePerformance, canTsAction, cellCode,
+  allocationError, canSetGeneralManagement, GM_NO_ALLOC, band, projectCount, canChangeAttendance, canEditResource, freeFor, suggestAccessRole, canDecideLeave, canMarkSelf, canSeeAttendance, canSeePerformance, canTsAction, cellCode,
   disciplineScore, mainProgram, monthDays, nextCode, parseCsv, productivityScore, sheetHours, billableHours, toCsv, totals, tsWarnings, weekStart, workingDays,
   type Person, type Viewer,
 } from "@/lib/people";
@@ -166,5 +166,20 @@ describe("projectCount", () => {
   it("counts distinct programs at 1% or more, adding module rows of one program", () => {
     expect(projectCount([])).toBe(0);
     expect(projectCount([{ programId: "A", pct: 50 }, { programId: "A", pct: 20 }, { programId: "B", pct: 1 }, { programId: "C", pct: 0 }])).toBe(2);
+  });
+});
+
+describe("General Management (Manas, 19 Dec)", () => {
+  it("takes no program allocation, but 0% (team membership only) is fine", () => {
+    expect(allocationError([], "A", 50, true)).toBe(GM_NO_ALLOC);
+    expect(allocationError([], "A", 0, true)).toBeNull();
+    expect(allocationError([], "A", 50, false)).toBeNull();
+  });
+  it("is switched by org-wide staffing roles only", () => {
+    expect(canSetGeneralManagement("ADMIN")).toBe(true);
+    expect(canSetGeneralManagement("HR_HEAD")).toBe(true);
+    expect(canSetGeneralManagement("PORTFOLIO_MGR")).toBe(true);
+    expect(canSetGeneralManagement("PROGRAM_MGR")).toBe(false);
+    expect(canSetGeneralManagement("HR_EXEC")).toBe(false);
   });
 });

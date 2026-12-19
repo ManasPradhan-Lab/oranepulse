@@ -46,7 +46,7 @@ async function plan(ids: string[], raw: BulkSet) {
   const rows = await db.resource.findMany({ where: { id: { in: ids } }, include: { allocations: true }, orderBy: { name: "asc" } });
   const people = rows.filter((r) => canSeeAttendance(v, asPerson(r))).map((r) => ({
     id: r.id, name: r.name, designation: r.designation, resourceType: r.resourceType, contractorCompany: r.contractorCompany, location: r.location,
-    managerId: r.managerId, status: r.status, attendanceApplicable: r.attendanceApplicable,
+    managerId: r.managerId, status: r.status, attendanceApplicable: r.attendanceApplicable, generalManagement: r.generalManagement,
     allocations: r.allocations.map((a) => ({ programId: a.programId, pct: a.pct, moduleId: a.moduleId, projectRole: a.projectRole })),
     canEdit: canEditResource(v, asPerson(r)),
   }));

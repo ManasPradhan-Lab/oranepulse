@@ -5,10 +5,11 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { isGeneralManagement } from "@/server/people/generalManagement";
 import { audit } from "@/lib/audit";
 import { nextRef } from "@/lib/refs";
 import {
-  allocationError, CONTRACTOR_TYPE, canChangeAttendance, canEditResource, canSeePay, canDecideLeave, canMarkSelf, canRecommendLeave, canStaff, isAttCode, STAFF_STATUS,
+  allocationError, canSetGeneralManagement, CONTRACTOR_TYPE, canChangeAttendance, canEditResource, canSeePay, canDecideLeave, canMarkSelf, canRecommendLeave, canStaff, isAttCode, STAFF_STATUS,
   utcDate, workingDays, addDaysIso, type AttCode,
 } from "@/lib/people";
 import { asPerson, loadViewer, todayIso } from "./context";
@@ -180,7 +181,7 @@ export async function setAllocation(form: FormData) {
   const projectRole = String(form.get("projectRole") ?? "").trim() || null;
   if (!mayStaffProgram(user, programId)) toTab(resourceId, "allocation", "e=" + encodeURIComponent("You can allocate only in your programs."));
   const cur = await db.allocation.findMany({ where: { resourceId } });
-  const err = allocationError(cur, programId, pct);
+  const err = allocationError(cur, programId, pct, await isGeneralManagement(resourceId));
   if (err) toTab(resourceId, "allocation", "e=" + encodeURIComponent(err));
   const p = await db.program.findUnique({ where: { id: programId } });
   if (moduleId && !(await db.module.findFirst({ where: { id: moduleId, stream: { programId } } }))) toTab(resourceId, "allocation", "e=" + encodeURIComponent("That module is not in this program."));
@@ -375,7 +376,7 @@ export async function fillFromBench(form: FormData) {
   if (!mayStaffProgram(user, q.programId) && !["HR_HEAD", "HR_EXEC"].includes(user.orgRole)) throw new Error("Not allowed");
   if (!["OPEN", "SOURCING"].includes(q.status)) throw new Error("Request is closed");
   const cur = await db.allocation.findMany({ where: { resourceId } });
-  const err = allocationError(cur, q.programId, q.pct);
+  const err = allocationError(cur, q.programId, q.pct, await isGeneralManagement(resourceId));
   if (err) redirect("/hr?tab=bench&e=" + encodeURIComponent(err));
   await db.$transaction([
     db.allocation.upsert({ where: { resourceId_programId: { resourceId, programId: q.programId } }, update: { pct: q.pct }, create: { resourceId, programId: q.programId, pct: q.pct } }),
@@ -409,4 +410,29 @@ export async function savePeopleSettings(form: FormData) {
     await audit("SETTINGS_UPDATED", { userId: user.id, entity: "Program", entityId: programId, summary: `changed program settings: ${changed.join("; ")}`.slice(0, 1000) });
   revalidatePath("/attendance");
   redirect("/attendance?tab=settings&ok=" + encodeURIComponent("Settings saved."));
+}
+
+/**
+ * General Management on or off (Manas, 19 Dec). On: salary becomes company overhead for all programs, no timesheet, never on
+ * the bench, and every program allocation is removed (the user ticks a confirm when there are any). Off: back to normal
+ * staffing, not allocated until someone allocates them. Admin, Portfolio Manager and Head of HR only.
+ */
+export async function setGeneralManagement(form: FormData) {
+  const user = await requireUser();
+  const resourceId = String(form.get("resourceId"));
+  const on = form.get("on") === "1";
+  if (!canSetGeneralManagement(user.orgRole)) toTab(resourceId, "allocation", "e=" + encodeURIComponent("Only Admin, Portfolio Manager or Head of HR set General Management."));
+  const r = await db.resource.findUniqueOrThrow({ where: { id: resourceId }, include: { allocations: { include: { program: true } } } });
+  if (r.generalManagement === on) toTab(resourceId, "allocation", "ok=" + encodeURIComponent("No change."));
+  if (on && r.allocations.length && form.get("confirm") !== "on")
+    toTab(resourceId, "allocation", "e=" + encodeURIComponent(`Tick the box to remove ${r.name}'s ${r.allocations.length} program allocation${r.allocations.length > 1 ? "s" : ""} first.`));
+  await db.$transaction(async (tx) => {
+    if (on) await tx.allocation.deleteMany({ where: { resourceId } });
+    await tx.resource.update({ where: { id: resourceId }, data: on ? { generalManagement: true, status: r.status === "BENCH" ? "ACTIVE" : r.status, benchFrom: null } : { generalManagement: false } });
+    await tx.staffLog.create({ data: { resourceId, byId: user.id, what: on ? `Marked General Management (company overhead, all programs, no timesheet)${r.allocations.length ? `; removed ${r.allocations.map((a) => `${a.program.code} ${a.pct}%`).join(", ")}` : ""}` : "General Management switched off" } });
+  });
+  if (on) for (const a of r.allocations) await audit("ALLOCATION_REMOVED", { userId: user.id, entity: "Resource", entityId: r.id, programId: a.programId, summary: `removed ${r.name}'s ${a.pct}% allocation to ${a.program.code} (moved to General Management)`, detail: { pct: a.pct, projectRole: a.projectRole } });
+  await audit(on ? "GENERAL_MANAGEMENT_ON" : "GENERAL_MANAGEMENT_OFF", { userId: user.id, entity: "Resource", entityId: r.id, summary: on ? `marked ${r.name} as General Management (salary to company overhead, no timesheet)` : `switched off General Management for ${r.name}`, detail: { removed: r.allocations.map((a) => ({ program: a.program.code, pct: a.pct })) } });
+  revalidatePath("/resources");
+  toTab(resourceId, "allocation", "ok=" + encodeURIComponent(on ? `${r.name} is now General Management: salary goes to company overhead, no timesheet.` : `${r.name} is back to normal staffing. Allocate them to a program when ready.`));
 }

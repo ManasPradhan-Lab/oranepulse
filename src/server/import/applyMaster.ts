@@ -3,6 +3,7 @@ import "server-only";
 // milestones, team and tasks go through writeProgram() as before. Everything is logged in the Project Log.
 import type { Role } from "@prisma/client";
 import { db } from "@/lib/db";
+import { isGeneralManagement } from "@/server/people/generalManagement";
 import { audit } from "@/lib/audit";
 import { canEdit, canManageProgram, canSeeMoney } from "@/lib/permissions";
 import { allocationError } from "@/lib/people";
@@ -121,7 +122,7 @@ export async function applyResources(programId: string, rows: ParsedProgram["res
     }
     const mod = r.moduleCode ? mods.find((m) => m.code === r.moduleCode) : null;
     if (r.moduleCode && !mod) out.skipped.push(`${r.name}: no module ${r.moduleCode}, allocated without a module`);
-    const err = allocationError(await db.allocation.findMany({ where: { resourceId: id } }), programId, r.pct);
+    const err = allocationError(await db.allocation.findMany({ where: { resourceId: id } }), programId, r.pct, await isGeneralManagement(id));
     if (err) { out.skipped.push(`${r.name}: ${err}`); continue; }
     await db.allocation.upsert({ where: { resourceId_programId: { resourceId: id, programId } }, update: { pct: r.pct, moduleId: mod?.id ?? null }, create: { resourceId: id, programId, pct: r.pct, moduleId: mod?.id ?? null } });
     out.allocated++;
