@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { ProgramTabs } from "@/components/delivery/ui";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -19,8 +19,7 @@ export default async function UpdatePlanPage({ params, searchParams }: { params:
   if (!canImportPlan(role)) return <p className="notice bad">Only Program, Delivery or Portfolio Managers and Admin can update the plan from Excel.</p>;
   return (
     <>
-      <div className="crumbs"><Link href="/programs">Programs</Link> › <Link href={`/programs/${p.code}`}>{p.code}</Link> › Update Plan</div>
-      <h1>Update Plan of {p.number} · {p.name}</h1>
+      <ProgramTabs program={p} title="Update Plan" />
       {e && <p className="notice bad">{e.slice(0, 300)}</p>}
       <section className="widget">
         <header>Upload the Edited Plan</header>

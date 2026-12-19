@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { ProgramTabs } from "@/components/delivery/ui";
 import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -26,8 +26,7 @@ export default async function CustomFields({ params, searchParams }: { params: P
   const count = new Map(used.map((u) => [u.k, Number(u.n)]));
   return (
     <>
-      <div className="crumbs"><Link href="/programs">Programs</Link> / <Link href={`/programs/${p.code}`}>{p.code}</Link> / <Link href={`/programs/${p.code}/settings`}>Settings</Link> / Custom Fields</div>
-      <div className="page-head"><h1>{p.number} · Custom Fields</h1></div>
+      <ProgramTabs program={p} on="settings" title="Custom Fields" />
       <p className="muted small">Up to 10 fields with your own labels, such as RICEFW ID or Dev ID. They appear as Plan Grid columns (Columns menu), on each task and in the task import, where a column with the same label fills the field. Clearing a label hides the field; its values stay on the tasks.</p>
       {e && <p className="notice err">{e.slice(0, 200)}</p>}
       {saved && <p className="notice ok">{saved === "0" ? "No changes." : `Saved ${saved} change${saved === "1" ? "" : "s"}.`}</p>}

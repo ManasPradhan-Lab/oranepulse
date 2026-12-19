@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ProgramTabs } from "@/components/delivery/ui";
 import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -41,9 +42,7 @@ export default async function MilestonesPage({ params, searchParams }: { params:
   const href = (id: string) => `/programs/${p.code}/milestones/${id}`;
   return (
     <>
-      <div className="crumbs"><Link href="/programs">Programs</Link> / <Link href={`/programs/${p.code}`}>{p.code}</Link> / Milestones</div>
-      <div className="page-head"><h1>{p.number} · Milestones</h1>
-        <Link className="btn" href={`/programs/${p.code}/timeline`}>Timeline</Link><Link className="btn" href={`/programs/${p.code}/grid`}>Plan Grid</Link></div>
+      <ProgramTabs program={p} on="milestones" />
       {e && <p className="notice err">{e.slice(0, 200)}</p>}
       {saved && <p className="notice ok">{saved === "0" ? "No changes." : `Saved ${saved} milestone change(s).`}</p>}
       <p className={`small ${Math.abs(total - 100) > 0.5 ? "err" : "muted"}`}>

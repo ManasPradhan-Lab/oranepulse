@@ -37,7 +37,7 @@ export function ProgramMore({ code, number, canImport, canManage, canLog, canClo
 
   return (
     <div className="more-wrap" ref={wrap}>
-      <button className="btn" type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>More ▾</button>
+      <button className="btn" type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>Manage ▾</button>
       {open && (
         <div className="more-menu" role="menu">
           {canImport && (<>

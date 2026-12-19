@@ -1,4 +1,5 @@
 import { ShortCodeInput } from "@/components/ShortCodeInput";
+import { ProgramTabs } from "@/components/delivery/ui";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import type { Role } from "@prisma/client";
@@ -460,16 +461,11 @@ export default async function Setup({ params, searchParams }: { params: Promise<
 
   return (
     <>
-      <div className="crumbs"><Link href="/programs">Programs</Link> / <Link href={`/programs/${p.code}`}>{p.code}</Link> / Setup</div>
-      <div className="page-head">
-        <h1>{p.number} · {p.name}: Setup</h1>
-        <span className="small muted">{done} of {steps.length} done</span>
-        <span className="grow" />
+      <ProgramTabs program={p} title={<>Setup <span className="small muted">{done} of {steps.length} done</span></>} actions={
         <div className="seg" role="group" aria-label="Setup view">
           <Link className={`btn sm ${mode === "tabs" ? "on" : ""}`} href={href(cur, "tabs")} aria-current={mode === "tabs" ? "true" : undefined}>Tabs</Link>
           <Link className={`btn sm ${mode === "wizard" ? "on" : ""}`} href={href(cur, "wizard")} aria-current={mode === "wizard" ? "true" : undefined}>Wizard</Link>
-        </div>
-      </div>
+        </div>} />
       {notices}
       {mode === "tabs" ? (
         <>
