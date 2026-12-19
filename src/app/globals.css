@@ -861,3 +861,4 @@ html[data-theme="paper"] .xp-tile { text-decoration: none; } html[data-theme="pa
 
 /* Manas (19 Dec): people with no email address show in red (noEmailCls in src/lib/people.ts). */
 .no-email, .no-email a, a.no-email, .no-email b { color: var(--r); }
+.rp-gm-off { background: var(--sel); } .rp-gm-off summary { cursor: pointer; } .rp-gm-off[open] summary { margin-bottom: 8px; }
