@@ -5,7 +5,7 @@ import "server-only";
 // Workbook values win for the fields the workbook holds; rows that are no longer in the workbook are left alone and counted.
 import type { Prisma, TaskStatus } from "@prisma/client";
 import { db } from "@/lib/db";
-import { splitOwners } from "@/lib/assignees";
+import { ownerShown, splitOwners } from "@/lib/assignees";
 import { formatRef, milestoneRef, reserveRefs } from "@/lib/refs";
 import type { ParsedProgram } from "./eepWorkbook";
 
@@ -30,12 +30,15 @@ export async function writeProgram(programId: string, p: ParsedProgram): Promise
     const program = await tx.program.findUniqueOrThrow({ where: { id: programId } });
     const pid = program.id;
     const no = program.number;
-    await tx.program.update({ where: { id: pid }, data: { reportDate: day(p.reportDate) ?? program.reportDate, ragGreen: p.ragGreen, ragAmber: p.ragAmber } });
+    const tpl = p.origin === "TEMPLATE"; // template / export: don't overwrite what the file doesn't carry
+    if (!tpl) await tx.program.update({ where: { id: pid }, data: { reportDate: day(p.reportDate) ?? program.reportDate, ragGreen: p.ragGreen, ragAmber: p.ragAmber } });
 
     // ------------------------------------------------------------ streams and modules (matched by name / code within the program)
     const streamId = new Map<string, string>();
     for (const s of p.streams) {
-      const found = await tx.stream.findFirst({ where: { programId: pid, OR: [{ id: `${pid}.ST-${s.key}` }, { name: s.name }] } });
+      // A Pulse ID (export) wins, so a renamed stream updates instead of adding one; ids are checked against pid.
+      const found = (s.id ? await tx.stream.findFirst({ where: { programId: pid, id: s.id } }) : null)
+        ?? await tx.stream.findFirst({ where: { programId: pid, OR: [{ id: `${pid}.ST-${s.key}` }, { name: s.name }] } });
       const row = found
         ? await tx.stream.update({ where: { id: found.id }, data: { name: s.name, weightPct: s.weightPct } })
         : await tx.stream.create({ data: { id: `${pid}.ST-${s.key}`, programId: pid, name: s.name, weightPct: s.weightPct } });
@@ -44,11 +47,12 @@ export async function writeProgram(programId: string, p: ParsedProgram): Promise
     }
     const moduleId = new Map<string, string>();
     for (const m of p.modules) {
-      const found = await tx.module.findFirst({ where: { code: m.code, stream: { programId: pid } } });
+      const found = (m.id ? await tx.module.findFirst({ where: { id: m.id, stream: { programId: pid } } }) : null)
+        ?? await tx.module.findFirst({ where: { code: m.code, stream: { programId: pid } } });
       const lead = m.leadEmail ? await tx.user.findUnique({ where: { email: m.leadEmail.toLowerCase() }, select: { id: true } }) : null;
       const data = { name: m.name, weightPct: m.weightPct, streamId: streamId.get(m.streamKey)!, ...(lead ? { leadId: lead.id } : {}) };
       const row = found
-        ? await tx.module.update({ where: { id: found.id }, data })
+        ? await tx.module.update({ where: { id: found.id }, data: { ...data, code: m.code } })
         : await tx.module.create({ data: { id: `${pid}.MOD-${m.code}`, code: m.code, ...data } });
       bump(found ? updated : created, "modules");
       moduleId.set(m.code, row.id);
@@ -58,13 +62,14 @@ export async function writeProgram(programId: string, p: ParsedProgram): Promise
     const msId = new Map<string, string>(); // `${streamKey}|${code}`
     for (const m of p.milestones) {
       const sid = m.streamKey ? streamId.get(m.streamKey) ?? null : null;
-      const found = await tx.milestone.findFirst({ where: { programId: pid, streamId: sid, code: m.code } });
+      const found = (m.id ? await tx.milestone.findFirst({ where: { programId: pid, id: m.id } }) : null)
+        ?? await tx.milestone.findFirst({ where: { programId: pid, streamId: sid, code: m.code } });
       const data = {
         name: m.name, due: day(m.due) ?? found?.due ?? null,
         ...(m.value != null ? { value: m.value } : {}), ...(m.weightPct != null ? { weightPct: m.weightPct } : {}),
       };
       const row = found
-        ? await tx.milestone.update({ where: { id: found.id }, data })
+        ? await tx.milestone.update({ where: { id: found.id }, data: m.id ? { ...data, code: m.code, streamId: sid } : data })
         : await tx.milestone.create({ data: { id: `${pid}.MS-${m.streamKey ?? "ALL"}-${m.code}`, ref: milestoneRef(no, m.streamKey, m.code), programId: pid, streamId: sid, code: m.code, ...data } });
       bump(found ? updated : created, "milestones");
       msId.set(`${m.streamKey}|${m.code}`, row.id);
@@ -110,6 +115,7 @@ export async function writeProgram(programId: string, p: ParsedProgram): Promise
         deliveredBy: g.deliveredBy, due: day(g.due), milestoneId: g.milestone ? msId.get(`${g.milestone.streamKey}|${g.milestone.code}`) ?? null : null,
       };
       const id = gapByCode.get(g.gapCode);
+      if (id && tpl) { bump(updated, "gaps", 0); gapId.set(g.gapCode, id); continue; } // template rows carry only the code: keep the gap as it is
       if (id) { await tx.gap.update({ where: { id }, data }); bump(updated, "gaps"); gapId.set(g.gapCode, id); }
       else {
         const row = await tx.gap.create({ data: { id: `${pid}.GAP-${g.gapCode}`, gapCode: g.gapCode, ...data } });
@@ -118,23 +124,31 @@ export async function writeProgram(programId: string, p: ParsedProgram): Promise
     }
 
     // ------------------------------------------------------------ tasks: parents before children, new ones numbered in one block
-    const tid = (key: string) => `${pid}.${key}`;
+    // A row's id: its Pulse ID (export, checked at upload) or program + workbook key. Ids are only ever looked up inside pid.
+    const byKey = new Map(p.tasks.map((t) => [t.key, t]));
+    const tid = (key: string) => byKey.get(key)?.id ?? `${pid}.${key}`;
     const ids = p.tasks.map((t) => tid(t.key));
-    const existing = new Map((await tx.task.findMany({ where: { id: { in: ids } }, select: { id: true, custom: true } })).map((t) => [t.id, t.custom]));
+    const inProgram = { module: { stream: { programId: pid } } };
+    const have = await tx.task.findMany({ where: { id: { in: ids } }, select: { id: true, custom: true, ownerName: true, kind: true, depth: true, owner: { select: { name: true } }, module: { select: { stream: { select: { programId: true } } } } } });
+    if (have.some((t) => t.module.stream.programId !== pid)) throw new Error("The file names a task of another program. Upload it again so the IDs are checked.");
+    const existing = new Map(have.map((t) => [t.id, t.custom]));
+    const before = new Map(have.map((t) => [t.id, t]));
+    // Parents outside the file (Parent ID of a task not in it): their depth places the row.
+    const outside = [...new Set(p.tasks.map((t) => (!t.parentKey || !byKey.has(t.parentKey) ? t.parentId : null)).filter((x): x is string => !!x))];
+    const outsideDepth = new Map((await tx.task.findMany({ where: { id: { in: outside }, ...inProgram }, select: { id: true, depth: true } })).map((x) => [x.id, x.depth]));
     const fresh = p.tasks.filter((t) => !existing.has(tid(t.key)));
     const freshTasks = fresh.filter((t) => t.kind === "TASK").length;
     let nextNo = await reserveRefs(tx, pid, "TSK", freshTasks);
     const depthOf = new Map<string, number>();
-    const byKey = new Map(p.tasks.map((t) => [t.key, t]));
     const depth = (k: string): number => {
       if (depthOf.has(k)) return depthOf.get(k)!;
       const t = byKey.get(k)!;
-      const v = t.parentKey && byKey.has(t.parentKey) ? 1 + depth(t.parentKey) : 0;
+      const v = t.parentKey && byKey.has(t.parentKey) ? 1 + depth(t.parentKey) : t.parentId && outsideDepth.has(t.parentId) ? 1 + outsideDepth.get(t.parentId)! : 0;
       depthOf.set(k, v);
       return v;
     };
     const rowData = (t: ParsedProgram["tasks"][number]) => ({
-      parentId: t.parentKey && byKey.has(t.parentKey) ? tid(t.parentKey) : null,
+      parentId: t.parentKey && byKey.has(t.parentKey) ? tid(t.parentKey) : t.parentId && outsideDepth.has(t.parentId) ? t.parentId : null,
       depth: Math.min(depth(t.key), 2), moduleId: moduleId.get(t.moduleCode)!, milestoneId: milestoneFor(t.moduleCode, t.milestoneCode),
       kind: t.kind, itemType: t.itemType, lifecycleStep: t.lifecycleStep, activityCode: t.activityCode, sourceStatus: t.sourceStatus,
       title: t.title, detail: t.detail, ownerName: t.ownerName,
@@ -156,7 +170,10 @@ export async function writeProgram(programId: string, p: ParsedProgram): Promise
       // Re-import keeps custom values typed in Pulse for fields the file doesn't carry.
       const d = rowData(t); const old = existing.get(tid(t.key));
       const custom = d.custom ? { ...(old && typeof old === "object" && !Array.isArray(old) ? (old as Record<string, unknown>) : {}), ...d.custom } : undefined;
-      await tx.task.update({ where: { id: tid(t.key) }, data: { ...d, custom: custom as Prisma.InputJsonValue | undefined, sortOrder: position.get(t.key)! } });
+      // Template / export rows keep what the file has no column for (row type, item type, lifecycle step, EEP codes).
+      const { kind, itemType, lifecycleStep, activityCode, sourceStatus, ...shared } = d;
+      const data = tpl ? shared : { ...shared, kind, itemType, lifecycleStep, activityCode, sourceStatus };
+      await tx.task.update({ where: { id: tid(t.key) }, data: { ...data, custom: custom as Prisma.InputJsonValue | undefined, sortOrder: position.get(t.key)! } });
       bump(updated, "tasks");
     }
     // Gap links follow the workbook.
@@ -171,15 +188,23 @@ export async function writeProgram(programId: string, p: ParsedProgram): Promise
       const byName = new Map(users.map((u) => [u.name.toLowerCase(), u.id]));
       const rows: { taskId: string; userId: string }[] = [];
       const lead = new Map<string, string>();
-      for (const t of p.tasks) {
+      // Template / export rows whose owner didn't change keep their assignees and lead as set in Pulse.
+      const ownerSame = (t: ParsedProgram["tasks"][number]) => {
+        const b = before.get(tid(t.key));
+        return !!b && (ownerShown(b.ownerName, b.owner?.name) ?? "").trim().toLowerCase() === (t.ownerName ?? "").trim().toLowerCase();
+      };
+      const touched = p.tasks.filter((t) => !(tpl && ownerSame(t)));
+      for (const t of touched) {
         if (t.kind !== "TASK") continue;
         const who = splitOwners(t.ownerName).map((n) => byName.get(n.toLowerCase())).filter((x): x is string => !!x);
         if (who[0]) lead.set(tid(t.key), who[0]);
         for (const u of new Set(who)) rows.push({ taskId: tid(t.key), userId: u });
       }
-      await tx.taskAssignee.deleteMany({ where: { taskId: { in: ids } } });
+      await tx.taskAssignee.deleteMany({ where: { taskId: { in: touched.map((t) => tid(t.key)) } } });
       if (rows.length) await tx.taskAssignee.createMany({ data: rows, skipDuplicates: true });
       for (const [taskId, userId] of lead) await tx.task.updateMany({ where: { id: taskId, ownerId: null }, data: { ownerId: userId } });
+      // An owner changed in the file moves the lead too (the EEP workbook keeps filling only empty leads, as before).
+      if (tpl) for (const t of touched) if (before.has(tid(t.key)) && t.kind === "TASK") await tx.task.update({ where: { id: tid(t.key) }, data: { ownerId: lead.get(tid(t.key)) ?? null } });
     }
 
     // ------------------------------------------------------------ dependencies and risks (numbered)

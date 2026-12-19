@@ -12,9 +12,15 @@ export type ParsedProgram = {
   reportDate: string | null;
   ragGreen: number;
   ragAmber: number;
-  streams: { key: string; name: string; weightPct: number }[];
-  modules: { code: string; name: string; streamKey: string; sourceSheet: string | null; weightPct: number; leadEmail?: string | null }[];
-  milestones: { streamKey: string | null; code: string; name: string; due: string | null; value?: number | null; weightPct?: number | null }[];
+  /** TEMPLATE = Pulse task template or a whole-programme export: re-imports never overwrite what the file doesn't carry
+   *  (RAG thresholds, item type, lifecycle step, gap details). Absent = the EEP workbook, which carries everything. */
+  origin?: "TEMPLATE";
+  /** Change preview made at upload against the program (src/server/import/changes.ts, diff.ts); shown before saving. */
+  preview?: import("./diff").ChangePreview;
+  // `id` = "Pulse ID" column of a whole-programme export: the stable database id of the record to update.
+  streams: { key: string; name: string; weightPct: number; id?: string }[];
+  modules: { code: string; name: string; streamKey: string; sourceSheet: string | null; weightPct: number; leadEmail?: string | null; id?: string }[];
+  milestones: { streamKey: string | null; code: string; name: string; due: string | null; value?: number | null; weightPct?: number | null; id?: string }[];
   /** Team sheet of the task template: existing accounts added to the program (checked against the importer's rights). */
   members?: { email: string; role: string }[];
   customFields: { slot: number; label: string; type: string }[];
@@ -27,6 +33,8 @@ export type ParsedProgram = {
     gapCodes: string[]; milestoneCode: string | null; title: string; detail: string | null; ownerName: string | null;
     plannedStart: string | null; plannedEnd: string | null; actualStart: string | null; actualEnd: string | null;
     pct: number; status: TaskStatus; sourceStatus: string | null; custom: Record<string, string>; itemType: string; lifecycleStep: string | null;
+    /** Pulse ID of an existing task (export), and its parent's Pulse ID when the parent row is not in the file. */
+    id?: string; parentId?: string | null;
   }[];
   dependencies: {
     no: number; stream: string | null; module: string | null; description: string | null; itemsCovered: string | null; linkedGapCodes: string[];

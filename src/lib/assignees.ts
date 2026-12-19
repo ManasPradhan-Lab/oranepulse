@@ -16,3 +16,7 @@ export const assignedTo = (userId: string) => ({ OR: [{ ownerId: userId }, { coO
 /** Whether the user is on the task (lead, co-owner or assignee). */
 export const isOnTask = (t: { ownerId: string | null; coOwnerId: string | null; assignees?: { userId: string }[] }, userId: string) =>
   t.ownerId === userId || t.coOwnerId === userId || !!t.assignees?.some((a) => a.userId === userId);
+
+/** The owner text a task shows (grid, export): every name when several are assigned, else the lead's account name. */
+export const ownerShown = (ownerName: string | null, leadName: string | null | undefined) =>
+  (splitOwners(ownerName).length > 1 ? ownerName : leadName ?? ownerName) ?? null;

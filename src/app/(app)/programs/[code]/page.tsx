@@ -3,14 +3,15 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { formatDate } from "@/lib/dates";
-import { canOpenProgram, canImportPlan, canManageProgram, roleIn } from "@/lib/permissions";
+import { canOpenProgram, canImportPlan, canManageProgram, canCloneProgram, roleIn } from "@/lib/permissions";
 import { canSeeProjectLog } from "@/lib/projectLog";
 import { DeliveryLinks } from "@/components/delivery/ui";
 import { rollup, rag, pct } from "@/lib/progress";
 import { Rag, Bar } from "@/components/Shell";
 
-export default async function ProgramPage({ params }: { params: Promise<{ code: string }> }) {
+export default async function ProgramPage({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<{ cloned?: string }> }) {
   const { code } = await params;
+  const { cloned } = await searchParams;
   const user = await requireUser();
   const p = await db.program.findUnique({
     where: { code },
@@ -45,8 +46,10 @@ export default async function ProgramPage({ params }: { params: Promise<{ code: 
           {canManage && <Link className="btn" href={`/programs/${p.code}/setup`}>Setup</Link>}
           {canManage && <Link className="btn" href={`/programs/${p.code}/fields`}>Custom Fields</Link>}
           {canManage && <Link className="btn" href={`/programs/${p.code}/settings`}>Settings</Link>}
+          {canCloneProgram(user.orgRole) && <Link className="btn" href={`/programs/${p.code}/clone`}>Clone Program</Link>}
         </span>
       </div>
+      {cloned && <p className="notice ok">Cloned from {cloned.slice(0, 20)}. Check Setup and Settings, then the Plan Grid.</p>}
       <p className="muted">{p.customer?.name} · {p.portfolio.name} · As of {formatDate(asOf)}</p>
       <DeliveryLinks code={p.code} programId={p.id} role={roleIn(user, p.id)!} />
 
