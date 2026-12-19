@@ -208,7 +208,7 @@ export default async function ResourcePage({ params, searchParams }: { params: P
       {tab === "allocation" && (
         <section className="widget">
           <header>Allocation <span className="wright small muted">{gm === "ORG" ? `${GM_LEVEL.ORG.label} · company overhead` : `${gm ? `${GM_LEVEL[gm].label} · ` : ""}${total}% of 100% used · ${free}% free`}</span></header>
-          {gm && <GeneralManagement r={r} level={gm} canSet={canSetGeneralManagement(user.orgRole)} />}
+          <GeneralManagement r={r} level={gm} canSet={canSetGeneralManagement(user.orgRole)} />
           {gm !== "ORG" && <>
           <Meter allocs={r.allocations.map((a) => ({ code: a.program.code, pct: a.pct }))} big />
           <table>
@@ -267,7 +267,6 @@ export default async function ResourcePage({ params, searchParams }: { params: P
               </form>
             </details>
           )}
-          {!gm && <GeneralManagement r={r} level={null} canSet={canSetGeneralManagement(user.orgRole)} />}
         </section>
       )}
 
@@ -465,8 +464,8 @@ function GeneralManagement({ r, level, canSet }: { r: { id: string; name: string
     </div>
   );
   return (
-    <details className="rp-details">
-      <summary><b>Mark as {GM_LABEL}</b> <span className="muted small">overhead at organization or project level, no timesheet, no module</span></summary>
+    <details className="rp-gm rp-gm-off">
+      <summary><b>{GM_LABEL}?</b> <span className="muted small">Not marked. Click to mark {r.name} as overhead at Organization level (all programs, no allocation) or Project level (allocated, no module). No timesheet.</span></summary>
       <form action={setGeneralManagement} className="stack rp-gmform">
         <input type="hidden" name="resourceId" value={r.id} />
         {options}
