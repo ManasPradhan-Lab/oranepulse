@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { canCreateProgram } from "@/lib/permissions";
+import { canCloneProgram, canCreateProgram } from "@/lib/permissions";
 import { DateInput } from "@/components/DateInput";
 import { SubmitButton } from "@/components/SubmitButton";
 import { MasterSelect } from "@/components/masters/MasterSelect";
@@ -22,6 +22,9 @@ export default async function NewProgram({ searchParams }: { searchParams: Promi
     db.customer.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { name: true } }),
   ]);
   const currencies = await getOptions("currency");
+  const cloneable = canCloneProgram(user.orgRole)
+    ? await db.program.findMany({ where: { closedAt: null }, orderBy: { number: "asc" }, select: { code: true, number: true, name: true } })
+    : [];
   return (
     <>
       <div className="crumbs"><Link href="/programs">Programs</Link> / New Program</div>
@@ -30,7 +33,7 @@ export default async function NewProgram({ searchParams }: { searchParams: Promi
         {e && <p className="notice err">{e.slice(0, 200)}</p>}
         <form action={createProgram} className="form-grid">
           <label>Program Name<input name="name" required defaultValue={name} placeholder="e.g. EEP SAP Programme" /></label>
-          <label>Short Code <small className="muted">(max 4)</small><ShortCodeInput name="code" defaultValue={code} /></label>
+          <label>Short Code<ShortCodeInput name="code" defaultValue={code} placeholder="Max 4" /></label>
           <label>Engagement Type
             <select name="digit" defaultValue="2">
               {types.map((t) => <option key={t.digit} value={t.digit}>{t.digit} · {t.name}</option>)}
@@ -58,6 +61,21 @@ export default async function NewProgram({ searchParams }: { searchParams: Promi
           <div className="full"><SubmitButton>Create Program</SubmitButton> <Link className="btn" href="/programs">Cancel</Link></div>
         </form>
       </section>
+      {cloneable.length > 0 && (
+        <section className="widget">
+          <h3>Or Clone an Existing Program</h3>
+          <p className="small muted">Copies its setup (streams, modules, milestones, team, settings) and, if you choose, its tasks with dates shifted to the new start. You pick the name, code and options on the next screen.</p>
+          <form action="/programs/new/clone" method="get" className="form-row">
+            <label className="small">Program to Clone
+              <select name="from" required defaultValue="">
+                <option value="" disabled>Pick a program</option>
+                {cloneable.map((p) => <option key={p.code} value={p.code}>{p.number} · {p.code} · {p.name}</option>)}
+              </select>
+            </label>
+            <button className="btn" type="submit">Clone…</button>
+          </form>
+        </section>
+      )}
     </>
   );
 }
