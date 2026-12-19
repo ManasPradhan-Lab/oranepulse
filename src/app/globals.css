@@ -600,3 +600,9 @@ tr.total td { border-top: 2px solid var(--border); }
 .rp-details { margin-top: 16px; border-top: 1px solid var(--row); padding-top: 10px; } .rp-details .stack { margin-top: 8px; max-width: 420px; }
 .rp-log { list-style: none; margin: 0; padding: 0; } .rp-log li { padding: 6px 0; border-bottom: 1px solid var(--row); }
 @media (max-width: 900px) { .rp-head { flex-wrap: wrap; } .rp-alloc { width: 100%; border-left: 0; padding-left: 0; } }
+
+/* Short Code box (4 characters) with its live check */
+input.code-input { width: 7.5em !important; max-width: 100%; text-transform: uppercase; letter-spacing: .04em; }
+input.code-input[aria-invalid="true"] { border-color: #c9372c; }
+small.code-ok { color: #216e4e; display: block; }
+small.code-bad { color: #c9372c; display: block; }

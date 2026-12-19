@@ -11,10 +11,11 @@ import { allSettings, setSetting } from "@/lib/settings";
 import { purgeProjectLog } from "@/lib/projectLog";
 import { nextProjectNumber } from "@/lib/refs";
 import { formatDate, parseDateInput } from "@/lib/dates";
+import { codeFormatError, freshProgramId, normCode } from "@/lib/programCode";
 
 const Input = z.object({
   name: z.string().trim().min(2, "Enter a program name.").max(120),
-  code: z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9-]{1,19}$/, "Code: 2-20 letters, digits or dashes, e.g. EEP or FMCG-S4."),
+  code: z.string().transform(normCode).superRefine((c, ctx) => { const m = codeFormatError(c); if (m) ctx.addIssue({ code: "custom", message: m }); }),
   digit: z.coerce.number().int().min(1).max(9),
   portfolioId: z.string().min(1, "Choose a portfolio."),
   customer: z.string().trim().max(120).optional(),
@@ -22,6 +23,17 @@ const Input = z.object({
   end: z.string().optional(),
   currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).default("USD"),
 });
+
+/** A message a person can act on, never a raw database error. */
+function friendly(e: unknown, fallback: string): string {
+  const code = (e as { code?: string })?.code;
+  if (code === "P2002") {
+    const t = String((e as { meta?: { target?: unknown } }).meta?.target ?? "");
+    return t.includes("code") ? "That short code is already used by another program." : t.includes("number") ? "That project number was just taken. Please try again." : "Something with the same name already exists. Please try again.";
+  }
+  const msg = e instanceof Error ? e.message : "";
+  return msg && !/prisma|invocation|constraint/i.test(msg) ? msg : fallback;
+}
 
 export async function createProgram(form: FormData) {
   const user = await requireUser();
@@ -53,7 +65,7 @@ export async function createProgram(form: FormData) {
       }
       const p = await tx.program.create({
         data: {
-          id: `PG-${v.code}`, number, code: v.code, name: v.name, type: v.digit === 3 ? "AMS" : "PROJECT",
+          id: await freshProgramId(tx, v.code), number, code: v.code, name: v.name, type: v.digit === 3 ? "AMS" : "PROJECT",
           portfolioId: v.portfolioId, customerId, start, end, currency: v.currency,
         },
       });
@@ -61,7 +73,7 @@ export async function createProgram(form: FormData) {
       return p;
     });
   } catch (e) {
-    return back(e instanceof Error ? e.message : "The program could not be created.");
+    return back(friendly(e, "The program could not be created."));
   }
   await audit("PROGRAM_CREATED", { userId: user.id, entity: "Program", entityId: created.id, ref: String(created.number), summary: `created program ${created.number} ${created.code}`, detail: { number: created.number, code: created.code } });
   revalidatePath("/programs");
@@ -181,7 +193,7 @@ export async function saveCustomFields(form: FormData) {
 // ---------------------------------------------------------------- program details (rename)
 const Details = z.object({
   name: z.string().trim().min(2, "Enter a program name.").max(120),
-  newCode: z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9-]{1,19}$/, "Code: 2-20 letters, digits or dashes, e.g. EEP or FMCG-S4."),
+  newCode: z.string().transform(normCode),
   portfolioId: z.string().min(1, "Choose a portfolio."),
   customer: z.string().trim().max(120).optional(),
   start: z.string().optional(),
@@ -205,6 +217,8 @@ export async function saveProgramDetails(form: FormData) {
   if (v.start && !start) return back(`e=${encodeURIComponent("Start date not understood. Try DDMM, e.g. 0104.")}`);
   if (v.end && !end) return back(`e=${encodeURIComponent("End date not understood. Try DDMM, e.g. 3112.")}`);
   if (start && end && end < start) return back(`e=${encodeURIComponent("End date is before the start date.")}`);
+  const codeBad = v.newCode !== program.code ? codeFormatError(v.newCode) : null;
+  if (codeBad) return back(`e=${encodeURIComponent(codeBad)}`);
   if (v.newCode !== program.code && (await db.program.findUnique({ where: { code: v.newCode } }))) return back(`e=${encodeURIComponent(`Code ${v.newCode} is already used by another program.`)}`);
   let customerId: string | null = null;
   if (v.customer) {

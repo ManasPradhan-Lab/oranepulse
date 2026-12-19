@@ -1,3 +1,4 @@
+import { ShortCodeInput } from "@/components/ShortCodeInput";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
@@ -26,7 +27,7 @@ export default async function NewProgram({ searchParams }: { searchParams: Promi
         {e && <p className="notice err">{e.slice(0, 200)}</p>}
         <form action={createProgram} className="form-grid">
           <label>Program Name<input name="name" required defaultValue={name} placeholder="e.g. EEP SAP Programme" /></label>
-          <label>Short Code<input name="code" required defaultValue={code} placeholder="e.g. EEP" maxLength={20} /></label>
+          <label>Short Code <small className="muted">(max 4)</small><ShortCodeInput name="code" defaultValue={code} /></label>
           <label>Engagement Type
             <select name="digit" defaultValue="2">
               {types.map((t) => <option key={t.digit} value={t.digit}>{t.digit} · {t.name}</option>)}

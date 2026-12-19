@@ -1,3 +1,5 @@
+import { ShortCodeInput } from "@/components/ShortCodeInput";
+import { suggestCode } from "@/lib/programCode";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
@@ -13,9 +15,8 @@ export const metadata = { title: "Clone Program · Orane Pulse" };
 
 /** First free code: EEP -> EEP2, EEP3… */
 async function freeCode(code: string) {
-  const taken = new Set((await db.program.findMany({ where: { code: { startsWith: code } }, select: { code: true } })).map((p) => p.code));
-  for (let i = 2; i < 100; i++) if (!taken.has(`${code}${i}`.slice(0, 20))) return `${code}${i}`.slice(0, 20);
-  return "";
+  const taken = new Set((await db.program.findMany({ select: { code: true } })).map((p) => p.code));
+  return suggestCode(code, taken);
 }
 
 export default async function CloneProgramPage({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<{ e?: string; name?: string; code?: string }> }) {
@@ -52,7 +53,7 @@ export default async function CloneProgramPage({ params, searchParams }: { param
         <form action={cloneProgram} className="form-grid">
           <input type="hidden" name="program" value={p.code} />
           <label>New Program Name<input name="name" required defaultValue={q.name ?? `${p.name} (Copy)`} /></label>
-          <label>New Short Code<input name="code" required defaultValue={suggested} maxLength={20} /></label>
+          <label>New Short Code<ShortCodeInput name="code" defaultValue={suggested} /></label>
           <label>Engagement Type
             <select name="digit" defaultValue={String(digit)}>
               {types.map((t) => <option key={t.digit} value={t.digit}>{t.digit} · {t.name}</option>)}

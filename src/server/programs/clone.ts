@@ -14,10 +14,11 @@ import { canCloneProgram } from "@/lib/permissions";
 import { nextProjectNumber } from "@/lib/refs";
 import { parseDateInput } from "@/lib/dates";
 import { cloneId, cloneRef, cloneViewConfig, moveDate, parentsFirst, parseCloneOptions, shiftDays } from "@/lib/clone";
+import { codeFormatError, freshProgramId, normCode } from "@/lib/programCode";
 
 const Input = z.object({
   name: z.string().trim().min(2, "Enter a program name.").max(120),
-  code: z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9-]{1,19}$/, "Code: 2-20 letters, digits or dashes, e.g. EEP2 or FMCG-S4."),
+  code: z.string().transform(normCode).superRefine((c, ctx) => { const m = codeFormatError(c); if (m) ctx.addIssue({ code: "custom", message: m }); }),
   digit: z.coerce.number().int().min(1).max(9),
   customer: z.string().trim().max(120).optional(),
   start: z.string().optional(),
@@ -50,8 +51,7 @@ export async function cloneProgram(form: FormData) {
         if (await tx.program.findUnique({ where: { code: v.code } })) throw new Error(`Code ${v.code} is already used.`);
         const taken = (await tx.program.findMany({ select: { number: true } })).map((p) => p.number);
         const number = nextProjectNumber(v.digit, taken);
-        const pid = `PG-${v.code}`;
-        if (await tx.program.findUnique({ where: { id: pid } })) throw new Error(`Code ${v.code} was used by a program before. Choose another code.`);
+        const pid = await freshProgramId(tx, v.code);
         const id = (x: string) => cloneId(src.id, pid, x);
         const ref = (x: string | null) => cloneRef(src.number, number, x);
 
@@ -148,7 +148,7 @@ export async function cloneProgram(form: FormData) {
       { timeout: 120_000, maxWait: 10_000 },
     );
   } catch (e) {
-    return back(e instanceof Error ? e.message : "The program could not be cloned.");
+    return back(e instanceof Error && !/prisma|invocation|constraint/i.test(e.message) ? e.message : "The program could not be cloned. Try another short code.");
   }
   const what = [opt.tasks ? `${created.tasks} tasks` : "setup only", opt.team ? "team" : "no team", `dates ${opt.dates === "shift" ? "shifted" : opt.dates === "keep" ? "kept" : "cleared"}`, opt.resetProgress ? "progress reset" : "progress kept"];
   await audit("PROGRAM_CREATED", {
