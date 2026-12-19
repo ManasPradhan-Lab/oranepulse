@@ -205,7 +205,7 @@ async function Requests() {
 }
 
 async function Settings({ only }: { only: string[] | null }) {
-  const programs = await db.program.findMany({ where: only ? { id: { in: only } } : {}, orderBy: { number: "asc" } });
+  const programs = await db.program.findMany({ where: only ? { closedAt: null, id: { in: only } } : { closedAt: null }, orderBy: { number: "asc" } });
   const st = await settingsFor(programs.map((p) => p.id));
   return (
     <section className="widget">

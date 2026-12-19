@@ -180,6 +180,7 @@ export async function setAllocation(form: FormData) {
   const hasRole = form.has("projectRole");
   const projectRole = String(form.get("projectRole") ?? "").trim() || null;
   if (!mayStaffProgram(user, programId)) toTab(resourceId, "allocation", "e=" + encodeURIComponent("You can allocate only in your programs."));
+  if (pct > 0 && user.closedProgramIds.includes(programId)) toTab(resourceId, "allocation", "e=" + encodeURIComponent("That program is closed. Nobody can be allocated to it."));
   const cur = await db.allocation.findMany({ where: { resourceId } });
   const err = allocationError(cur, programId, pct, await isGeneralManagement(resourceId));
   if (err) toTab(resourceId, "allocation", "e=" + encodeURIComponent(err));
@@ -351,6 +352,7 @@ export async function raiseResourceRequest(form: FormData) {
   const user = await staffUser();
   const programId = String(form.get("programId"));
   if (!mayStaffProgram(user, programId)) throw new Error("Not allowed");
+  if (user.closedProgramIds.includes(programId)) redirect("/hr?tab=requests&e=" + encodeURIComponent("That program is closed."));
   const type = z.enum(["NEW", "REPLACEMENT", "BACKFILL"]).parse(form.get("type"));
   const designation = String(form.get("designation") || "").trim().slice(0, 120);
   if (!designation) redirect("/hr?tab=requests&e=" + encodeURIComponent("Role / Designation is needed."));
@@ -375,6 +377,7 @@ export async function fillFromBench(form: FormData) {
   const q = await db.resourceRequest.findUniqueOrThrow({ where: { id } });
   if (!mayStaffProgram(user, q.programId) && !["HR_HEAD", "HR_EXEC"].includes(user.orgRole)) throw new Error("Not allowed");
   if (!["OPEN", "SOURCING"].includes(q.status)) throw new Error("Request is closed");
+  if (user.closedProgramIds.includes(q.programId)) redirect("/hr?tab=bench&e=" + encodeURIComponent("That program is closed. Nobody can be allocated to it."));
   const cur = await db.allocation.findMany({ where: { resourceId } });
   const err = allocationError(cur, q.programId, q.pct, await isGeneralManagement(resourceId));
   if (err) redirect("/hr?tab=bench&e=" + encodeURIComponent(err));

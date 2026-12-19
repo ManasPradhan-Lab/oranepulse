@@ -45,7 +45,7 @@ export default async function ResourcesPage({ searchParams }: { searchParams: Pr
     managers: canManager ? await db.user.findMany({ where: { active: true, NOT: { orgRole: { in: ["CUST_SPONSOR", "CUST_PM", "CUST_RESOURCE", "CONTRACTOR"] } } }, orderBy: { name: "asc" }, select: { id: true, name: true } }) : [],
     statuses: Object.entries(STAFF_STATUS).map(([value, x]) => ({ value, label: x.label })),
     programs: !mayStaff ? [] : (await db.program.findMany({
-      where: ["ADMIN", "PORTFOLIO_MGR", "HR_HEAD"].includes(user.orgRole) ? {} : { id: { in: user.memberships.filter((m) => m.role === "PROGRAM_MGR" || m.role === "PORTFOLIO_MGR").map((m) => m.programId) } },
+      where: ["ADMIN", "PORTFOLIO_MGR", "HR_HEAD"].includes(user.orgRole) ? { closedAt: null } : { closedAt: null, id: { in: user.memberships.filter((m) => m.role === "PROGRAM_MGR" || m.role === "PORTFOLIO_MGR").map((m) => m.programId) } },
       orderBy: { number: "asc" }, select: { id: true, number: true, code: true, streams: { select: { modules: { select: { id: true, code: true }, orderBy: { code: "asc" } } } } },
     })).map((p) => ({ id: p.id, label: `${p.number} · ${p.code}`, modules: p.streams.flatMap((s) => s.modules) })),
     canManager, canStatus: mayStaff,

@@ -145,7 +145,7 @@ async function Requests({ ed, roles, memberships, orgRole }: { ed: boolean; user
   const recruiters = ed ? await db.user.findMany({ where: { orgRole: { in: ["HR_HEAD", "HR_EXEC"] } }, select: { id: true, name: true } }) : [];
   const jds = ed ? await db.jobDescription.findMany({ where: { status: "APPROVED" }, orderBy: { ref: "asc" } }) : [];
   const canRaise = roles.some((r) => ["ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR", "HR_HEAD"].includes(r));
-  const raiseProgs = await db.program.findMany({ where: ["ADMIN", "PORTFOLIO_MGR", "HR_HEAD"].includes(orgRole) ? {} : { id: { in: memberships.filter((m) => m.role === "PROGRAM_MGR").map((m) => m.programId) } }, orderBy: { number: "asc" } });
+  const raiseProgs = await db.program.findMany({ where: ["ADMIN", "PORTFOLIO_MGR", "HR_HEAD"].includes(orgRole) ? { closedAt: null } : { closedAt: null, id: { in: memberships.filter((m) => m.role === "PROGRAM_MGR").map((m) => m.programId) } }, orderBy: { number: "asc" } });
   const recName = new Map(recruiters.map((r) => [r.id, r.name]));
   return (
     <>

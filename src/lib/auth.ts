@@ -18,7 +18,11 @@ export async function requireUser() {
   const code = jar.get(PROGRAM_COOKIE)?.value;
   const focus = code ? await db.program.findUnique({ where: { code }, select: { id: true, code: true } }) : null;
   const ok = focus && canOpenProgram(user, focus.id);
-  return { ...user, focusProgramId: ok ? focus.id : null, focusProgramCode: ok ? focus.code : null };
+  // Closed programs drop out of programScope() unless picked in the switcher (Manas 19 Dec).
+  const all = await db.program.findMany({ select: { id: true, closedAt: true } });
+  const closedProgramIds = all.filter((p) => p.closedAt).map((p) => p.id);
+  const openProgramIds = all.filter((p) => !p.closedAt).map((p) => p.id);
+  return { ...user, focusProgramId: ok ? focus.id : null, focusProgramCode: ok ? focus.code : null, closedProgramIds, openProgramIds };
 }
 export type CurrentUser = Awaited<ReturnType<typeof requireUser>>;
 
