@@ -13,6 +13,7 @@ import {
 } from "@/lib/people";
 import { asPerson, loadViewer, todayIso } from "./context";
 import { getSetting, setSetting, settingDef, type SettingKey } from "@/lib/settings";
+import { syncFromResource } from "@/lib/personSync";
 
 const iso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const loadPerson = (id: string) => db.resource.findUnique({ where: { id }, include: { allocations: true } });
@@ -227,6 +228,7 @@ export async function setStaffStatus(form: FormData) {
     where: { id: r.id },
     data: { status: x.status, lastDay: d(x.lastDay), leaveFrom: d(x.leaveFrom), leaveTo: d(x.leaveTo), statusNote: x.note || null, benchFrom: x.status === "BENCH" ? new Date() : null },
   });
+  await syncFromResource(db, r.id);
   let reqRef = "";
   if (x.request === "on" && r.allocations[0] && ["NOTICE", "RESIGNED", "LONG_LEAVE"].includes(x.status)) {
     const a = r.allocations[0];
@@ -305,6 +307,8 @@ export async function saveResourceDetails(form: FormData) {
   }
   if (!Object.keys(changed).length) toTab(resourceId, "profile", "ok=" + encodeURIComponent("Nothing changed."));
   await db.resource.update({ where: { id: resourceId }, data });
+  const synced = await syncFromResource(db, resourceId);
+  if (synced.userCreated) await audit("USER_CREATED", { userId: user.id, entity: "User", entityId: synced.userCreated, detail: { fromResource: resourceId, via: "Resource profile" } });
   await slog(resourceId, `Details changed: ${Object.keys(changed).join(", ")}`, user.id);
   await audit("RESOURCE_UPDATED", {
     userId: user.id, entity: "Resource", entityId: resourceId, detail: changed,

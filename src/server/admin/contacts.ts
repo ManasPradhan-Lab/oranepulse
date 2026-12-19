@@ -12,6 +12,7 @@ import { sendMail } from "@/lib/mail";
 import { issueOtp, OTP_MINUTES } from "@/lib/otp";
 import { ALL_ROLES, canEdit, isCustomer } from "@/lib/permissions";
 import { adminPasswordProblem, cleanEmail, cleanPhone, emailProblem, phoneProblem } from "@/lib/contacts";
+import { syncFromResource, syncFromUser } from "@/lib/personSync";
 
 async function requireAdmin() {
   const user = await requireUser();
@@ -37,6 +38,11 @@ export async function saveContacts(edits: { key: string; email: string; phone: s
     if (ep) out.errors.push({ key: r.key, field: "email", message: ep });
     if (pp) out.errors.push({ key: r.key, field: "phone", message: pp });
     if (ep || pp) continue;
+    if (res && !user && email) {
+      // No login yet: the email becomes their sign-in, so it must not be someone else's.
+      const taken = await db.user.findUnique({ where: { email }, include: { resource: { select: { id: true } } } });
+      if (taken?.resource && taken.resource.id !== res.id) { out.errors.push({ key: r.key, field: "email", message: `${email} is already ${taken.name}'s sign-in.` }); continue; }
+    }
     if (user && email !== user.email) {
       const taken = await db.user.findUnique({ where: { email } });
       if (taken && taken.id !== user.id) { out.errors.push({ key: r.key, field: "email", message: `${email} is already ${taken.name}'s sign-in email.` }); continue; }
@@ -48,6 +54,10 @@ export async function saveContacts(edits: { key: string; email: string; phone: s
       if (user && email !== user.email) await tx.user.update({ where: { id: user.id }, data: { email } });
       if (res) await tx.resource.update({ where: { id: res.id }, data: { email: email || null, phone: phone || null } });
     });
+    // Every resource is a user: an email typed for someone with no login creates it (OTP sign-in).
+    const note = res ? await syncFromResource(db, res.id) : await syncFromUser(db, user!.id);
+    if (note.userCreated) await audit("USER_CREATED", { userId: admin.id, entity: "User", entityId: note.userCreated, detail: { email, fromResource: res!.id, via: "Resource Contacts" } });
+    if (note.problem) out.errors.push({ key: r.key, field: "email", message: note.problem });
     const changed = (["email", "phone"] as const).filter((f) => before[f] !== after[f]);
     await audit("RESOURCE_CONTACT_UPDATED", {
       userId: admin.id, entity: res ? "Resource" : "User", entityId: res?.id ?? user!.id,

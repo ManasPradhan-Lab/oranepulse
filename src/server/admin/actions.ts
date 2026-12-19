@@ -11,6 +11,7 @@ import { parseCsvRecords } from "@/lib/csv";
 import { ALL_ROLES, canEdit, isCustomer, ROLE_LABEL } from "@/lib/permissions";
 import { getAiSettings, MODELS, RECORD_TYPES, saveAiSettings, sealKey, type Provider, type RecordType } from "@/server/ask/settings";
 import { isTimeZone, saveOrgM6, type OrgM6 } from "@/server/settings/m6";
+import { syncFromUser } from "@/lib/personSync";
 
 async function requireAdmin() {
   const user = await requireUser();
@@ -30,6 +31,7 @@ export async function createUser(form: FormData) {
   if (isCustomer(d.orgRole) && !d.customerId) go("users", "e=" + encodeURIComponent("Customer roles need the customer."));
   if (await db.user.findUnique({ where: { email: d.email } })) go("users", "e=" + encodeURIComponent("That email already has an account."));
   const u = await db.user.create({ data: { active: true, name: d.name, email: d.email, orgRole: d.orgRole, title: d.title || null, customerId: isCustomer(d.orgRole) ? d.customerId : null } });
+  await syncFromUser(db, u.id);
   await audit("USER_CREATED", { userId: admin.id, entity: "User", entityId: u.id, detail: { email: d.email, role: d.orgRole } });
   go("users", `saved=1&u=${u.id}`);
 }
@@ -89,6 +91,7 @@ export async function importUsers(form: FormData) {
     const u = existing
       ? await db.user.update({ where: { id: existing.id }, data: { name: r["name"], title: r["title"] || existing.title } })
       : await db.user.create({ data: { active: true, email, name: r["name"], orgRole, title: r["title"] || null, customerId: isCustomer(orgRole) ? p!.customerId : null } });
+    await syncFromUser(db, u.id);
     if (existing) updated++; else created++;
     if (p) await db.membership.upsert({ where: { userId_programId: { userId: u.id, programId: p.id } }, update: { role: pRole }, create: { userId: u.id, programId: p.id, role: pRole } });
   }

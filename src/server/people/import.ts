@@ -7,6 +7,7 @@ import { audit } from "@/lib/audit";
 import { allocationError, parseCsv, utcDate } from "@/lib/people";
 import { parseDateInput, isoDate } from "@/lib/dates";
 import { RESOURCE_COLUMNS } from "./import-columns";
+import { syncFromResource } from "@/lib/personSync";
 
 export async function importResources(form: FormData) {
   const user = await requireUser();
@@ -44,6 +45,7 @@ export async function importResources(form: FormData) {
         where: { id }, update: data,
         create: { id, ...data, userId: linked && !(await db.resource.findUnique({ where: { userId: linked.id } })) ? linked.id : null },
       });
+      await syncFromResource(db, id);
       if (existing) updated++; else added++;
       const pno = Number(get(r, "Project No"));
       if (pno) {

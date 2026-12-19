@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { allocationError, canHrEdit, HR_STAGES, parseCsv, utcDate } from "@/lib/people";
 import { getOptions } from "@/server/masters/options";
+import { syncFromResource } from "@/lib/personSync";
 
 type Tx = Prisma.TransactionClient | PrismaClient;
 /** Organisation-wide numbers (JD-001, CAND-0001). */
@@ -73,6 +74,7 @@ export async function moveCandidate(form: FormData) {
         await tx.resourceRequest.update({ where: { id: q.id }, data: { status: "FILLED", filledById: rid, filledAt: new Date() } });
       }
       await tx.staffLog.create({ data: { resourceId: rid, byId: user.id, what: `Joined from ${c.ref}${q ? `, fills ${q.ref}` : ""}` } });
+      await syncFromResource(tx, rid);
       await tx.candidate.update({ where: { id }, data: { stage } });
     });
     back("pipeline", `${c.name} joined${q ? ` and fills ${q.ref}` : ""}.`);

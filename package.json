@@ -12,7 +12,8 @@
     "db:seed": "prisma db seed",
     "postinstall": "prisma generate",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "db:backfill-people": "tsx prisma/backfill-people.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

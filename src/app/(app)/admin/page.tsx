@@ -16,6 +16,8 @@ import { AddUserButton, AddUsersGrid } from "@/components/admin/AddUsers";
 import { ORANE_ORG } from "@/lib/userRows";
 import { AutoSubmit } from "@/components/people/AutoSubmit";
 import { UserPanel } from "@/components/admin/UserPanel";
+import { MissingLogins } from "@/components/admin/MissingLogins";
+import { isPlaceholder } from "@/lib/personSync";
 import type { ContactRow } from "@/lib/contacts";
 import "@/styles/m6.css";
 
@@ -55,6 +57,11 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       db.customer.findMany({ select: { id: true, name: true, active: true }, orderBy: { name: "asc" } }),
       db.program.findMany({ select: { code: true, number: true, name: true, customer: { select: { name: true } } }, orderBy: { number: "asc" } }),
     ]);
+    const [userTotal, resourceTotal, noLogin] = editor ? await Promise.all([
+      db.user.count(), db.resource.count(),
+      db.resource.findMany({ where: { userId: null }, select: { id: true, name: true, designation: true, phone: true, email: true }, orderBy: { name: "asc" } }),
+    ]) : [0, 0, []];
+    const seats = noLogin.filter((r) => isPlaceholder(r.name)).length; // open positions: seats, not people
     const selId = sp.u && users.some((u) => u.id === sp.u) ? sp.u : sp.u ?? users[0]?.id;
     const sel = selId ? await db.user.findUnique({ where: { id: selId }, include: { memberships: { include: { program: true } }, resource: { select: { phone: true, location: true } } } }) : null;
     const orgName = kind === "internal" ? ORANE_ORG : customers.find((c) => c.id === org)?.name;
@@ -85,6 +92,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             <form action={importUsers} className="form-row"><input type="file" name="file" accept=".csv,text/csv" required /><button className="btn">Import Users</button></form></>}
           <Link className="btn" href="/admin/access">Access Requests</Link>
         </div>
+        {editor && <MissingLogins users={userTotal} resources={resourceTotal - seats} seats={seats} rows={noLogin.filter((r) => !isPlaceholder(r.name)).map((r) => ({ id: r.id, name: r.name, designation: r.designation ?? "", phone: r.phone ?? "", email: r.email ?? "" }))} />}
         {sp.deleted && <p className="ok small">{sp.deleted} was deleted. Their records stay with the name left blank.</p>}
         <div className="cols up-cols">
           <section className="widget">
