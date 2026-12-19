@@ -19,8 +19,12 @@ export type ParsedProgram = {
   preview?: import("./diff").ChangePreview;
   // `id` = "Pulse ID" column of a whole-programme export: the stable database id of the record to update.
   streams: { key: string; name: string; weightPct: number; id?: string }[];
-  modules: { code: string; name: string; streamKey: string; sourceSheet: string | null; weightPct: number; leadEmail?: string | null; id?: string }[];
-  milestones: { streamKey: string | null; code: string; name: string; due: string | null; value?: number | null; weightPct?: number | null; id?: string }[];
+  modules: { code: string; name: string; streamKey: string; sourceSheet: string | null; weightPct: number; leadEmail?: string | null; leadName?: string | null; parentCode?: string | null; id?: string }[];
+  milestones: { streamKey: string | null; code: string; name: string; due: string | null; start?: string | null; moduleCode?: string | null; value?: number | null; weightPct?: number | null; id?: string }[];
+  /** Program sheet of the master template (Field | Value), keyed like PROGRAM_FIELDS; applied by Program Manager and above. */
+  programInfo?: Record<string, string | number | null>;
+  /** Resources sheet of the master template: people on this program and their allocation. */
+  resourceRows?: { name: string; email: string | null; employeeId: string | null; phone: string | null; designation: string | null; resourceType: string | null; location: string | null; joinedOn: string | null; weeklyHours: number | null; moduleCode: string | null; pct: number }[];
   /** Team sheet of the task template: existing accounts added to the program (checked against the importer's rights). */
   members?: { email: string; role: string }[];
   customFields: { slot: number; label: string; type: string }[];
@@ -452,7 +456,7 @@ export function summarize(p: ParsedProgram) {
     tasks: p.tasks.filter((t) => t.kind === "TASK" && t.itemType === "TASK").length,
     devObjects: p.tasks.filter((t) => t.itemType === "DEV_OBJECT").length,
     gaps: p.gaps.length, dependencies: p.dependencies.length, risks: p.risks.length, openItems: p.openItems.length,
-    deliverables: p.deliverables.length, scopeItems: p.scopeItems.length, resources: p.resources.length,
+    deliverables: p.deliverables.length, scopeItems: p.scopeItems.length, resources: p.resources.length + (p.resourceRows?.length ?? 0),
     members: p.members?.length ?? 0,
   };
 }

@@ -42,7 +42,15 @@ export default async function NewProgram({ searchParams }: { searchParams: Promi
           <label>Currency<input name="currency" defaultValue="USD" maxLength={3} /></label>
           <DateInput name="start" label="Start " />
           <DateInput name="end" label="End " />
-          <p className="small full">The project number is given automatically from the engagement type (2001, 2002… for Digital Transformation). Next a short setup takes you through streams, modules, milestones, team and the plan.</p>
+          <fieldset className="full master-box">
+            <legend>Set Up Everything in One Go (Optional)</legend>
+            <p className="small muted">Download the master template, fill its sheets in Excel (Program and financials, Streams, Modules, Milestones, Team, Resources and Tasks) and attach it here. After Create you see a preview of everything it will set up, and nothing is saved until you Approve.</p>
+            <div className="form-row">
+              <a className="btn" href="/api/import/template" download>Download Master Template</a>
+              <label className="small">Filled Master Template (.xlsx)<input type="file" name="master" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" /></label>
+            </div>
+          </fieldset>
+          <p className="small full">The project number is given automatically from the engagement type (2001, 2002… for Digital Transformation). Without a template, a short setup takes you through financials, documents, streams, modules, milestones, team and the plan.</p>
           <div className="full"><SubmitButton>Create Program</SubmitButton> <Link className="btn" href="/programs">Cancel</Link></div>
         </form>
       </section>

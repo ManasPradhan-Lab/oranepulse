@@ -4,6 +4,8 @@ import ExcelJS from "exceljs";
 import { parseDateInput, isoDate } from "@/lib/dates";
 import type { ParsedProgram, TaskStatus } from "./eepWorkbook";
 import { type Cell, d, num, s, sheetRows } from "./xlsx";
+import { addProgramSheet, PROGRAM_FIELDS, RESOURCE_SHEET, setupSheet, setupValues, TEAM_SHEET, type Val } from "./masterSheetDefs";
+import { headerMap, tidy, type SetupKind } from "@/lib/setupColumns";
 
 // Required columns carry " *" in the header (Manas, 19 Dec). The parser ignores the star, so old files still import.
 export const TEMPLATE_COLUMNS = [
@@ -32,32 +34,15 @@ export const EXPORT_COLUMNS = [
   ["Parent ID", "Pulse ID of the row this one sits under (a section or a parent task). Blank = top level, or the Section column."],
   ["Type", "Task or Section. Only for new rows: an existing row keeps its type."],
 ] as const;
-/** Master setup sheets (optional): fill them once to set up a program before or with its tasks. */
+/** Master setup sheets (optional): fill them once to set up a program before or with its tasks. Streams, Modules and
+ *  Milestones have the Setup grids' columns (src/lib/setupColumns.ts); the Program sheet is Field | Value. */
 export const MASTER_SHEETS = {
-  Streams: [
-    ["Stream *", "Workstream name, e.g. SAP Stabilisation, Digital Apps."],
-    ["Weight %", "Optional. Share of the program, e.g. 60. Blank = split equally."],
-  ],
-  Modules: [
-    ["Stream *", "Stream the module belongs to (as on the Streams sheet)."],
-    ["Module Code *", "Short code, e.g. MM, EWM, PS."],
-    ["Module Name *", "Full name, e.g. Materials Management."],
-    ["Weight %", "Optional. Share of its stream. Blank = split equally."],
-    ["Module Lead Email", "Optional. Email of an existing user who leads the module."],
-  ],
-  Milestones: [
-    ["Milestone Code *", "M1, M2 ... (tasks use this code in their Milestone column)."],
-    ["Milestone Name *", "e.g. Blueprint Sign-Off."],
-    ["Stream", "Optional. Blank = the whole program."],
-    ["Due Date", "Date, as on the Tasks sheet."],
-    ["Value", "Optional. Contract value of the milestone in the program's currency."],
-    ["Weight %", "Optional. Share of the program's progress. Blank = split equally."],
-  ],
-  Team: [
-    ["Email *", "Email of an existing Pulse user (others ask through Request Access first)."],
-    ["Role *", "Program Manager, Delivery Manager, Module Lead, Engineer, Contractor, Customer Sponsor, Customer PM or Customer Resource."],
-  ],
-} as const;
+  Streams: setupSheet("streams"),
+  Modules: setupSheet("modules"),
+  Milestones: setupSheet("milestones"),
+  Team: TEAM_SHEET,
+  Resources: RESOURCE_SHEET,
+};
 const header = (h: string) => h.replace(/\s*\*\s*$/, "").trim().toLowerCase();
 
 const CUSTOM_NOTE = "Custom field of this program. Any extra column after Gap IDs becomes a custom field with that label (up to 10 per program).";
@@ -67,36 +52,38 @@ const STATUS: Record<string, TaskStatus> = { "not started": "NOT_STARTED", "in p
 const hash = (x: string) => { let h = 0x811c9dc5; for (let i = 0; i < x.length; i++) h = Math.imul(h ^ x.charCodeAt(i), 0x01000193) >>> 0; return h.toString(36); };
 const safe = (x: string) => x.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60) || "x";
 
-/** The downloadable template: Tasks sheet with the exact columns and one example row, plus a Notes sheet. */
+/** The downloadable master template: Program, Streams, Modules, Milestones, Team and Resources sheets (filled with the
+ *  program's setup when given), the Tasks sheet with the exact columns and one example row, and a Notes sheet. */
 export type MasterPrefill = {
-  streams: { name: string; weightPct: number }[];
-  modules: { stream: string; code: string; name: string; weightPct: number; leadEmail: string | null }[];
-  milestones: { code: string; name: string; stream: string | null; due: Date | null; weightPct: number | null }[];
+  program?: Record<string, Val> | null;
+  money?: boolean;
+  Streams?: Record<string, unknown>[];
+  Modules?: Record<string, unknown>[];
+  Milestones?: Record<string, unknown>[];
+  Team?: Record<string, Val>[];
+  Resources?: Record<string, Val>[];
 };
+const SETUP_KIND: Record<string, SetupKind> = { Streams: "streams", Modules: "modules", Milestones: "milestones" };
 
 export async function buildTemplate(customLabels: string[] = [], master?: MasterPrefill) {
   const wb = new ExcelJS.Workbook();
   wb.creator = "Orane Pulse";
+  addProgramSheet(wb, master?.program ?? null, master?.money ?? true);
+  // Master sheets start empty for a new program, or hold the program's current setup so it can be edited and re-imported.
+  for (const [name, cols] of Object.entries(MASTER_SHEETS) as [keyof typeof MASTER_SHEETS, [string, string][]][]) {
+    const sh = wb.addWorksheet(name, { views: [{ state: "frozen", ySplit: 1 }] });
+    sh.columns = cols.map(([h]) => ({ header: h, key: h, width: Math.max(14, h.length + 6) }));
+    styleHeader(sh);
+    const kind = SETUP_KIND[name];
+    for (const r of master?.[name] ?? []) sh.addRow(kind ? setupValues(kind, r as Record<string, unknown>) : cols.map(([h]) => (r as Record<string, Val>)[h] ?? null));
+    cols.forEach(([h], i) => { if (/Start|End|Date|Joined/.test(h)) sh.getColumn(i + 1).numFmt = "dd mmm yyyy"; });
+  }
   const ws = wb.addWorksheet("Tasks", { views: [{ state: "frozen", ySplit: 1 }] });
   ws.columns = [...TEMPLATE_COLUMNS.map(([h]) => h), ...customLabels].map((h) => ({ header: h, key: h, width: Math.max(12, h.length + 4) }));
   styleHeader(ws);
   ws.addRow(["", "SAP Stabilisation", "PS", "Project System", "A. Requirements and Design", "Budget approval workflow design", "CJ30 > CJ32 approval steps",
     "Ishaan Bhat", "M1", new Date(Date.UTC(2027, 0, 4)), new Date(Date.UTC(2027, 0, 22)), null, null, 0, "Not Started", "FG-PS-001"]);
   for (const c of [10, 11, 12, 13]) ws.getColumn(c).numFmt = "dd mmm yyyy";
-  // Master sheets start empty for a new program, or hold the program's current setup so it can be edited and re-imported.
-  const rowsOf: Record<keyof typeof MASTER_SHEETS, (string | number | Date | null)[][]> = {
-    Streams: master?.streams.map((x) => [x.name, x.weightPct || null]) ?? [],
-    Modules: master?.modules.map((m) => [m.stream, m.code, m.name, m.weightPct || null, m.leadEmail]) ?? [],
-    Milestones: master?.milestones.map((m) => [m.code, m.name, m.stream, m.due, null, m.weightPct]) ?? [],
-    Team: [],
-  };
-  for (const [name, cols] of Object.entries(MASTER_SHEETS) as [keyof typeof MASTER_SHEETS, readonly (readonly [string, string])[]][]) {
-    const sh = wb.addWorksheet(name, { views: [{ state: "frozen", ySplit: 1 }] });
-    sh.columns = cols.map(([h]) => ({ header: h, key: h, width: Math.max(14, h.length + 6) }));
-    styleHeader(sh);
-    for (const r of rowsOf[name]) sh.addRow(r);
-    if (name === "Milestones") sh.getColumn(4).numFmt = "dd mmm yyyy";
-  }
   const notes = wb.addWorksheet("Notes");
   notes.columns = [{ header: "Column", key: "c", width: 18 }, { header: "What to put in it", key: "n", width: 90 }];
   notes.getRow(1).font = { bold: true };
@@ -106,9 +93,12 @@ export async function buildTemplate(customLabels: string[] = [], master?: Master
   for (const [c, n] of TEMPLATE_COLUMNS) notes.addRow([c, n]);
   for (const c of customLabels) notes.addRow([c, CUSTOM_NOTE]);
   if (!customLabels.length) notes.addRow(["(your columns)", CUSTOM_NOTE]);
+  notes.addRow([]);
+  notes.addRow(["PROGRAM SHEET", "Optional. One field per row: name, customer, dates, currency and the financials (contract value, payment model and terms)."]);
+  for (const f of PROGRAM_FIELDS) notes.addRow([f.label, f.note]);
   for (const [name, cols] of Object.entries(MASTER_SHEETS)) {
     notes.addRow([]);
-    notes.addRow([`${name.toUpperCase()} SHEET`, name === "Team" ? "Optional. Adds existing users to the program with a role." : "Optional. Master setup: fill it once; you can import it with no tasks."]);
+    notes.addRow([`${name.toUpperCase()} SHEET`, name === "Team" ? "Optional. Adds existing users to the program with a role." : name === "Resources" ? "Optional. People on the program: new ones are added, existing ones (same email or Employee ID) keep their details and get this program's allocation." : "Optional. Master setup, same columns as Program Setup's grids: fill it once; you can import it with no tasks."]);
     for (const [c, n] of cols) notes.addRow([c, n]);
   }
   notes.eachRow((r) => { if (/SHEET$/.test(String(r.getCell(1).value ?? ""))) r.font = { bold: true }; });
@@ -271,32 +261,77 @@ function readMaster(wb: ExcelJS.Workbook, out: ParsedProgram, streamKey: (name: 
   };
   const pulseId = (v: Cell) => { const id = s(v); return id ? { id } : {}; };
   const pctOf = (v: Cell) => { const n = num(v); return n == null ? 0 : n <= 1 && n > 0 ? n * 100 : n; };
-  const st = sheet("Streams");
-  for (const r of st?.rows ?? []) {
-    const name = s(st!.get(r, "Stream"));
+  // Streams, Modules, Milestones: the Setup grids' columns (old headings such as "Due Date" and "Module Lead Email" still read)
+  const keyed = (name: string, kind: SetupKind) => {
+    const ws = wb.getWorksheet(name);
+    if (!ws) return [];
+    const rows = sheetRows(ws);
+    const hm = headerMap(kind, (rows[0] ?? []).map((c) => s(c) ?? ""));
+    if (!hm) { issue(`${name} sheet: heading row not recognised, sheet skipped`); return []; }
+    return rows.slice(1).filter((r) => r.some((c) => c !== null && c !== "")).map((r) => {
+      const o: Record<string, Cell> = {};
+      hm.forEach((k, i) => { if (k) o[k] = r[i] ?? null; });
+      return o;
+    });
+  };
+  for (const r of keyed("Streams", "streams")) {
+    const name = s(r.name);
     if (!name) { issue("Streams sheet: row without Stream skipped"); continue; }
     const k = streamKey(name);
     const row = out.streams.find((x) => x.key === k)!;
-    row.weightPct = pctOf(st!.get(r, "Weight %"));
-    const id = s(st!.get(r, "Pulse ID"));
+    row.weightPct = pctOf(r.weight);
+    const id = s(r.id);
     if (id) row.id = id;
   }
-  const md = sheet("Modules");
-  for (const r of md?.rows ?? []) {
-    const stream = s(md!.get(r, "Stream")), code = s(md!.get(r, "Module Code"))?.toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 12), name = s(md!.get(r, "Module Name"));
+  for (const r of keyed("Modules", "modules")) {
+    const t = tidy("modules", { name: s(r.name) ?? "" }); // code from "Project System (PS)"
+    const stream = s(r.stream), code = (s(r.code) ?? t.code ?? "").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 12), name = s(r.name);
     if (!stream || !code || !name) { issue("Modules sheet: row missing Stream, Module Code or Module Name skipped"); continue; }
     if (out.modules.some((m) => m.code === code)) { issue("Modules sheet: same Module Code twice, later row skipped"); continue; }
-    out.modules.push({ code, name, streamKey: streamKey(stream), sourceSheet: "Modules", weightPct: pctOf(md!.get(r, "Weight %")), leadEmail: s(md!.get(r, "Module Lead Email"))?.toLowerCase() ?? null, ...pulseId(md!.get(r, "Pulse ID")) });
+    const lead = s(r.lead)?.split("/")[0].trim() ?? null;
+    out.modules.push({
+      code, name, streamKey: streamKey(stream), sourceSheet: "Modules", weightPct: pctOf(r.weight),
+      leadEmail: lead?.includes("@") ? lead.toLowerCase() : null, leadName: lead && !lead.includes("@") ? lead : null,
+      parentCode: s(r.parent)?.toUpperCase() ?? null, ...pulseId(r.id ?? null),
+    });
   }
-  const ms = sheet("Milestones");
-  for (const r of ms?.rows ?? []) {
-    const code = s(ms!.get(r, "Milestone Code"))?.toUpperCase(), name = s(ms!.get(r, "Milestone Name"));
+  for (const r of keyed("Milestones", "milestones")) {
+    const code = s(r.code)?.toUpperCase(), name = s(r.name);
     if (!code || !name) { issue("Milestones sheet: row missing Milestone Code or Name skipped"); continue; }
-    const stream = s(ms!.get(r, "Stream"));
-    const sk = stream ? streamKey(stream) : null;
-    if (out.milestones.some((m) => m.streamKey === sk && m.code === code)) { issue("Milestones sheet: same milestone twice, later row skipped"); continue; }
-    const w = num(ms!.get(r, "Weight %"));
-    out.milestones.push({ streamKey: sk, code: code.slice(0, 10), name: name.slice(0, 200), due: date(ms!.get(r, "Due Date"), issue), value: num(ms!.get(r, "Value")), weightPct: w == null ? null : w <= 1 && w > 0 ? w * 100 : w, ...pulseId(ms!.get(r, "Pulse ID")) });
+    const moduleCode = s(r.module)?.toUpperCase() ?? null;
+    const mod = moduleCode ? out.modules.find((m) => m.code === moduleCode) : null;
+    const stream = s(r.stream);
+    const sk = mod ? mod.streamKey : stream ? streamKey(stream) : null;
+    if (out.milestones.some((m) => m.streamKey === sk && m.code === code && (m.moduleCode ?? null) === moduleCode)) { issue("Milestones sheet: same milestone twice, later row skipped"); continue; }
+    const w = num(r.weight ?? null);
+    out.milestones.push({
+      streamKey: sk, code: code.slice(0, 10), name: name.slice(0, 200), start: date(r.start ?? null, issue), due: date(r.end ?? null, issue), moduleCode,
+      value: num(r.value ?? null), weightPct: w == null ? null : w <= 1 && w > 0 ? w * 100 : w, ...pulseId(r.id ?? null),
+    });
+  }
+  // Program sheet: Field | Value
+  const pg = wb.getWorksheet("Program");
+  if (pg) {
+    const info: Record<string, string | number | null> = {};
+    for (const r of sheetRows(pg).slice(1)) {
+      const f = PROGRAM_FIELDS.find((x) => x.label.toLowerCase() === (s(r[0]) ?? "").replace(/\s*\*\s*$/, "").trim().toLowerCase());
+      if (!f || r[1] == null || r[1] === "") continue;
+      info[f.key] = f.kind === "date" ? date(r[1], issue) : f.kind === "number" ? num(r[1]) : s(r[1]);
+    }
+    if (Object.keys(info).length) out.programInfo = info;
+  }
+  // Resources sheet
+  const rs = sheet("Resources");
+  for (const r of rs?.rows ?? []) {
+    const name = s(rs!.get(r, "Name"));
+    if (!name) { issue("Resources sheet: row without Name skipped"); continue; }
+    const pct = num(rs!.get(r, "Allocation %"));
+    (out.resourceRows ??= []).push({
+      name, email: s(rs!.get(r, "Email"))?.toLowerCase() ?? null, employeeId: s(rs!.get(r, "Employee ID")), phone: s(rs!.get(r, "Phone")),
+      designation: s(rs!.get(r, "Designation")), resourceType: s(rs!.get(r, "Type")), location: s(rs!.get(r, "Location")),
+      joinedOn: date(rs!.get(r, "Joined On"), issue), weeklyHours: num(rs!.get(r, "Weekly Hours")), moduleCode: s(rs!.get(r, "Module Code"))?.toUpperCase() ?? null,
+      pct: pct == null ? 100 : pct > 0 && pct <= 1 ? pct * 100 : pct,
+    });
   }
   const tm = sheet("Team");
   const members: { email: string; role: string }[] = [];

@@ -7,14 +7,12 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { canGrant, canImportPlan, isCustomer, roleIn, ROLE_LABEL } from "@/lib/permissions";
-import { loadWorkbook } from "./xlsx";
-import { parseEepWorkbook, summarize, type ParsedProgram } from "./eepWorkbook";
-import { parseTaskTemplate } from "./taskTemplate";
+import type { ParsedProgram } from "./eepWorkbook";
 import { writeProgram } from "./writeProgram";
-import { prepareTemplateImport } from "./changes";
+import { startImport } from "./startImport";
 import { roleFromText } from "./diff";
+import { applyProgramInfo, applyResources } from "./applyMaster";
 
-const MAX_BYTES = 25 * 1024 * 1024;
 
 async function programFor(code: string) {
   const user = await requireUser();
@@ -28,29 +26,10 @@ async function programFor(code: string) {
 export async function uploadImport(form: FormData) {
   const code = String(form.get("program") ?? "");
   const { user, program } = await programFor(code);
-  const back = (e: string): never => redirect(`/programs/${encodeURIComponent(code)}/import?e=${encodeURIComponent(e)}`);
-  const file = form.get("file");
   const kind = form.get("kind") === "TASK_TEMPLATE" ? "TASK_TEMPLATE" : "EEP_WORKBOOK";
-  if (!(file instanceof File) || !file.size) return back("Choose an .xlsx file.");
-  if (file.size > MAX_BYTES) return back("The file is over 25 MB.");
-  if (!/\.xlsx$/i.test(file.name)) return back("Only .xlsx files can be imported. In Excel use File > Save As > Excel Workbook.");
-  let parsed: ParsedProgram;
-  try {
-    const wb = await loadWorkbook(await file.arrayBuffer());
-    parsed = kind === "TASK_TEMPLATE" ? parseTaskTemplate(wb, file.name) : parseEepWorkbook(wb, file.name);
-  } catch (e) {
-    return back(e instanceof Error ? e.message : "The file could not be read.");
-  }
-  // Template / whole-programme files: check every Pulse ID against this program and list the changes for the preview.
-  if (kind === "TASK_TEMPLATE") await prepareTemplateImport(program.id, parsed);
-  const job = await db.importJob.create({
-    data: {
-      programId: program.id, kind, fileName: file.name.slice(0, 200), summary: summarize(parsed), issues: parsed.issues,
-      parsed: parsed as unknown as Prisma.InputJsonValue, createdById: user.id,
-    },
-  });
-  await audit("IMPORT_UPLOADED", { userId: user.id, entity: "ImportJob", entityId: job.id, detail: { program: program.code, kind, file: file.name } });
-  redirect(`/programs/${encodeURIComponent(code)}/import/${job.id}`);
+  const r = await startImport(program, user.id, form.get("file"), kind);
+  if ("error" in r) redirect(`/programs/${encodeURIComponent(code)}/import?e=${encodeURIComponent(r.error)}`);
+  redirect(`/programs/${encodeURIComponent(code)}/import/${(r as { jobId: string }).jobId}`);
 }
 
 export async function commitImport(form: FormData) {
@@ -65,6 +44,10 @@ export async function commitImport(form: FormData) {
     const parsed = job.parsed as unknown as ParsedProgram;
     const result = await writeProgram(program.id, parsed);
     if (parsed.members?.length) result.team = await addTeam(user, program.id, parsed.members);
+    // master template: Program sheet (details, financials) and Resources sheet
+    const role = roleIn(user, program.id)!;
+    if (parsed.programInfo) result.program = await applyProgramInfo(program.id, parsed.programInfo, user.id, role === "CEO" ? "ADMIN" : role);
+    if (parsed.resourceRows?.length) result.people = await applyResources(program.id, parsed.resourceRows, user.id);
     await db.importJob.update({ where: { id }, data: { status: "COMMITTED", result: result as unknown as Prisma.InputJsonValue, committedAt: new Date(), parsed: {} } });
     await audit("IMPORT_COMMITTED", { userId: user.id, entity: "ImportJob", entityId: id, detail: { program: program.code, created: result.created, updated: result.updated } });
   } catch (e) {

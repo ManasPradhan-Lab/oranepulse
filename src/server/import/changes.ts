@@ -50,7 +50,7 @@ export async function prepareTemplateImport(programId: string, p: ParsedProgram)
     if (!ch.length) pv.counts.streams.same++;
     else { pv.counts.streams.changed++; addRow(pv, { what: "Stream", ref: "", title: was.name, action: "CHANGED", changes: ch }); }
   }
-  const leads = await db.user.findMany({ where: { id: { in: modules.map((m) => m.leadId).filter((x): x is string => !!x) } }, select: { id: true, email: true } });
+  const leads = await db.user.findMany({ where: { id: { in: modules.map((m) => m.leadId).filter((x): x is string => !!x) } }, select: { id: true, email: true, name: true } });
   for (const m of p.modules) {
     const was = modules.find((x) => (m.id ? x.id === m.id : x.code === m.code));
     if (!was) { pv.counts.modules.new++; addRow(pv, { what: "Module", ref: "new", title: `${m.code} ${m.name}`, action: "NEW", changes: [] }); continue; }
@@ -58,18 +58,22 @@ export async function prepareTemplateImport(programId: string, p: ParsedProgram)
       ["Module Code", was.code, m.code], ["Module Name", was.name, m.name],
       // Same stream (also when it is being renamed) = no change; another stream = its name in the file.
       ["Stream", was.stream.name, dbStreamOf(m.streamKey)?.id === was.streamId ? was.stream.name : streamName.get(m.streamKey)], ["Weight %", was.weightPct, m.weightPct],
-      ...(m.leadEmail ? [["Module Lead Email", leads.find((l) => l.id === was.leadId)?.email ?? null, m.leadEmail] as [string, unknown, unknown]] : []),
+      ...(m.leadEmail ? [["Module Lead", leads.find((l) => l.id === was.leadId)?.email ?? null, m.leadEmail] as [string, unknown, unknown]] : []),
+      ...(m.leadName ? [["Module Lead", leads.find((l) => l.id === was.leadId)?.name ?? null, m.leadName] as [string, unknown, unknown]] : []),
+      ...(m.parentCode ? [["Parent Module Code", modules.find((x) => x.id === was.parentId)?.code ?? null, m.parentCode] as [string, unknown, unknown]] : []),
     ]);
     if (!ch.length) pv.counts.modules.same++;
     else { pv.counts.modules.changed++; addRow(pv, { what: "Module", ref: was.code, title: was.name, action: "CHANGED", changes: ch }); }
   }
   const streamIdOfKey = (k: string | null) => (k ? streams.find((x) => x.id === `${pid}.ST-${k}` || x.name === streamName.get(k))?.id ?? `new:${k}` : null);
   for (const m of p.milestones) {
-    const was = milestones.find((x) => (m.id ? x.id === m.id : x.code === m.code && x.streamId === streamIdOfKey(m.streamKey)));
+    const modId = m.moduleCode ? modules.find((x) => x.code === m.moduleCode)?.id ?? `new:${m.moduleCode}` : null;
+    const was = milestones.find((x) => (m.id ? x.id === m.id : x.code === m.code && x.streamId === streamIdOfKey(m.streamKey) && (x.moduleId ?? null) === modId));
     if (!was) { pv.counts.milestones.new++; addRow(pv, { what: "Milestone", ref: "new", title: `${m.code} ${m.name}`, action: "NEW", changes: [] }); continue; }
     const ch = fieldChanges([
       ["Milestone Code", was.code, m.code], ["Milestone Name", was.name, m.name],
-      ...(m.due ? [["Due Date", day(was.due), m.due] as [string, unknown, unknown]] : []),
+      ...(m.start ? [["Planned Start", day(was.start), m.start] as [string, unknown, unknown]] : []),
+      ...(m.due ? [["Planned End", day(was.due), m.due] as [string, unknown, unknown]] : []),
       ...(m.weightPct != null ? [["Weight %", was.weightPct, m.weightPct] as [string, unknown, unknown]] : []),
       ...(m.value != null ? [["Value", was.value == null ? null : Number(was.value), m.value] as [string, unknown, unknown]] : []),
     ]);
