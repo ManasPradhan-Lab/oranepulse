@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  allocationError, band, canChangeAttendance, canDecideLeave, canMarkSelf, canSeeAttendance, canSeePerformance, canTsAction, cellCode,
+  allocationError, band, canChangeAttendance, canEditResource, freeFor, canDecideLeave, canMarkSelf, canSeeAttendance, canSeePerformance, canTsAction, cellCode,
   disciplineScore, mainProgram, monthDays, nextCode, parseCsv, productivityScore, sheetHours, billableHours, toCsv, totals, tsWarnings, weekStart, workingDays,
   type Person, type Viewer,
 } from "@/lib/people";
@@ -131,5 +131,23 @@ describe("per-program settings (Manas: keep unclear rules as settings)", () => {
   it("main program is the largest allocation", () => {
     expect(mainProgram([{ programId: "A", pct: 30 }, { programId: "B", pct: 70 }])).toBe("B");
     expect(mainProgram([])).toBeNull();
+  });
+});
+
+describe("resource master data and allocation edits", () => {
+  const pgmA = { orgRole: "ENGINEER" as const, memberships: [{ programId: "A", role: "PROGRAM_MGR" as const }] };
+  it("Admin, HR and Portfolio Manager edit anyone; a Program Manager only people in their program or unallocated", () => {
+    expect(canEditResource({ orgRole: "HR_EXEC", memberships: [] }, { allocations: [{ programId: "B", moduleId: null }] })).toBe(true);
+    expect(canEditResource(pgmA, { allocations: [{ programId: "A", moduleId: null }] })).toBe(true);
+    expect(canEditResource(pgmA, { allocations: [] })).toBe(true);
+    expect(canEditResource(pgmA, { allocations: [{ programId: "B", moduleId: null }] })).toBe(false);
+    expect(canEditResource({ orgRole: "ENGINEER", memberships: [] }, { allocations: [] })).toBe(false);
+  });
+  it("free share for a row counts every other program", () => {
+    const cur = [{ programId: "A", pct: 60 }, { programId: "B", pct: 30 }];
+    expect(freeFor(cur, "A")).toBe(70);
+    expect(freeFor(cur, "C")).toBe(10);
+    expect(allocationError(cur, "A", 75)).toMatch(/at most 70%/);
+    expect(allocationError(cur, "A", 70)).toBeNull();
   });
 });

@@ -35,6 +35,9 @@ export async function importResources(form: FormData) {
     const data = {
       name, email, resourceType: get(r, "Type") || null, designation: get(r, "Designation") || null, location: get(r, "Location") || null,
       managerId: mgr?.id ?? existing?.managerId ?? null, joinedOn: joined ? utcDate(isoDate(joined)) : existing?.joinedOn ?? null,
+      phone: get(r, "Phone") || existing?.phone || null,
+      employeeId: get(r, "Employee ID") || existing?.employeeId || null,
+      weeklyHours: get(r, "Weekly Hours") && Number.isFinite(Number(get(r, "Weekly Hours"))) ? Number(get(r, "Weekly Hours")) : existing?.weeklyHours ?? null,
     };
     try {
       await db.resource.upsert({

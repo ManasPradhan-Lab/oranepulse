@@ -41,7 +41,12 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <label>Test Login (no password)
             <select name="userId" required defaultValue="">
               <option value="" disabled>Pick a user…</option>
-              {testUsers.map((u) => <option key={u.id} value={u.id}>{ROLE_LABEL[u.orgRole]} · {u.name} · {u.email}</option>)}
+              {/* Admins first (Manas, 19 Dec), then one group per role. */}
+              {[...new Set(testUsers.map((u) => u.orgRole))].sort((a, b) => (a === "ADMIN" ? -1 : b === "ADMIN" ? 1 : 0)).map((r) => (
+                <optgroup key={r} label={ROLE_LABEL[r]}>
+                  {testUsers.filter((u) => u.orgRole === r).map((u) => <option key={u.id} value={u.id}>{u.name} · {u.email}</option>)}
+                </optgroup>
+              ))}
             </select>
           </label>
           <button className="btn primary" type="submit">Sign In As This User</button>
