@@ -17,6 +17,8 @@ import { currentRows } from "@/server/programs/setupGrid";
 import { SetupGrid } from "@/components/SetupGrid";
 import { setupRollup, type Stat } from "@/lib/setupRollup";
 import { addPaymentLine, createBillingPlan, removePaymentLine, saveFinancial } from "@/server/programs/financial";
+import { MasterSelect } from "@/components/masters/MasterSelect";
+import { getOptions } from "@/server/masters/options";
 
 export const metadata = { title: "Program Setup · Orane Pulse" };
 
@@ -53,11 +55,12 @@ export default async function Setup({ params, searchParams }: { params: Promise<
     db.programSetting.findMany({ where: { programId: p.id }, select: { key: true } }),
     money ? db.billingEvent.findMany({ where: { programId: p.id }, orderBy: { due: "asc" } }) : Promise.resolve([]),
     db.programFinance.findUnique({ where: { programId: p.id } }),
-    db.portfolio.findMany({ orderBy: { name: "asc" } }),
-    db.customer.findMany({ orderBy: { name: "asc" }, select: { name: true } }),
+    db.portfolio.findMany({ where: { OR: [{ active: true }, { id: p.portfolioId }] }, orderBy: [{ sort: "asc" }, { name: "asc" }] }),
+    db.customer.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { name: true } }),
     allSettings(p.id),
   ]);
   const docCount = await db.document.count({ where: { programId: p.id } });
+  const currencies = await getOptions("currency");
   const setting = (k: string) => settings.find((s) => s.def.key === k)?.value;
   const model = String(setting("finance.paymentModel") ?? "MILESTONE") as PaymentModel;
   const settingsChanged = settingRows.filter((r) => !PAY_KEYS.has(r.key)).length;
@@ -99,7 +102,7 @@ export default async function Setup({ params, searchParams }: { params: Promise<
             <label><span>Portfolio</span><select name="portfolioId" defaultValue={p.portfolioId}>{portfolios.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
             <label><span>Customer</span><input name="customer" list="setup-customers" defaultValue={customerName} placeholder="Type a name or pick one" /></label>
             <datalist id="setup-customers">{customers.map((c) => <option key={c.name} value={c.name} />)}</datalist>
-            <label><span>Currency</span><input name="currency" defaultValue={p.currency} maxLength={3} style={{ width: 90 }} /></label>
+            <label><span>Currency</span><MasterSelect name="currency" options={currencies} current={p.currency} blank="" style={{ width: 90 }} /></label>
             <DateInput name="start" label="Start " defaultValue={p.start?.toISOString()} />
             <DateInput name="end" label="End " defaultValue={p.end?.toISOString()} />
           </div>
