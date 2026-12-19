@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { canManageProgram, roleIn } from "@/lib/permissions";
+import { canImportPlan, canManageProgram, roleIn } from "@/lib/permissions";
 import { allSettings } from "@/lib/settings";
 import { planCloseRelease } from "@/lib/handover";
 import { closeTasksMode, closeWorkLine, planCloseWork } from "@/lib/closeWork";
@@ -60,6 +60,20 @@ export default async function ProgramSettings({ params, searchParams }: { params
         </div>
         <SubmitButton>Save Details</SubmitButton>
       </form>
+      {canImportPlan(role) && (
+        <section className="widget" id="excel">
+          <h3>Programme Excel</h3>
+          <p className="muted small">
+            One .xlsx with the whole programme: Tasks, Streams, Modules, Milestones, Team and Custom Fields, each row with its Pulse ID.
+            Edit it or add rows (leave the Pulse ID blank on new rows), then upload it with Update Plan. You see every change and approve before anything is saved.
+            Only Program, Delivery or Portfolio Managers and Admin can download or upload it.
+          </p>
+          <div className="form-row">
+            <a className="btn primary" href={`/api/import/export?program=${encodeURIComponent(p.code)}`} download>Download Whole Programme</a>
+            <Link className="btn" href={`/programs/${p.code}/update`}>Update Plan (Upload)</Link>
+          </div>
+        </section>
+      )}
       <form action={saveSettings}>
         <input type="hidden" name="program" value={p.code} />
         {modules.map((m) => (

@@ -1,21 +1,20 @@
-// Documents: the program's project vault and (money roles only) financial vault, as an explorer tree with versions.
+// Documents: the program's project vault and (money roles only) financial vault, as a document library (Manas 19 Dec:
+// "like a SharePoint list"): folder tree, the list, and a right-hand panel with the preview, every detail, versions and upload.
 import Link from "next/link";
 import { db } from "@/lib/db";
-import { formatDate } from "@/lib/dates";
 import { programPage } from "@/server/delivery/context";
 import { canWriteDoc } from "@/server/delivery/rights";
 import { ACCEPT, internalFolderIds } from "@/server/delivery/docstore";
-import { DOC_KINDS, DOC_KIND_LABEL, fileSize, recordHref } from "@/server/delivery/links";
-import { createFolder, deleteDocument, deleteFolder, updateDocument, updateFolder, uploadDocument } from "@/server/delivery/documents";
+import { DOC_KINDS, DOC_KIND_LABEL, recordHref } from "@/server/delivery/links";
 import { Flash, ProgramTabs } from "@/components/delivery/ui";
-import DocExplorer, { DocPreview, PrintButton, type ExplorerItem } from "@/components/delivery/DocExplorer";
+import type { ExplorerItem } from "@/components/delivery/DocExplorer";
+import DocLibrary, { type LibraryContext } from "@/components/delivery/DocLibrary";
 import { previewKind } from "@/server/delivery/docpreview";
 import { getSetting } from "@/lib/settings";
 import { tagKey } from "@/lib/tags";
 import { docExtras, tagOptions, tagsOf } from "@/server/tags/data";
-import { TagEditor } from "@/components/tags/TagEditor";
-import { DocPlaceFields } from "@/components/tags/DocPlaceFields";
 import "@/styles/tags.css";
+import "@/styles/doclibrary.css";
 
 type Folder = { id: string; parentId: string | null; name: string; vault: string; internal: boolean };
 type SP = { folder?: string; doc?: string; vault?: string; q?: string; tag?: string; e?: string; ok?: string };
@@ -31,12 +30,12 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
   const hidden = hideInternal ? internalFolderIds(folders) : new Set<string>();
   folders = folders.filter((f) => !hidden.has(f.id));
   const visibleFolder = (id: string | null) => !id || folders.some((f) => f.id === id);
-  const counts = new Map((await db.document.groupBy({ by: ["folderId"], where: { programId: program.id, vault: { in: vaults } }, _count: true })).map((g) => [g.folderId, g._count]));
+  // Files per folder, and per vault in all (one vault's root files must not show on the other vault).
+  const groups = await db.document.groupBy({ by: ["vault", "folderId"], where: { programId: program.id, vault: { in: vaults } }, _count: true });
+  const counts = new Map(groups.filter((g) => g.folderId).map((g) => [g.folderId, g._count]));
+  const vaultTotal = (v: string) => groups.filter((g) => g.vault === v && visibleFolder(g.folderId)).reduce((n, g) => n + g._count, 0);
 
-  const doc = sp.doc ? await db.document.findUnique({
-    where: { id: sp.doc },
-    include: { versions: { orderBy: { version: "desc" }, include: { uploadedBy: { select: { name: true } } } }, folder: true },
-  }) : null;
+  const doc = sp.doc ? await db.document.findUnique({ where: { id: sp.doc }, select: { id: true, programId: true, vault: true, folderId: true } }) : null;
   const docOk = doc && doc.programId === program.id && vaults.includes(doc.vault) && visibleFolder(doc.folderId);
   const folder = folders.find((f) => f.id === (docOk ? doc!.folderId : sp.folder)) ?? null;
   const vault = folder?.vault ?? (docOk ? doc!.vault : vaults.includes(sp.vault ?? "") ? sp.vault! : vaults[0]);
@@ -49,14 +48,14 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
     where: q
       ? { programId: program.id, vault: { in: vaults }, OR: qTag !== null ? [tagMatch(qTag)] : [{ title: { contains: q, mode: "insensitive" } }, { ref: { contains: q, mode: "insensitive" } }, tagMatch(q)] }
       : { programId: program.id, vault, folderId: folder?.id ?? null },
-    include: { versions: { orderBy: { version: "desc" }, take: 1, include: { uploadedBy: { select: { name: true } } } } },
+    include: { versions: { orderBy: { version: "desc" }, include: { uploadedBy: { select: { name: true } } } } },
     orderBy: { title: "asc" }, take: 500,
   });
   const shownDocs = docs.filter((d) => visibleFolder(d.folderId));
   const mayTag = !may.customer || (await getSetting(program.id, "tags.customersCanTag"));
   const [extras, docTags, allTags, streams, modules, milestones] = await Promise.all([
-    docExtras([...shownDocs.map((d) => d.id), ...(docOk ? [doc!.id] : [])]),
-    docOk ? tagsOf("DOCUMENT", [doc!.id]) : Promise.resolve(new Map()),
+    docExtras(shownDocs.map((d) => d.id)),
+    tagsOf("DOCUMENT", shownDocs.map((d) => d.id)),
     tagOptions(),
     db.stream.findMany({ where: { programId: program.id }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     db.module.findMany({ where: { stream: { programId: program.id } }, select: { id: true, code: true, name: true, streamId: true }, orderBy: { code: "asc" } }),
@@ -81,26 +80,41 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
       </div>
     ));
 
-  const cur = docOk ? doc!.versions[0] : null;
-  const linkHref = docOk ? recordHref(program.code, doc!.linkedType, doc!.linkedId) : null;
   const folderOptions = folders.filter((f) => f.vault === vault);
   const path = (f: Folder) => { const p: string[] = []; for (let x: Folder | undefined = f; x; x = folders.find((y) => y.id === x!.parentId)) p.unshift(x.name); return p.join(" › "); };
+  const vaultLabel = (v: string) => (v === "PROJECT" ? "Project Vault" : "Financial Vault");
 
-  const curPreview = cur ? previewKind(cur.fileName, cur.mime) : "none";
   const items: ExplorerItem[] = [
     ...(!q ? children.map((f): ExplorerItem => ({ kind: "folder", id: f.id, name: f.name, href: `?folder=${f.id}`, internal: f.internal, count: counts.get(f.id) ?? 0 })) : []),
     ...shownDocs.map((d): ExplorerItem => {
       const v = d.versions[0];
       const fdr = d.folderId ? folders.find((f) => f.id === d.folderId) : undefined;
+      const linkHref = recordHref(program.code, d.linkedType, d.linkedId);
       return {
         kind: "doc", id: d.id, name: d.title, href: `?doc=${d.id}`, ref: d.ref ?? undefined, type: d.kind ? DOC_KIND_LABEL[d.kind] ?? d.kind : "",
         version: d.currentVersion, updated: (v?.uploadedAt ?? d.updatedAt).toISOString(), by: v?.uploadedBy?.name ?? "",
         size: v?.size, fileName: v?.fileName, versionId: v?.id, preview: v ? previewKind(v.fileName, v.mime) : "none", thumb: d.vault !== "FINANCIAL",
-        location: q ? `${d.vault === "PROJECT" ? "Project Vault" : "Financial Vault"}${fdr ? " › " + path(fdr) : ""}` : undefined,
+        location: q ? `${vaultLabel(d.vault)}${fdr ? " › " + path(fdr) : ""}` : undefined,
         tags: extras.get(d.id)?.tags, meta: extras.get(d.id)?.meta,
+        info: {
+          vault: d.vault, folderId: d.folderId, kind: d.kind, streamId: d.streamId, moduleId: d.moduleId, milestoneId: d.milestoneId,
+          tagChips: docTags.get(d.id) ?? [],
+          versions: d.versions.map((x) => ({ id: x.id, version: x.version, fileName: x.fileName, size: x.size, uploaded: x.uploadedAt.toISOString(), by: x.uploadedBy?.name ?? "", note: x.note })),
+          link: linkHref ? { href: linkHref, label: d.linkedType === "GAP" ? "Gap record" : `${(d.linkedType ?? "").replace("_", " ").toLowerCase()} record` } : undefined,
+          // In search results the panel edits only within the document's own vault folders, so moving is left to its folder view.
+          canEdit: canWriteDoc(may, d.vault, d.createdById === user.id) && (!q || d.vault === vault),
+          canDelete: canWriteDoc(may, d.vault, false),
+        },
       };
     }),
   ];
+  const ctx: LibraryContext = {
+    programId: program.id, vault, vaultLabel: vaultLabel(vault),
+    folder: folder ? { id: folder.id, name: folder.name, internal: folder.internal } : null,
+    folderOptions: folderOptions.map((f) => ({ id: f.id, label: path(f) })),
+    places, kinds: DOC_KINDS.map((k) => ({ value: k, label: DOC_KIND_LABEL[k] })), allTags, accept: ACCEPT, mayTag,
+    canUpload: canWrite, canFolders: canWriteDoc(may, vault, false), customer: may.customer,
+  };
 
   return (
     <>
@@ -109,146 +123,32 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
         <h1>Documents</h1>
         <form className="filters"><input name="q" data-screen-search defaultValue={q} placeholder="Search title, ref or #tag" aria-label="Search documents" /><button className="btn">Search</button></form>
       </div>
-      <p className="muted small">
-        {may.docs.finView ? "The Financial Vault is visible to CEO, CFO, Admin, Portfolio and Program Managers only." : "Every upload keeps its earlier versions."}
-        {may.customer ? "" : may.settings.hideInternalFolders ? " Folders marked Internal are hidden from customer users." : " Internal folders are visible to customers in this program (Settings)."}
-      </p>
       <Flash e={sp.e} ok={sp.ok} />
-      <div className="split xp-split">
-        <section className="widget tree">
+      <div className="split xp-split dl-split">
+        <section className="widget tree dl-tree">
           {vaults.map((v) => (
             <div key={v}>
               <Link href={`?vault=${v}`} className={!folder && !docOk && vault === v && !q ? "on" : ""}><span className="ic">▾</span><b>{v === "PROJECT" ? "Project Vault" : "Financial Vault"}</b>
-                <span className="muted small" style={{ marginLeft: "auto" }}>{v === vault ? counts.get(null) ?? "" : ""}</span></Link>
+                <span className="muted small" style={{ marginLeft: "auto" }}>{vaultTotal(v) || ""}</span></Link>
               {tree(v, null, 1)}
             </div>
           ))}
+          <p className="muted dl-tree-note">
+            {may.docs.finView ? "Financial Vault: CEO, CFO, Admin, Portfolio and Program Managers only. " : ""}
+            {may.customer ? "" : may.settings.hideInternalFolders ? "Internal folders are hidden from customers." : "Internal folders are visible to customers here (Settings)."}
+          </p>
         </section>
 
-        <div>
-          {docOk ? (
-            <section className="widget">
-              <div className="crumbs">{vault === "PROJECT" ? "Project Vault" : "Financial Vault"}{crumbs.map((c) => <span key={c.id}> › <Link href={`?folder=${c.id}`}>{c.name}</Link></span>)}</div>
-              <h1 style={{ fontSize: 18 }}>{doc!.title} <span className="loz">{doc!.ref}</span>{cur && <span className="loz done">v{cur.version}</span>}</h1>
-              <p className="muted small">
-                {doc!.kind ? DOC_KIND_LABEL[doc!.kind] ?? doc!.kind : "Document"}
-                {linkHref && <> · Linked to <Link href={linkHref}>{doc!.linkedType === "GAP" ? "Gap" : doc!.linkedType?.replace("_", " ").toLowerCase()} record</Link></>}
-                {cur && <> · {cur.fileName} · {fileSize(cur.size)} · uploaded {formatDate(cur.uploadedAt)} by {cur.uploadedBy?.name ?? "–"}</>}
-                {extras.get(doc!.id)?.meta.map((m) => <span key={m.label}> · {m.label}: {m.value}</span>)}
-              </p>
-              <TagEditor entity="DOCUMENT" id={doc!.id} tags={docTags.get(doc!.id) ?? []} options={allTags} canEdit={mayTag} />
-              {cur && (
-                <div className="form-row" style={{ margin: "8px 0" }}>
-                  <Link className="btn" href={folder ? `?folder=${folder.id}` : `?vault=${vault}`}>Back to Folder</Link>
-                  <a className="btn primary" href={`/api/documents/${cur.id}`}>Download</a>
-                  {curPreview !== "none" && <a className="btn" href={curPreview === "html" ? `/api/documents/${cur.id}/preview` : `/api/documents/${cur.id}?inline=1`} target="_blank" rel="noopener">Open in New Tab</a>}
-                  <PrintButton versionId={cur.id} preview={curPreview} />
-                </div>
-              )}
-              {cur && <DocPreview versionId={cur.id} preview={curPreview} name={doc!.title} tall />}
-
-              <h3>Versions</h3>
-              <table>
-                <thead><tr><th>Version</th><th>File</th><th>Size</th><th>Uploaded</th><th>By</th><th>Note</th></tr></thead>
-                <tbody>
-                  {doc!.versions.map((x) => (
-                    <tr key={x.id}>
-                      <td>v{x.version}</td><td><a href={`/api/documents/${x.id}`}>{x.fileName}</a></td><td>{fileSize(x.size)}</td>
-                      <td>{formatDate(x.uploadedAt)}</td><td>{x.uploadedBy?.name ?? "–"}</td><td>{x.note}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              {canWriteDoc(may, doc!.vault, doc!.createdById === user.id) && (
-                <div className="cols" style={{ marginTop: 12 }}>
-                  <form action={uploadDocument} className="stack">
-                    <b>Upload New Version</b>
-                    <input type="hidden" name="programId" value={program.id} />
-                    <input type="hidden" name="documentId" value={doc!.id} />
-                    <input type="file" name="file" accept={ACCEPT} required />
-                    <input name="note" placeholder="What changed (optional)" maxLength={300} />
-                    <div><button className="btn primary">Upload Version {doc!.currentVersion + 1}</button></div>
-                  </form>
-                  <form action={updateDocument} className="stack">
-                    <b>Details</b>
-                    <input type="hidden" name="id" value={doc!.id} />
-                    <label className="fld">Title<input name="title" defaultValue={doc!.title} required maxLength={200} /></label>
-                    <label className="fld">Type
-                      <select name="kind" defaultValue={doc!.kind ?? ""}><option value="">–</option>{DOC_KINDS.map((k) => <option key={k} value={k}>{DOC_KIND_LABEL[k]}</option>)}</select>
-                    </label>
-                    <label className="fld">Folder
-                      <select name="folderId" defaultValue={doc!.folderId ?? ""}><option value="">(Vault root)</option>{folderOptions.map((f) => <option key={f.id} value={f.id}>{path(f)}</option>)}</select>
-                    </label>
-                    <DocPlaceFields {...places} labels streamId={doc!.streamId} moduleId={doc!.moduleId} milestoneId={doc!.milestoneId} />
-                    <div><button className="btn">Save</button></div>
-                  </form>
-                </div>
-              )}
-              {canWriteDoc(may, doc!.vault, false) && (
-                <form action={deleteDocument} style={{ marginTop: 12 }}>
-                  <input type="hidden" name="id" value={doc!.id} />
-                  <button className="btn danger sm">Delete Document and All Versions</button>
-                </form>
-              )}
-            </section>
-          ) : (
-            <section className="widget">
-              <div className="crumbs">
-                {q ? <>{qTag !== null ? <>Documents tagged <b>{q}</b></> : <>Search results for “{q}”</>} · <Link href="?">Clear</Link></> : <>
-                  <Link href={`?vault=${vault}`}>{vault === "PROJECT" ? "Project Vault" : "Financial Vault"}</Link>
-                  {crumbs.map((c) => <span key={c.id}> › <Link href={`?folder=${c.id}`}>{c.name}</Link></span>)}
-                </>}
-              </div>
-              <DocExplorer items={items} search={!!q} emptyText={q ? "No document matches." : "This folder is empty."} />
-
-              {canWrite && !q && (
-                <div className="cols" style={{ marginTop: 12 }}>
-                  <form action={uploadDocument} className="stack">
-                    <b>Upload Document</b>
-                    <input type="hidden" name="programId" value={program.id} />
-                    <input type="hidden" name="vault" value={vault} />
-                    <input type="hidden" name="folderId" value={folder?.id ?? ""} />
-                    <input type="file" name="file" accept={ACCEPT} required />
-                    <input name="title" placeholder="Title (default: the file name)" maxLength={200} />
-                    <select name="kind" defaultValue="" aria-label="Type"><option value="">Type (optional)</option>{DOC_KINDS.map((k) => <option key={k} value={k}>{DOC_KIND_LABEL[k]}</option>)}</select>
-                    <DocPlaceFields {...places} />
-                    {mayTag && <>
-                      <input name="tags" list="doc-tag-options" placeholder="Tags (optional, separate with commas)" maxLength={500} aria-label="Tags" />
-                      <datalist id="doc-tag-options">{allTags.map((t) => <option key={t} value={t} />)}</datalist>
-                    </>}
-                    <div><button className="btn primary">Upload</button></div>
-                  </form>
-                  {canWriteDoc(may, vault, false) && (
-                    <div className="stack">
-                      <form action={createFolder} className="stack">
-                        <b>New Folder</b>
-                        <input type="hidden" name="programId" value={program.id} />
-                        <input type="hidden" name="vault" value={vault} />
-                        <input type="hidden" name="parentId" value={folder?.id ?? ""} />
-                        <input name="name" placeholder="Folder name" required maxLength={120} />
-                        {!may.customer && <label><input type="checkbox" name="internal" /> Internal (hidden from customers)</label>}
-                        <div><button className="btn">Create Folder</button></div>
-                      </form>
-                      {folder && !may.customer && (
-                        <form action={updateFolder} className="stack">
-                          <b>This Folder</b>
-                          <input type="hidden" name="id" value={folder.id} />
-                          <input name="name" defaultValue={folder.name} required maxLength={120} aria-label="Folder name" />
-                          <label><input type="checkbox" name="internal" defaultChecked={folder.internal} /> Internal (hidden from customers)</label>
-                          <div className="form-row"><button className="btn">Save Folder</button></div>
-                        </form>
-                      )}
-                      {folder && (
-                        <form action={deleteFolder}><input type="hidden" name="id" value={folder.id} /><button className="btn danger sm">Delete Empty Folder</button></form>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-            </section>
-          )}
-        </div>
+        <section className="widget dl-wrap">
+          <div className="crumbs dl-title">
+            {q ? <>{qTag !== null ? <>Documents tagged <b>{q}</b></> : <>Search results for “{q}”</>} · <Link href="?">Clear</Link></> : <>
+              <Link href={`?vault=${vault}`}>{vaultLabel(vault)}</Link>
+              {crumbs.map((c) => <span key={c.id}> › <Link href={`?folder=${c.id}`}>{c.name}</Link></span>)}
+            </>}
+          </div>
+          <DocLibrary items={items} search={!!q} selected={docOk ? doc!.id : null} ctx={ctx}
+            emptyText={q ? "No document matches." : "This folder is empty."} />
+        </section>
       </div>
     </>
   );

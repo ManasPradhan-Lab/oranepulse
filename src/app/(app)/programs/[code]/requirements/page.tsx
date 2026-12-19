@@ -9,7 +9,7 @@ import { pct } from "@/lib/progress";
 import { programPage } from "@/server/delivery/context";
 import { ACCEPT } from "@/server/delivery/docstore";
 import {
-  addSolution, createFrd, createGap, deleteSolution, importGaps, linkFrdDocument, linkGapTask, moveGapStage, setSolutionDocument,
+  addSolution, createFrd, createGap, deleteSolution, frdAttachment, importGaps, linkFrdDocument, linkGapTask, moveGapStage, setSolutionDocument,
   setTaskSolution, splitGapTasks, unlinkGapTask, updateFrd, uploadFrdFile,
 } from "@/server/delivery/requirements";
 import { Flash, ImportBox, ProgramTabs } from "@/components/delivery/ui";
@@ -36,17 +36,42 @@ const gapInclude = {
 const loadGap = (id: string, programId: string) => db.gap.findFirst({ where: { id, frd: { module: { stream: { programId } } } }, include: gapInclude });
 type GapSel = NonNullable<Awaited<ReturnType<typeof loadGap>>>;
 
-function NewFrdForm({ programId, modules, moduleId, docs }: { programId: string; modules: Mod[]; moduleId?: string; docs: Doc[] }) {
+type FrdRow = {
+  id: string; title: string; version: string | null; status: string; docDate: string | null; preparedBy: string | null; reviewedBy: string | null;
+  moduleId: string; project: string | null; sourceSessions: string | null; scope: string | null; signedOn: Date | null; signedBy: string | null; module: Mod;
+};
+
+/** FRD cover fields (Manas 19 Dec): only the title is required. New FRDs can attach several files at once. */
+function FrdForm({ programId, programName, modules, moduleId, docs, frd, approve, edit = true, here }: {
+  programId?: string; programName: string; modules: Mod[]; moduleId?: string; docs: Doc[]; frd?: FrdRow; approve: boolean; edit?: boolean; here?: string;
+}) {
+  const ro = !edit;
   return (
-    <form action={createFrd} className="req-form">
-      <input type="hidden" name="programId" value={programId} />
-      <label className="fld">Module<select name="moduleId" required defaultValue={moduleId}>{modules.map((m) => <option key={m.id} value={m.id}>{m.code} · {m.name}</option>)}</select></label>
-      <label className="fld">FRD Title<input name="title" required maxLength={200} placeholder="e.g. PS functional requirements" /></label>
-      <label className="fld">Version<input name="version" maxLength={20} placeholder="1.0" /></label>
-      {docs.length > 0 && (
-        <label className="fld">FRD Document (already in Documents)<select name="documentId" defaultValue=""><option value="">None yet, I will upload it</option>{docs.map((d) => <option key={d.id} value={d.id}>{docLabel(d)}</option>)}</select></label>
-      )}
-      <div><button className="btn primary">Create FRD</button></div>
+    <form action={frd ? updateFrd : createFrd} className="req-form two">
+      {programId && <input type="hidden" name="programId" value={programId} />}
+      {frd && <input type="hidden" name="id" value={frd.id} />}
+      {here && <input type="hidden" name="ret" value={here} />}
+      <label className="fld wide">Document Title *<input name="title" required maxLength={200} defaultValue={frd?.title} readOnly={ro} placeholder="e.g. FRD — SAP PS: PS-FI Integration – Asset Settlement" /></label>
+      <label className="fld">Version<input name="version" maxLength={20} defaultValue={frd?.version ?? ""} readOnly={ro} placeholder="1.0" /></label>
+      <label className="fld">Status<select name="status" defaultValue={frd?.status ?? "DRAFT"} data-nocbx>
+        {Object.entries(FRD_STATUS).filter(([k]) => approve || k !== "SIGNED" || frd?.status === "SIGNED").map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+      </select></label>
+      <label className="fld">Date<input name="docDate" maxLength={40} defaultValue={frd?.docDate ?? ""} readOnly={ro} placeholder="e.g. June 2026" /></label>
+      <label className="fld">Module<select name="moduleId" defaultValue={frd?.moduleId ?? moduleId ?? ""} disabled={ro}>
+        <option value="">Program level (no module)</option>{modules.map((m) => <option key={m.id} value={m.id}>{m.code} · {m.name}</option>)}
+      </select></label>
+      <label className="fld">Prepared By<input name="preparedBy" maxLength={120} defaultValue={frd?.preparedBy ?? ""} readOnly={ro} /></label>
+      <label className="fld">Reviewed By<input name="reviewedBy" maxLength={120} defaultValue={frd?.reviewedBy ?? ""} readOnly={ro} /></label>
+      <label className="fld wide">Project<input name="project" maxLength={200} defaultValue={frd?.project ?? ""} readOnly={ro} placeholder={programName} /></label>
+      <label className="fld wide">Source Sessions<input name="sourceSessions" maxLength={1000} defaultValue={frd?.sourceSessions ?? ""} readOnly={ro} placeholder="e.g. PS Workshops" /></label>
+      <label className="fld wide">Scope<textarea name="scope" rows={2} maxLength={2000} defaultValue={frd?.scope ?? ""} readOnly={ro} placeholder="e.g. Asset Settlement: WBS → AUC → Fixed Asset" /></label>
+      <span className="fld"><DateInput name="signedOn" label="Signed Off Date " defaultValue={frd?.signedOn} /></span>
+      <label className="fld">Signed Off By (customer)<input name="signedBy" maxLength={120} defaultValue={frd?.signedBy ?? ""} /></label>
+      {!frd && <>
+        <label className="fld wide">Attach Documents (one or more; also saved in Documents)<input type="file" name="file" multiple accept={ACCEPT} /></label>
+        {docs.length > 0 && <label className="fld wide">Or use a document already in Documents<select name="documentId" defaultValue=""><option value="">–</option>{docs.map((d) => <option key={d.id} value={d.id}>{docLabel(d)}</option>)}</select></label>}
+      </>}
+      <div className="wide"><button className="btn primary">{frd ? "Save FRD" : "Create FRD"}</button></div>
     </form>
   );
 }
@@ -95,9 +120,15 @@ export default async function RequirementsPage({ params, searchParams }: { param
   });
   const [milestones, docs] = await Promise.all([
     db.milestone.findMany({ where: { programId: program.id }, orderBy: [{ streamId: "asc" }, { code: "asc" }], include: { stream: true } }),
-    may.req.edit ? db.document.findMany({ where: { programId: program.id, vault: "PROJECT" }, select: { id: true, ref: true, title: true, kind: true, frd: { select: { id: true } } }, orderBy: [{ kind: "asc" }, { ref: "asc" }] }) : [],
+    may.req.edit ? db.document.findMany({ where: { programId: program.id, vault: "PROJECT" }, select: { id: true, ref: true, title: true, kind: true, linkedType: true, frd: { select: { id: true } } }, orderBy: [{ kind: "asc" }, { ref: "asc" }] }) : [],
   ]);
-  const freeDocs = docs.filter((d) => !d.frd); // a document is the file of one FRD only
+  const freeDocs = docs.filter((d) => !d.frd && !d.linkedType); // not yet the file of an FRD or another record
+  const attachments = frd
+    ? await db.document.findMany({
+      where: { programId: program.id, OR: [{ linkedType: "FRD", linkedId: frd.id }, ...(frd.documentId ? [{ id: frd.documentId }] : [])] },
+      include: { versions: { orderBy: { version: "desc" }, take: 1 } }, orderBy: { createdAt: "asc" },
+    })
+    : [];
   const scopeGaps = frd ? frd.gaps : allGaps;
   const stageCount = (s: string) => scopeGaps.filter((g) => g.stage === s).length;
   const doc = frd?.document?.versions[0];
@@ -118,10 +149,10 @@ export default async function RequirementsPage({ params, searchParams }: { param
       <ProgramTabs program={program} may={may} on="requirements" />
       <div className="bar-head">
         <h1>Requirements</h1>
-        {may.req.edit && modules.length > 0 && (
+        {may.req.edit && (
           <details className="importbox" open={!!sp.mod || undefined}>
             <summary className="btn">+ New FRD</summary>
-            <div className="req-pop"><NewFrdForm programId={program.id} modules={modules} moduleId={sp.mod} docs={freeDocs} /></div>
+            <div className="req-pop wide"><FrdForm programId={program.id} programName={program.name} modules={modules} moduleId={sp.mod} docs={freeDocs} approve={may.req.approve} /></div>
           </details>
         )}
         {may.req.edit && frds.length > 0 && (
@@ -137,13 +168,12 @@ export default async function RequirementsPage({ params, searchParams }: { param
       {allGaps.length === 0 && (
         <section className="widget req-start">
           <header>How Requirements work</header>
-          {!modules.length ? (
-            <p>This program has no modules yet. Add them in <Link href={`/programs/${program.code}/setup`}>Program Setup</Link> first: each module gets its own FRD.</p>
-          ) : (
+          {(
+
             <ol className="req-steps">
               <li className={frds.length ? "done" : "now"}>
-                <b>FRD for a module</b>
-                <span className="muted small">Use + New FRD. If the signed FRD is already in Documents, pick it there, or upload it after.</span>
+                <b>Create the FRD</b>
+                <span className="muted small">Use + New FRD: only the title is needed. Attach one or more documents (they are saved in Documents too), or pick one already there.</span>
               </li>
               <li className={frds.length ? "now" : ""}>
                 <b>Gap IDs from the FRD</b>
@@ -251,39 +281,28 @@ export default async function RequirementsPage({ params, searchParams }: { param
               <div>
                 <h2>{frd.ref} <span className={frdLoz(frd.status)}>{FRD_STATUS[frd.status]}</span></h2>
                 <div>{frd.title}</div>
-                <div className="muted small">
-                  {frd.module.name}{frd.version ? ` · Version ${frd.version}` : ""}
-                  {frd.signedOn ? ` · Signed ${formatDate(frd.signedOn)}${frd.signedBy ? ` by ${frd.signedBy}` : ""}` : ""}
-                </div>
               </div>
               <Link href={url({ q: sp.q, stage: sp.stage })} className="btn sm" title="Close the pane">✕</Link>
             </div>
             <div className="form-row req-pane-actions">
               {doc && <a className="btn sm" href={`/api/documents/${doc.id}${doc.mime === "application/pdf" ? "?inline=1" : ""}`} target="_blank" rel="noreferrer">{doc.mime === "application/pdf" ? "Open PDF in a tab" : `Download ${doc.fileName}`}</a>}
-              {frd.document && <Link className="btn sm" href={`/programs/${program.code}/documents?doc=${frd.document.id}`}>{frd.document.ref} in Documents</Link>}
               {may.req.edit && (
-                <details className="importbox" open={(!frd.document && !frd.gaps.length) || undefined}>
-                  <summary className={`btn sm${frd.document ? "" : " primary"}`}>{frd.document ? "Change file" : "Add FRD file"}</summary>
+                <details className="importbox" open={(!attachments.length && !frd.gaps.length) || undefined}>
+                  <summary className={`btn sm${attachments.length ? "" : " primary"}`}>Attach Documents</summary>
                   <div className="req-pop">
-                    {freeDocs.length > 0 && (
-                      <form action={linkFrdDocument} className="stack">
-                        <input type="hidden" name="frdId" value={frd.id} /><input type="hidden" name="ret" value={here} />
-                        <b className="small">Use a document already in Documents</b>
-                        <select name="documentId" required defaultValue="">{[<option key="" value="" disabled>Pick a document</option>, ...freeDocs.map((d) => <option key={d.id} value={d.id}>{docLabel(d)}</option>)]}</select>
-                        <div><button className="btn primary sm">Link Document</button></div>
-                      </form>
-                    )}
-                    <form action={uploadFrdFile} className="stack" style={{ marginTop: freeDocs.length ? 14 : 0 }}>
-                      <input type="hidden" name="frdId" value={frd.id} />
-                      <b className="small">{doc ? `${freeDocs.length ? "Or upload" : "Upload"} version ${frd.document!.currentVersion + 1}` : `${freeDocs.length ? "Or upload" : "Upload"} the signed PDF`}</b>
-                      <input type="file" name="file" accept={ACCEPT} required />
-                      <input name="note" placeholder="What changed (optional)" maxLength={300} />
-                      <div><button className="btn sm">Upload</button></div>
+                    <form action={uploadFrdFile} className="stack">
+                      <input type="hidden" name="frdId" value={frd.id} /><input type="hidden" name="ret" value={here} />
+                      <b className="small">Upload one or more files</b>
+                      <span className="muted small">Each file is saved in Documents › Requirements › {frd.module.code} too.</span>
+                      <input type="file" name="file" multiple accept={ACCEPT} required />
+                      <div><button className="btn primary sm">Attach</button></div>
                     </form>
-                    {frd.document && (
-                      <form action={linkFrdDocument} style={{ marginTop: 12 }}>
-                        <input type="hidden" name="frdId" value={frd.id} /><input type="hidden" name="ret" value={here} /><input type="hidden" name="documentId" value="" />
-                        <button className="btn link small">Unlink {frd.document.ref} (it stays in Documents)</button>
+                    {freeDocs.length > 0 && (
+                      <form action={linkFrdDocument} className="stack" style={{ marginTop: 14 }}>
+                        <input type="hidden" name="frdId" value={frd.id} /><input type="hidden" name="ret" value={here} />
+                        <b className="small">Or attach a document already in Documents</b>
+                        <select name="documentId" required defaultValue="">{[<option key="" value="" disabled>Pick a document</option>, ...freeDocs.map((d) => <option key={d.id} value={d.id}>{docLabel(d)}</option>)]}</select>
+                        <div><button className="btn sm">Attach Document</button></div>
                       </form>
                     )}
                   </div>
@@ -292,25 +311,48 @@ export default async function RequirementsPage({ params, searchParams }: { param
               {(may.req.edit || may.req.approve) && (
                 <details className="importbox">
                   <summary className="btn sm">Edit FRD</summary>
-                  <form action={updateFrd} className="req-form two req-pop-form">
-                    <input type="hidden" name="id" value={frd.id} />
-                    <label className="fld wide">Title<input name="title" defaultValue={frd.title} required maxLength={200} readOnly={!may.req.edit} /></label>
-                    <label className="fld">Version<input name="version" defaultValue={frd.version ?? ""} maxLength={20} readOnly={!may.req.edit} /></label>
-                    <label className="fld">Status<select name="status" defaultValue={frd.status}>
-                      {Object.entries(FRD_STATUS).filter(([k]) => may.req.approve || k !== "SIGNED" || frd.status === "SIGNED").map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                    </select></label>
-                    <label className="fld">Signed By<input name="signedBy" defaultValue={frd.signedBy ?? ""} maxLength={120} /></label>
-                    <span className="fld"><DateInput name="signedOn" label="Signed On " defaultValue={frd.signedOn} /></span>
-                    <div className="wide"><button className="btn primary">Save FRD</button></div>
-                  </form>
+                  <div className="req-pop wide"><FrdForm programName={program.name} modules={modules} docs={[]} frd={frd} approve={may.req.approve} edit={may.req.edit} here={here} /></div>
                 </details>
               )}
+            </div>
+            <dl className="req-cover">
+              <dt>Version</dt><dd>{frd.version ?? "–"}</dd>
+              <dt>Status</dt><dd>{FRD_STATUS[frd.status]}</dd>
+              <dt>Date</dt><dd>{frd.docDate ?? "–"}</dd>
+              <dt>Prepared By</dt><dd>{frd.preparedBy ?? "–"}</dd>
+              <dt>Reviewed By</dt><dd>{frd.reviewedBy ?? "–"}</dd>
+              <dt>Module</dt><dd>{frd.module.code} · {frd.module.name}</dd>
+              <dt>Project</dt><dd>{frd.project ?? program.name}</dd>
+              <dt>Source Sessions</dt><dd>{frd.sourceSessions ?? "–"}</dd>
+              <dt>Scope</dt><dd className="pre">{frd.scope ?? "–"}</dd>
+              <dt>Signed Off</dt><dd>{frd.signedOn ? formatDate(frd.signedOn) : "–"}{frd.signedBy ? ` by ${frd.signedBy} (customer)` : ""}</dd>
+            </dl>
+            <div className="req-attach">
+              <h3>Documents ({attachments.length})</h3>
+              {!attachments.length && <p className="muted small">No document attached yet.</p>}
+              {attachments.map((d) => {
+                const v = d.versions[0];
+                const isMain = d.id === frd.documentId;
+                return (
+                  <div key={d.id} className={`req-att${isMain ? " main" : ""}`}>
+                    <a href={v ? `/api/documents/${v.id}${v.mime === "application/pdf" ? "?inline=1" : ""}` : "#"} target="_blank" rel="noreferrer" title={v?.fileName}>{d.ref ?? "DOC"}</a>
+                    <span className="req-att-t" title={d.title}>{d.title}{v ? <small className="muted"> · v{d.currentVersion} · {v.fileName}</small> : null}</span>
+                    {isMain ? <span className="loz prog" title="Shown in the preview">Main</span> : may.req.edit && (
+                      <form action={frdAttachment}><input type="hidden" name="frdId" value={frd.id} /><input type="hidden" name="documentId" value={d.id} /><input type="hidden" name="ret" value={here} /><button className="btn sm" name="op" value="main" title="Show this one in the preview">Make Main</button></form>
+                    )}
+                    <Link className="btn sm" href={`/programs/${program.code}/documents?doc=${d.id}`} title="Open in Documents">↗</Link>
+                    {may.req.edit && (
+                      <form action={frdAttachment}><input type="hidden" name="frdId" value={frd.id} /><input type="hidden" name="documentId" value={d.id} /><input type="hidden" name="ret" value={here} /><button className="btn sm" name="op" value="detach" title="Detach from this FRD (it stays in Documents)">✕</button></form>
+                    )}
+                  </div>
+                );
+              })}
             </div>
             <div className="req-frd-body">
               <div className="req-doc">
                 {doc?.mime === "application/pdf" ? <iframe className="req-pdf" src={`/api/documents/${doc.id}?inline=1`} title={`${frd.ref} PDF`} />
                   : doc ? <p className="muted">This file type has no preview. <a href={`/api/documents/${doc.id}`}>Download {doc.fileName}</a>.</p>
-                    : <div className="req-nodoc"><b>No FRD file yet</b><span className="muted small">Use Add FRD file to link the signed FRD from Documents or upload it.</span></div>}
+                    : <div className="req-nodoc"><b>No FRD file yet</b><span className="muted small">Use Attach Documents to upload the FRD or pick it from Documents.</span></div>}
               </div>
               {may.req.edit && (
                 <div className="req-quickgap">

@@ -25,13 +25,13 @@ export default async function ImportPage({ params, searchParams }: { params: Pro
       <div className="crumbs"><Link href="/programs">Programs</Link> › <Link href={`/programs/${p.code}`}>{p.code}</Link> › Import Plan</div>
       <h1>Import Plan into {p.number} · {p.name}</h1>
       {e && <p className="notice bad">{e.slice(0, 300)}</p>}
-      {taskCount > 0 && (
+      {(
         <section className="widget">
           <header>Update the Whole Programme in Excel</header>
           <div className="form-row" style={{ alignItems: "center" }}>
             <a className="btn primary" href={`/api/import/export?program=${encodeURIComponent(p.code)}`} download>Download Whole Programme</a>
             <span className="muted small">
-              One .xlsx with all {taskCount} plan rows plus Streams, Modules, Milestones, Team and Custom Fields; each row keeps its Pulse ID.
+              One .xlsx with {taskCount > 0 ? <>all {taskCount} plan rows</> : <>the plan (no tasks yet, so the Tasks sheet is empty and ready to fill)</>} plus Streams, Modules, Milestones, Team and Custom Fields; each row keeps its Pulse ID.
               Edit it, add rows, then upload it below as a <b>Master Template</b>: rows are updated by Pulse ID (no duplicates) and you see every change before saving.
             </span>
           </div>

@@ -224,6 +224,9 @@ model Milestone {
   value        Decimal?      @db.Decimal(14, 2)
   weightPct    Float?
   status       String?
+  /// Progress typed by hand (0..1), for programs already under way with few or no tasks. null = roll up from tasks.
+  manualPct    Float?
+  manualPctAt  DateTime?
   ref          String?       @unique // e.g. 2001-MS-SAP-M1
   program      Program       @relation(fields: [programId], references: [id], onDelete: Cascade)
   stream       Stream?       @relation(fields: [streamId], references: [id])
@@ -235,19 +238,27 @@ model Milestone {
 }
 
 model Frd {
-  id         String    @id
-  moduleId   String
-  title      String
-  version    String?
-  signedOn   DateTime?
+  id             String    @id
+  moduleId       String
+  title          String
+  version        String?
+  signedOn       DateTime?
   // ---- M2 delivery records (additive)
-  ref        String?   @unique // FRD-<module code> by default; keeps the customer's code when imported
-  status     String    @default("DRAFT") // DRAFT | IN_REVIEW | SIGNED
-  documentId String?   @unique // the FRD PDF in the project vault
-  signedBy   String? // customer signatory, free text
-  module     Module    @relation(fields: [moduleId], references: [id], onDelete: Cascade)
-  gaps       Gap[]
-  document   Document? @relation("FrdDocument", fields: [documentId], references: [id], onDelete: SetNull)
+  ref            String?   @unique // FRD-<module code> by default; keeps the customer's code when imported
+  status         String    @default("DRAFT") // DRAFT | IN_REVIEW | SIGNED
+  documentId     String?   @unique // the FRD PDF in the project vault
+  signedBy       String? // customer signatory, free text
+  /// FRD cover page (Manas 19 Dec): all optional except the title. docDate is free text ("June 2026").
+  docDate        String?
+  preparedBy     String?
+  reviewedBy     String?
+  project        String?
+  sourceSessions String?
+  scope          String?
+  module         Module    @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  gaps           Gap[]
+  document       Document? @relation("FrdDocument", fields: [documentId], references: [id], onDelete: SetNull)
+  tasks          Task[]    @relation("TaskFrd")
 }
 
 model Gap {
@@ -302,6 +313,8 @@ model Task {
   depth         Int              @default(0) // 0..2, max 3 levels
   moduleId      String
   milestoneId   String?
+  /// FRD picked in the Plan Grid (Manas 19 Dec); the task's Gap IDs are chosen from this FRD's gaps.
+  frdId         String?
   kind          String           @default("TASK") // SECTION | TASK
   itemType      String           @default("TASK") // TASK | DEV_OBJECT | TRAINING | DOC | TEST
   lifecycleStep String? // step code from Lifecycle for non-TASK item types, e.g. "10"
@@ -326,6 +339,7 @@ model Task {
   children      Task[]           @relation("TaskTree")
   module        Module           @relation(fields: [moduleId], references: [id], onDelete: Cascade)
   milestone     Milestone?       @relation(fields: [milestoneId], references: [id])
+  frd           Frd?             @relation("TaskFrd", fields: [frdId], references: [id], onDelete: SetNull)
   owner         User?            @relation("TaskOwner", fields: [ownerId], references: [id])
   coOwner       User?            @relation("TaskCoOwner", fields: [coOwnerId], references: [id])
   dependencies  Dependency[]
@@ -340,6 +354,7 @@ model Task {
 
   @@index([moduleId])
   @@index([milestoneId])
+  @@index([frdId])
 }
 
 model TaskGap {

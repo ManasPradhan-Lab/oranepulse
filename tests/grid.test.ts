@@ -42,3 +42,73 @@ describe("tree order", () => {
     expect(out.map((x) => x.id)).toEqual(["z", "a", "c", "b"]);
   });
 });
+
+import { codeOf, filterPicks, isBlankRow, milestonesFor } from "../src/lib/grid";
+describe("grid pick lists", () => {
+  const ms = [
+    { id: "a", code: "M1", name: "Blueprint", due: null, streamId: null },
+    { id: "b", code: "M2", name: "Build", due: null, streamId: "s" },
+    { id: "c", code: "M2", name: "Build other", due: null, streamId: "s2" },
+    { id: "d", code: "M3", name: "Module only", due: null, streamId: "s", moduleId: "other" },
+  ];
+  it("offers program, stream and own-module milestones only", () => {
+    expect(milestonesFor(ms, { streamId: "s", moduleId: "m" }).map((m) => m.id)).toEqual(["a", "b"]);
+    expect(milestonesFor(ms, { streamId: "s", moduleId: "other" }).map((m) => m.id)).toEqual(["a", "b", "d"]);
+  });
+  it("reads the code from a pick label", () => {
+    expect(codeOf("m1 · Blueprint")).toBe("M1");
+    expect(codeOf(" m2 ")).toBe("M2");
+  });
+  it("filters by typed text, exact and starts-with first", () => {
+    const items = [{ label: "Ramesh" }, { label: "Ram" }, { label: "Sriram" }];
+    expect(filterPicks(items, "ram").map((x) => x.label)).toEqual(["Ram", "Ramesh", "Sriram"]);
+    expect(filterPicks(items, "")).toHaveLength(3);
+  });
+  it("knows an untouched new row", () => {
+    expect(isBlankRow(row({ title: "" , plannedStart: null, plannedEnd: null }))).toBe(true);
+    expect(isBlankRow(row({ title: "", owner: "Umar", plannedStart: null, plannedEnd: null }))).toBe(false);
+  });
+});
+
+import { relevel, removeRows } from "../src/lib/grid";
+describe("grid levels", () => {
+  const R = (id: string, kind: "SECTION" | "TASK", parentId: string | null, depth: number) => ({ id, kind, parentId, depth, moduleId: "m", title: id });
+  const base = [R("S", "SECTION", null, 0), R("A", "TASK", "S", 0), R("A1", "TASK", "A", 1), R("B", "TASK", "S", 0)];
+  it("indents a task under the one above and outdents a subtask", () => {
+    const r = relevel(base, "B", 1); if ("error" in r) throw new Error(r.error);
+    expect(r.rows.find((x) => x.id === "B")).toMatchObject({ parentId: "A", depth: 1 });
+    const o = relevel(base, "A1", -1); if ("error" in o) throw new Error(o.error);
+    expect(o.rows.find((x) => x.id === "A1")).toMatchObject({ parentId: "S", depth: 0 });
+  });
+  it("outdents a top task into a section that takes the tasks after it", () => {
+    const r = relevel(base, "A", -1); if ("error" in r) throw new Error(r.error);
+    expect(r.rows.find((x) => x.id === "A")).toMatchObject({ kind: "SECTION", parentId: null, depth: 0 });
+    expect(r.rows.find((x) => x.id === "A1")).toMatchObject({ parentId: "A", depth: 0 });
+    expect(r.rows.find((x) => x.id === "B")).toMatchObject({ parentId: "A", depth: 0 });
+  });
+  it("indents a section into a task whose tasks become subtasks", () => {
+    const rows = [R("S0", "SECTION", null, 0), ...base];
+    const r = relevel(rows, "S", 1); if ("error" in r) throw new Error(r.error);
+    expect(r.rows.find((x) => x.id === "S")).toMatchObject({ kind: "TASK", parentId: "S0", depth: 0 });
+    expect(r.rows.find((x) => x.id === "A")).toMatchObject({ depth: 1 });
+    expect(r.rows.find((x) => x.id === "A1")).toMatchObject({ depth: 2 });
+  });
+  it("deleting a parent lifts its rows a level", () => {
+    const r = removeRows(base, new Set(["A"]));
+    expect(r.rows.find((x) => x.id === "A1")).toMatchObject({ parentId: "S", depth: 0 });
+    expect([...r.changed]).toEqual(["A1"]);
+    const s = removeRows(base, new Set(["S"]));
+    expect(s.rows.find((x) => x.id === "A")).toMatchObject({ parentId: null, depth: 0 });
+  });
+});
+
+import { sectionRollup } from "../src/lib/grid";
+describe("section roll-up", () => {
+  it("takes the earliest start, latest end and weighted %", () => {
+    const T = (id: string, parentId: string | null, ps: string, pe: string, pct: number, kind: "TASK" | "SECTION" = "TASK") =>
+      ({ id, parentId, kind, plannedStart: ps || null, plannedEnd: pe || null, actualStart: null, actualEnd: null, pct });
+    const m = sectionRollup([T("S", null, "", "", 0, "SECTION"), T("A", "S", "2027-01-05", "2027-01-10", 1), T("A1", "A", "2027-01-03", "2027-01-08", 1), T("B", "S", "2027-01-08", "2027-01-20", 0)]);
+    expect(m.get("S")).toMatchObject({ plannedStart: "2027-01-03", plannedEnd: "2027-01-20", count: 2 });
+    expect(m.get("S")!.pct).toBeCloseTo(5 / 17);
+  });
+});

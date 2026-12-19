@@ -158,9 +158,9 @@ export async function saveMilestones(form: FormData) {
   const { user, program } = await managedProgram(code);
   const ms = await db.milestone.findMany({ where: { programId: program.id } });
   const back = (q: string): never => redirect(`/programs/${encodeURIComponent(code)}/milestones?${q}`);
-  const changes: { id: string; ref: string | null; data: { due?: Date | null; weightPct?: number | null }; text: string[] }[] = [];
+  const changes: { id: string; ref: string | null; data: { due?: Date | null; weightPct?: number | null; manualPct?: number | null; manualPctAt?: Date | null }; text: string[] }[] = [];
   for (const m of ms) {
-    const dueRaw = form.get(`due:${m.id}`), wRaw = form.get(`w:${m.id}`);
+    const dueRaw = form.get(`due:${m.id}`), wRaw = form.get(`w:${m.id}`), pRaw = form.get(`p:${m.id}`);
     const c: (typeof changes)[number] = { id: m.id, ref: m.ref, data: {}, text: [] };
     if (dueRaw != null) {
       const due = String(dueRaw) ? parseDateInput(String(dueRaw)) : null;
@@ -172,6 +172,11 @@ export async function saveMilestones(form: FormData) {
       if (w != null && (!Number.isFinite(w) || w < 0 || w > 100)) back(`e=${encodeURIComponent(`${m.code}: weight must be 0 to 100`)}`);
       if (w !== (m.weightPct ?? null)) { c.data.weightPct = w; c.text.push(`weight ${m.weightPct ?? "default"}% → ${w ?? "default"}%`); }
     }
+    if (pRaw != null) {
+      const v = parseManualPct(String(pRaw));
+      if (v === undefined) back(`e=${encodeURIComponent(`${m.code}: manual % must be 0 to 100`)}`);
+      if (v !== (m.manualPct ?? null)) { c.data.manualPct = v; c.data.manualPctAt = v == null ? null : new Date(); c.text.push(`manual progress ${m.manualPct != null ? `${Math.round(m.manualPct * 100)}%` : "blank"} → ${v != null ? `${Math.round(v * 100)}%` : "blank (task roll-up)"}`); }
+    }
     if (c.text.length) changes.push(c);
   }
   await db.$transaction(changes.map((c) => db.milestone.update({ where: { id: c.id }, data: c.data })));
@@ -180,7 +185,35 @@ export async function saveMilestones(form: FormData) {
     await audit("MILESTONE_UPDATED", { userId: user.id, entity: "Milestone", entityId: c.id, programId: program.id, ref: c.ref ?? m.code, summary: `changed milestone ${c.ref ?? m.code}: ${c.text.join(", ")}` });
   }
   revalidatePath(`/programs/${code}/milestones`);
+  revalidatePath(`/programs/${code}`);
   back(`saved=${changes.length}`);
+}
+
+/** "40", "40%" or "0.4"? Whole percent only: "40" = 40%. Empty = null (back to the task roll-up); undefined = not valid. */
+function parseManualPct(raw: string): number | null | undefined {
+  const t = raw.trim().replace("%", "");
+  if (t === "") return null;
+  const n = Number(t);
+  if (!Number.isFinite(n) || n < 0 || n > 100) return undefined;
+  return Math.round(n * 10) / 1000;
+}
+
+/** One milestone's progress from its own page (same rights and log as the Milestones list). */
+export async function saveMilestoneProgress(form: FormData) {
+  const code = String(form.get("program") ?? "");
+  const id = String(form.get("id") ?? "");
+  const { user, program } = await managedProgram(code);
+  const m = await db.milestone.findFirst({ where: { id, programId: program.id } });
+  const back = (q: string): never => redirect(`/programs/${encodeURIComponent(code)}/milestones/${encodeURIComponent(id)}?${q}`);
+  if (!m) back(`e=${encodeURIComponent("Milestone not found")}`);
+  const v = parseManualPct(String(form.get("pct") ?? ""));
+  if (v === undefined) back(`e=${encodeURIComponent("Manual % must be 0 to 100")}`);
+  if (v === (m!.manualPct ?? null)) back("saved=0");
+  await db.milestone.update({ where: { id }, data: { manualPct: v, manualPctAt: v == null ? null : new Date() } });
+  await audit("MILESTONE_UPDATED", { userId: user.id, entity: "Milestone", entityId: id, programId: program.id, ref: m!.ref ?? m!.code, summary: `changed milestone ${m!.ref ?? m!.code}: manual progress ${m!.manualPct != null ? `${Math.round(m!.manualPct * 100)}%` : "blank"} → ${v != null ? `${Math.round(v * 100)}%` : "blank (task roll-up)"}` });
+  revalidatePath(`/programs/${code}/milestones`);
+  revalidatePath(`/programs/${code}`);
+  back("saved=1");
 }
 
 /** Custom fields (Manas: at least 10 per program with their own labels). Slot 1..10; empty label removes the field

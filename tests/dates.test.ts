@@ -46,3 +46,13 @@ describe("quick date entry", () => {
     expect(formatDate(null)).toBe("");
   });
 });
+
+describe("shortDate (grids)", () => {
+  it("shows DD-MM-YY and reads back", async () => {
+    const { shortDate, parseDateInput, isoDate } = await import("../src/lib/dates");
+    expect(shortDate("2026-10-01")).toBe("01-10-26");
+    expect(shortDate(new Date("2027-02-15T00:00:00Z"))).toBe("15-02-27");
+    expect(shortDate(null)).toBe("");
+    expect(isoDate(parseDateInput("01-10-26")!)).toBe("2026-10-01");
+  });
+});

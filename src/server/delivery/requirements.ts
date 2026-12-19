@@ -30,18 +30,47 @@ async function loadGap(id: string) {
 }
 
 // ---------------------------------------------------------------- FRDs
+/** FRD cover fields (Manas 19 Dec): everything optional except the title. */
+const FrdFields = z.object({
+  title: z.string().trim().min(1).max(200), version: opt, docDate: opt, preparedBy: opt, reviewedBy: opt, project: opt, sourceSessions: opt, scope: opt,
+  signedBy: opt, signedOn: isoOpt, moduleId: opt,
+});
+const frdData = (v: z.infer<typeof FrdFields>) => ({
+  title: v.title, version: v.version, docDate: v.docDate, preparedBy: v.preparedBy, reviewedBy: v.reviewedBy, project: v.project,
+  sourceSessions: v.sourceSessions?.slice(0, 1000) ?? null, scope: v.scope?.slice(0, 2000) ?? null, signedBy: v.signedBy, signedOn: v.signedOn,
+});
+
+/** The module an FRD belongs to; no module picked = the program's "General (Program Level)" bucket (created on first use). */
+async function frdModule(programId: string, moduleId: string | null) {
+  if (moduleId) {
+    const m = await db.module.findUnique({ where: { id: moduleId }, include: { stream: true } });
+    if (!m || m.stream.programId !== programId) throw new Error("Module not found");
+    return m;
+  }
+  const found = await db.module.findFirst({ where: { code: "GEN", stream: { programId } } });
+  if (found) return found;
+  const stream = await db.stream.findFirst({ where: { programId }, orderBy: { id: "asc" } });
+  if (!stream) throw new Error("The program has no stream yet. Set it up first.");
+  return db.module.upsert({ where: { id: `MOD-${programId}-GEN` }, update: {}, create: { id: `MOD-${programId}-GEN`, streamId: stream.id, code: "GEN", name: "General (Program Level)", weightPct: 0 } });
+}
+
 export async function createFrd(form: FormData) {
-  const v = z.object({ programId: z.string(), moduleId: z.string(), title: z.string().trim().min(1).max(200), version: opt, documentId: opt }).parse(Object.fromEntries(form));
+  const v = FrdFields.extend({ programId: z.string(), documentId: opt, status: z.enum(["DRAFT", "IN_REVIEW", "SIGNED"]).optional() }).parse(Object.fromEntries(form));
   const { program, may, user } = await programAction(v.programId);
   if (!may.req.edit) throw new Error("Not allowed");
-  const m = await db.module.findUnique({ where: { id: v.moduleId }, include: { stream: true } });
-  if (!m || m.stream.programId !== program.id) throw new Error("Module not found");
+  if (v.status === "SIGNED" && !may.req.approve) throw new Error("Not allowed");
+  const files = form.getAll("file").filter((x): x is File => x instanceof File && x.size > 0);
+  for (const file of files) { const err = checkUpload(file); if (err) back(reqPage(program.code), { e: `${file.name}: ${err}` }); }
+  const m = await frdModule(program.id, v.moduleId);
   if (v.documentId) await checkFrdDoc(program.id, program.code, v.documentId, null);
   const n = await db.frd.count({ where: { moduleId: m.id } });
   const f = await db.frd.create({
-    data: { id: `FRD-${randomUUID().slice(0, 8)}`, ref: `${program.number}-FRD-${m.code}${n ? `-${n + 1}` : ""}`, moduleId: m.id, title: v.title, version: v.version, documentId: v.documentId },
+    data: { id: `FRD-${randomUUID().slice(0, 8)}`, ref: `${program.number}-FRD-${m.code}${n ? `-${n + 1}` : ""}`, moduleId: m.id, status: v.status ?? "DRAFT", documentId: v.documentId, ...frdData(v) },
   });
+  if (v.documentId) await db.document.update({ where: { id: v.documentId }, data: { linkedType: "FRD", linkedId: f.id } });
   await audit("FRD_CREATED", { userId: user.id, entity: "Frd", entityId: f.id, detail: { ref: f.ref } });
+  if (files.length) await attachFrdFiles({ ...f, module: m }, program.id, user.id, files, null, null);
+  revalidatePath(reqPage(program.code));
   back(reqPage(program.code, `?frd=${f.id}`), { ok: `${f.ref} created.` });
 }
 
@@ -49,56 +78,103 @@ export async function createFrd(form: FormData) {
 async function checkFrdDoc(programId: string, code: string, documentId: string, frdId: string | null) {
   const d = await db.document.findUnique({ where: { id: documentId }, include: { frd: true } });
   if (!d || d.programId !== programId) throw new Error("Document not found");
-  if (d.frd && d.frd.id !== frdId) back(reqPage(code, frdId ? `?frd=${frdId}` : ""), { e: `${d.ref ?? d.title} is already the document of ${d.frd.ref}.` });
+  const where = reqPage(code, frdId ? `?frd=${frdId}` : "");
+  if (d.frd && d.frd.id !== frdId) back(where, { e: `${d.ref ?? d.title} is already the document of ${d.frd.ref}.` });
+  if (d.linkedType && !(d.linkedType === "FRD" && d.linkedId === frdId)) back(where, { e: `${d.ref ?? d.title} already belongs to another record (${d.linkedType}).` });
   return d;
 }
 
 /** Links a document already uploaded in Documents as the FRD's file (or unlinks it with an empty value). */
 export async function linkFrdDocument(form: FormData) {
-  const v = z.object({ frdId: z.string(), documentId: opt }).parse({ frdId: form.get("frdId"), documentId: form.get("documentId") ?? undefined });
+  const v = z.object({ frdId: z.string(), documentId: z.string() }).parse({ frdId: form.get("frdId"), documentId: form.get("documentId") });
   const f = await db.frd.findUniqueOrThrow({ where: { id: v.frdId }, include: { module: { include: { stream: true } } } });
   const { program, may, user } = await programAction(f.module.stream.programId);
   if (!may.req.edit) throw new Error("Not allowed");
-  const d = v.documentId ? await checkFrdDoc(program.id, program.code, v.documentId, f.id) : null;
-  await db.frd.update({ where: { id: f.id }, data: { documentId: d?.id ?? null } });
-  await audit("FRD_DOCUMENT", { userId: user.id, entity: "Frd", entityId: f.id, detail: { frd: f.ref, document: d?.ref ?? null } });
+  const d = await checkFrdDoc(program.id, program.code, v.documentId, f.id);
+  await db.$transaction([
+    db.document.update({ where: { id: d.id }, data: { linkedType: "FRD", linkedId: f.id } }),
+    ...(f.documentId ? [] : [db.frd.update({ where: { id: f.id }, data: { documentId: d.id } })]),
+  ]);
+  await audit("FRD_DOCUMENT", { userId: user.id, entity: "Frd", entityId: f.id, detail: { frd: f.ref, document: d.ref } });
   revalidatePath(reqPage(program.code));
-  back(dest(form, program.code, reqPage(program.code, `?frd=${f.id}`)), { ok: d ? `${d.ref ?? d.title} linked to ${f.ref}.` : `Document unlinked from ${f.ref}.` });
+  back(dest(form, program.code, reqPage(program.code, `?frd=${f.id}`)), { ok: `${d.ref ?? d.title} attached to ${f.ref}.` });
 }
 
 export async function updateFrd(form: FormData) {
-  const v = z.object({
-    id: z.string(), title: z.string().trim().min(1).max(200), version: opt, status: z.enum(["DRAFT", "IN_REVIEW", "SIGNED"]), signedBy: opt, signedOn: isoOpt,
-  }).parse(Object.fromEntries(form));
+  const v = FrdFields.extend({ id: z.string(), status: z.enum(["DRAFT", "IN_REVIEW", "SIGNED"]) }).parse(Object.fromEntries(form));
   const f = await db.frd.findUniqueOrThrow({ where: { id: v.id }, include: { module: { include: { stream: true } } } });
   const { program, may, user } = await programAction(f.module.stream.programId);
   // Marking an FRD signed is a sign-off; other changes are edits.
   if (!(v.status !== f.status && (v.status === "SIGNED" || f.status === "SIGNED") ? may.req.approve : may.req.edit)) throw new Error("Not allowed");
-  if (v.status === "SIGNED" && !v.signedOn) back(reqPage(program.code, `?frd=${f.id}`), { e: "Enter the date the customer signed the FRD." });
-  await db.frd.update({ where: { id: f.id }, data: { title: v.title, version: v.version, status: v.status, signedBy: v.signedBy, signedOn: v.signedOn } });
+  // Cover fields are edits; a sign-off-only user (customer) can change status and the signed-off fields alone.
+  const data = may.req.edit ? { ...frdData(v), moduleId: (await frdModule(program.id, v.moduleId)).id } : { signedBy: v.signedBy, signedOn: v.signedOn };
+  await db.frd.update({ where: { id: f.id }, data: { ...data, status: v.status } });
   if (v.status !== f.status) await audit("FRD_STATUS", { userId: user.id, entity: "Frd", entityId: f.id, detail: { from: f.status, to: v.status } });
   revalidatePath(reqPage(program.code));
-  back(reqPage(program.code, `?frd=${f.id}`), { ok: "FRD saved." });
+  back(dest(form, program.code, reqPage(program.code, `?frd=${f.id}`)), { ok: "FRD saved." });
 }
 
-/** Uploads the FRD PDF (first upload creates the vault document, later ones add versions). */
+/**
+ * Attaches files to an FRD (Manas 19 Dec: more than one document per FRD, each kept in the Documents vault too).
+ * Every file becomes its own document under Project Vault › Requirements › <module>, linked to the FRD. The first one
+ * becomes the FRD's main document (the preview). With `documentId`, the one file is a new version of that document instead.
+ */
 export async function uploadFrdFile(form: FormData) {
   const id = z.string().parse(form.get("frdId"));
   const f = await db.frd.findUniqueOrThrow({ where: { id }, include: { module: { include: { stream: true } } } });
   const { program, may, user } = await programAction(f.module.stream.programId);
   if (!may.req.edit) throw new Error("Not allowed");
-  const file = form.get("file");
-  const err = checkUpload(file);
-  if (err) back(reqPage(program.code, `?frd=${f.id}`), { e: err });
-  const folderId = f.documentId ? null : await ensureFolder(program.id, "PROJECT", ["Requirements", f.module.code]);
-  const r = await saveDocument({
-    programId: program.id, userId: user.id, file: file as File, documentId: f.documentId, folderId, title: `${f.ref ?? f.id} · ${f.title}`,
-    kind: "FRD", linkedType: "FRD", linkedId: f.id, note: (form.get("note") as string) || null,
-    after: (tx, docId) => (f.documentId ? Promise.resolve() : tx.frd.update({ where: { id: f.id }, data: { documentId: docId } })),
-  });
-  await audit("DOCUMENT_UPLOADED", { userId: user.id, entity: "Document", entityId: r.documentId, detail: { frd: f.ref, version: r.version } });
+  const to = dest(form, program.code, reqPage(program.code, `?frd=${f.id}`));
+  const files = form.getAll("file").filter((x): x is File => x instanceof File && x.size > 0);
+  if (!files.length) back(to, { e: "Choose a file to upload." });
+  for (const file of files) { const err = checkUpload(file); if (err) back(to, { e: `${file.name}: ${err}` }); }
+  const versionOf = (form.get("documentId") as string) || null;
+  if (versionOf && !(await db.document.count({ where: { id: versionOf, programId: program.id, OR: [{ frd: { id: f.id } }, { linkedType: "FRD", linkedId: f.id }] } }))) throw new Error("Document not found");
+  const done = await attachFrdFiles(f, program.id, user.id, versionOf ? files.slice(0, 1) : files, versionOf, (form.get("note") as string) || null);
   revalidatePath(reqPage(program.code));
-  back(reqPage(program.code, `?frd=${f.id}`), { ok: r.version > 1 ? `FRD version ${r.version} uploaded.` : "FRD uploaded." });
+  back(to, { ok: versionOf ? "New version uploaded." : `${done.length} document${done.length === 1 ? "" : "s"} attached to ${f.ref} and saved in Documents.` });
+}
+
+type FrdForFiles = { id: string; ref: string | null; title: string; documentId: string | null; module: { code: string } };
+async function attachFrdFiles(f: FrdForFiles, programId: string, userId: string, files: File[], versionOf: string | null, note: string | null) {
+  const folderId = versionOf ? null : await ensureFolder(programId, "PROJECT", ["Requirements", f.module.code]);
+  let main = f.documentId;
+  const done: string[] = [];
+  for (const file of files) {
+    const title = versionOf ? "" : main ? `${f.ref ?? f.id} · ${file.name.replace(/\.[^.]+$/, "")}` : `${f.ref ?? f.id} · ${f.title}`;
+    const r = await saveDocument({
+      programId, userId, file, documentId: versionOf, folderId, title: title.slice(0, 200), kind: "FRD", linkedType: "FRD", linkedId: f.id, note,
+      after: (tx, docId) => (main ? Promise.resolve() : tx.frd.update({ where: { id: f.id }, data: { documentId: docId } })),
+    });
+    main = main ?? r.documentId;
+    done.push(file.name);
+    await audit("DOCUMENT_UPLOADED", { userId, entity: "Document", entityId: r.documentId, detail: { frd: f.ref, version: r.version } });
+  }
+  return done;
+}
+
+/** Detaches an extra document from an FRD (it stays in Documents), or makes it the FRD's main document. */
+export async function frdAttachment(form: FormData) {
+  const v = z.object({ frdId: z.string(), documentId: z.string(), op: z.enum(["detach", "main"]) }).parse(Object.fromEntries(form));
+  const f = await db.frd.findUniqueOrThrow({ where: { id: v.frdId }, include: { module: { include: { stream: true } } } });
+  const { program, may } = await programAction(f.module.stream.programId);
+  if (!may.req.edit) throw new Error("Not allowed");
+  const d = await db.document.findFirst({ where: { id: v.documentId, programId: program.id, OR: [{ frd: { id: f.id } }, { linkedType: "FRD", linkedId: f.id }] } });
+  if (!d) throw new Error("Document not found");
+  if (v.op === "main") {
+    await db.$transaction([
+      db.document.update({ where: { id: d.id }, data: { linkedType: "FRD", linkedId: f.id } }),
+      ...(f.documentId ? [db.document.update({ where: { id: f.documentId }, data: { linkedType: "FRD", linkedId: f.id } })] : []),
+      db.frd.update({ where: { id: f.id }, data: { documentId: d.id } }),
+    ]);
+  } else {
+    await db.$transaction([
+      db.document.update({ where: { id: d.id }, data: { linkedType: null, linkedId: null } }),
+      ...(f.documentId === d.id ? [db.frd.update({ where: { id: f.id }, data: { documentId: null } })] : []),
+    ]);
+  }
+  revalidatePath(reqPage(program.code));
+  back(dest(form, program.code, reqPage(program.code, `?frd=${f.id}`)), { ok: v.op === "main" ? `${d.ref ?? d.title} is now the main FRD document.` : `${d.ref ?? d.title} detached (it stays in Documents).` });
 }
 
 // ---------------------------------------------------------------- Gaps

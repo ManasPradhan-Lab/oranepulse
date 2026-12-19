@@ -61,5 +61,14 @@ export function formatDate(d: Date | string | null | undefined): string {
   return `${String(x.getUTCDate()).padStart(2, "0")} ${MONTHS[x.getUTCMonth()]} ${x.getUTCFullYear()}`;
 }
 
+/** "18-12-26": the compact form used in grids (Manas, 19 Dec: dates take less space). parseDateInput reads it back. */
+export function shortDate(d: Date | string | null | undefined): string {
+  if (!d) return "";
+  const x = typeof d === "string" ? new Date(d.length === 10 ? d + "T00:00:00Z" : d) : d;
+  if (isNaN(x.getTime())) return "";
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(x.getUTCDate())}-${p(x.getUTCMonth() + 1)}-${p(x.getUTCFullYear() % 100)}`;
+}
+
 /** "2026-12-18", for hidden form values and the database. */
 export const isoDate = (d: Date) => d.toISOString().slice(0, 10);
