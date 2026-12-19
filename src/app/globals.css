@@ -706,3 +706,5 @@ td.rag-G { color: var(--g); font-weight: 700; } td.rag-A { color: #a77b00; font-
 .sg-caret { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); border: 0; background: transparent; color: var(--text2); cursor: pointer; font-size: 11px; padding: 2px 4px; }
 .sg-table td:has(.sg-caret) input { padding-right: 20px; }
 .tg-fill { position: absolute; right: 0; bottom: 0; width: 7px; height: 7px; background: var(--link); border: 1px solid var(--surface); cursor: crosshair; z-index: 2; }
+/* Wizard: the step's Save / Next bar saves the grid, so the grid's own Save button is hidden there (Tabs keep it) */
+.setup > .setup-body .sg-save { display: none; }

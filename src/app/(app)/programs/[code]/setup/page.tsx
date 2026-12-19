@@ -487,7 +487,7 @@ export default async function Setup({ params, searchParams }: { params: Promise<
       ) : (
         <>
           <div className="setup-progress" aria-label={`Step ${idx + 1} of ${steps.length}`}><span style={{ width: `${((idx + 1) / steps.length) * 100}%` }} /></div>
-          <div className={`setup${cur === "streams" || cur === "modules" || cur === "milestones" ? " wide" : ""}`}>
+          <div className={`setup${cur === "streams" || cur === "modules" || cur === "milestones" || cur === "team" ? " wide" : ""}`}>
             <ol className="setup-steps">
               {steps.map((s, i) => (
                 <li key={s.key} className={`${s.key === cur ? "on" : ""} ${s.done ? "done" : ""}`}>
