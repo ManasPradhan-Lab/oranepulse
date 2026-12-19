@@ -224,6 +224,9 @@ model Milestone {
   value        Decimal?      @db.Decimal(14, 2)
   weightPct    Float?
   status       String?
+  /// Progress typed by hand (0..1), for programs already under way with few or no tasks. null = roll up from tasks.
+  manualPct    Float?
+  manualPctAt  DateTime?
   ref          String?       @unique // e.g. 2001-MS-SAP-M1
   program      Program       @relation(fields: [programId], references: [id], onDelete: Cascade)
   stream       Stream?       @relation(fields: [streamId], references: [id])
