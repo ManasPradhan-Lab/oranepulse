@@ -3,6 +3,7 @@ import "server-only";
 // milestones, team and tasks go through writeProgram() as before. Everything is logged in the Project Log.
 import type { Role } from "@prisma/client";
 import { db } from "@/lib/db";
+import { isGeneralManagement, setGeneralManagementFromImport } from "@/server/people/generalManagement";
 import { audit } from "@/lib/audit";
 import { canEdit, canManageProgram, canSeeMoney } from "@/lib/permissions";
 import { allocationError } from "@/lib/people";
@@ -86,8 +87,9 @@ export async function applyProgramInfo(programId: string, info: ParsedProgram["p
 /** Resources sheet: new people are added; existing ones (same Employee ID, email or name) keep their details, only blank
  *  fields are filled; each gets this program's allocation (refused when it would take them over 100%). */
 export async function applyResources(programId: string, rows: ParsedProgram["resourceRows"], userId: string) {
-  const out = { added: 0, allocated: 0, skipped: [] as string[], requests: [] as string[] };
+  const out = { added: 0, allocated: 0, gm: 0, skipped: [] as string[], requests: [] as string[] };
   if (!rows?.length) return out;
+  const by = { id: userId, orgRole: (await db.user.findUnique({ where: { id: userId }, select: { orgRole: true } }))?.orgRole ?? "" };
   // "Open Position" rows are vacancies, not people: they become open Resource Requests (Manas, 19 Dec).
   const seats = rows.filter((r) => isPlaceholder(r.name));
   if (seats.length) out.requests = await ensureOpenSeats(db, programId, seats.map((r) => ({ designation: r.designation, pct: r.pct, module: r.moduleCode })), userId);
@@ -119,9 +121,13 @@ export async function applyResources(programId: string, rows: ParsedProgram["res
       out.skipped.push(`${r.name}: ${e instanceof Error ? e.message.split("\n").pop() : "could not be saved"}`);
       continue;
     }
+    // General Management column: Yes marks them (company overhead, all programs), so no allocation here.
+    const gmErr = await setGeneralManagementFromImport(id, r.generalManagement, by);
+    if (gmErr) out.skipped.push(`${r.name}: ${gmErr}`);
+    if (await isGeneralManagement(id)) { out.gm++; continue; }
     const mod = r.moduleCode ? mods.find((m) => m.code === r.moduleCode) : null;
     if (r.moduleCode && !mod) out.skipped.push(`${r.name}: no module ${r.moduleCode}, allocated without a module`);
-    const err = allocationError(await db.allocation.findMany({ where: { resourceId: id } }), programId, r.pct);
+    const err = allocationError(await db.allocation.findMany({ where: { resourceId: id } }), programId, r.pct, await isGeneralManagement(id));
     if (err) { out.skipped.push(`${r.name}: ${err}`); continue; }
     await db.allocation.upsert({ where: { resourceId_programId: { resourceId: id, programId } }, update: { pct: r.pct, moduleId: mod?.id ?? null }, create: { resourceId: id, programId, pct: r.pct, moduleId: mod?.id ?? null } });
     out.allocated++;

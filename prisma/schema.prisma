@@ -446,6 +446,7 @@ model Resource {
   phone        String?
   contractorCompany    String? // Masters list "contractorCompany"; only when resourceType is Contractor
   attendanceApplicable Boolean @default(true) // false = left out of the attendance register, Who's Out and Team Today counts
+  generalManagement    Boolean @default(false) // General Management (Manas, 19 Dec): salary is company overhead for all programs, no program allocation, no timesheet
   managerId    String? // People Manager (reporting manager): may set this person's WFH, leave and attendance (Manas, 18 Dec)
   user         User?             @relation(fields: [userId], references: [id])
   manager      User?             @relation("PeopleManager", fields: [managerId], references: [id], onDelete: SetNull)

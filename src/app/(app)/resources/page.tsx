@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { canView, isCustomer } from "@/lib/permissions";
-import { emailOf, canSeePay, projectCount, STAFF_STATUS, monthlyCost, type StaffStatus } from "@/lib/people";
+import { emailOf, canSeePay, GM_LABEL, projectCount, STAFF_STATUS, monthlyCost, type StaffStatus } from "@/lib/people";
 import { filterOptions, loadViewer, scopedPeople } from "@/server/people/context";
 import { importResources } from "@/server/people/import";
 import { AutoSubmit } from "@/components/people/AutoSubmit";
@@ -15,7 +15,7 @@ import { replacementCandidates } from "@/server/handover/core";
 import { canHandOver, handoverRights } from "@/lib/handover";
 
 export const metadata = { title: "Resources · Orane Pulse" };
-type SP = { p?: string; s?: string; mod?: string; q?: string; st?: string; e?: string; ok?: string };
+type SP = { p?: string; s?: string; mod?: string; q?: string; st?: string; gm?: string; e?: string; ok?: string };
 
 export default async function ResourcesPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
@@ -28,6 +28,7 @@ export default async function ResourcesPage({ searchParams }: { searchParams: Pr
   const programs = await filterOptions(all);
   let rows = await scopedPeople(v, { programId: sp.p, streamId: sp.s, moduleId: sp.mod, q: sp.q, includeExited: sp.st === "EXITED" });
   if (sp.st) rows = rows.filter((r) => r.status === sp.st);
+  if (sp.gm === "1") rows = rows.filter((r) => r.generalManagement); // HR dashboard tile
   const money = canSeePay(user.orgRole);
   const canImport = ["ADMIN", "HR_HEAD", "HR_EXEC"].includes(user.orgRole);
   const prog = programs.find((p) => p.id === sp.p);
@@ -74,7 +75,7 @@ export default async function ResourcesPage({ searchParams }: { searchParams: Pr
         </AutoSubmit>
         {bulk && <BulkBar o={bulk} />}
         <table>
-          <thead><tr>{bulk && <th className="bulk-col"><BulkSelectAll /></th>}<th>Name</th><th>Email</th><th>Designation</th><th>Type</th><th>Location</th><th>Allocation (Project Role)</th><th>No. of Projects</th><th>Total</th><th>People Manager</th><th>Status</th>{money && <th>Monthly Cost</th>}</tr></thead>
+          <thead><tr>{bulk && <th className="bulk-col"><BulkSelectAll /></th>}<th>Name</th><th>Email</th><th>Designation</th><th>Type</th><th>Location</th><th>Allocation (Project Role)</th><th>No. of Projects</th><th>Total</th><th>People Manager</th><th title="Yes = General Management: salary is company overhead for all programs, no timesheet">General Management</th><th>Status</th>{money && <th>Monthly Cost</th>}</tr></thead>
           <tbody>
             {rows.map((r) => {
               const tot = r.allocations.reduce((a, x) => a + x.pct, 0);
@@ -85,16 +86,17 @@ export default async function ResourcesPage({ searchParams }: { searchParams: Pr
                   <td><Link href={`/resources/${encodeURIComponent(r.id)}`}><b>{r.name}</b></Link></td>
                   <td className="small">{emailOf(r) ? <a href={`mailto:${emailOf(r)}`}>{emailOf(r)}</a> : <span className="muted">–</span>}</td>
                   <td>{r.designation}</td><td>{r.resourceType}</td><td>{r.location}</td>
-                  <td className="small">{r.allocations.map((a) => `${a.program.code}${a.module ? " " + a.module.code : ""} ${a.pct}%${a.projectRole ? ` (${a.projectRole})` : ""}`).join(" · ")}</td>
+                  <td className="small">{r.generalManagement ? <span className="loz prog" title="Company overhead for all programs, no timesheet">{GM_LABEL}</span> : r.allocations.map((a) => `${a.program.code}${a.module ? " " + a.module.code : ""} ${a.pct}%${a.projectRole ? ` (${a.projectRole})` : ""}`).join(" · ")}</td>
                   <td className="num" data-sort={projectCount(r.allocations)}>{projectCount(r.allocations)}</td>
-                  <td><span className={`loz ${tot > 100 ? "late" : tot === 0 ? "risk" : tot < 100 ? "prog" : "done"}`}>{tot}%</span></td>
+                  <td data-sort={r.generalManagement ? 100 : tot}>{r.generalManagement ? <span className="loz done" title={`${GM_LABEL}: all programs`}>GM</span> : <span className={`loz ${tot > 100 ? "late" : tot === 0 ? "risk" : tot < 100 ? "prog" : "done"}`}>{tot}%</span>}</td>
                   <td>{r.manager?.name}</td>
+                  <td>{r.generalManagement ? "Yes" : ""}</td>
                   <td><span className={`loz ${st.loz}`}>{st.label}</span></td>
                   {money && <td>{r.compAmount ? Math.round(monthlyCost(r.compType, Number(r.compAmount))).toLocaleString("en-IN") : ""}</td>}
                 </tr>
               );
             })}
-            {!rows.length && <tr><td colSpan={12} className="muted">Nobody matches.</td></tr>}
+            {!rows.length && <tr><td colSpan={13} className="muted">Nobody matches.</td></tr>}
           </tbody>
         </table>
       </section>
@@ -106,7 +108,7 @@ export default async function ResourcesPage({ searchParams }: { searchParams: Pr
             <button className="btn primary">Import</button>
             <a className="btn" href="/resources/template" download>Download Template</a>
           </form>
-          <p className="muted small">CSV (save the Excel template as CSV). Rows match on Resource ID, else on Email; existing people are updated, new ones added. Allocation over 100% is refused for that row.</p>
+          <p className="muted small">CSV (save the Excel template as CSV). Rows match on Resource ID, else on Email; existing people are updated, new ones added. Allocation over 100% is refused for that row. General Management: Yes or No (blank keeps it); a General Management person gets no program allocation.</p>
         </section>
       )}
     </>

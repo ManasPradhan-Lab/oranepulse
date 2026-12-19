@@ -6,11 +6,11 @@ import { db } from "@/lib/db";
 import { formatDate } from "@/lib/dates";
 import {
   ATT, band, CONTRACTOR_TYPE, canChangeAttendance, canEditResource, canSeeAttendance, canSeePay, canSeePerformance, canStaff, freeFor, monthDays, monthlyCost,
-  STAFF_STATUS, totals, cellCode, mainProgram, isAttCode, TS_LABEL, utcDate, type StaffStatus, type TsStatus,
+  STAFF_STATUS, totals, cellCode, canSetGeneralManagement, GM_LABEL, mainProgram, isAttCode, TS_LABEL, utcDate, type StaffStatus, type TsStatus,
 } from "@/lib/people";
 import { asPerson, loadViewer, settingsFor, todayIso } from "@/server/people/context";
 import { performanceOf } from "@/server/people/performance";
-import { releaseFromProgram, saveResourceDetails, setAllocation, setManager, setStaffStatus } from "@/server/people/actions";
+import { releaseFromProgram, saveResourceDetails, setAllocation, setGeneralManagement, setManager, setStaffStatus } from "@/server/people/actions";
 import { DateInput } from "@/components/DateInput";
 import { canHandOver, handoverRights } from "@/lib/handover";
 import { LeavingStatusForm } from "@/components/handover/LeavingStatusForm";
@@ -83,7 +83,7 @@ export default async function ResourcePage({ params, searchParams }: { params: P
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {r.user?.photoKey ? <img src={photoUrl(r.user)!} alt="" className="avatar rp-avatar" /> : <span className="avatar rp-avatar">{initials(r.name)}</span>}
         <div className="rp-who">
-          <h1>{r.name} <span className={`loz ${st.loz}`}>{st.label}</span></h1>
+          <h1>{r.name} <span className={`loz ${st.loz}`}>{st.label}</span>{r.generalManagement && <> <span className="loz prog" title="Salary is company overhead for all programs; no timesheet">{GM_LABEL}</span></>}</h1>
           <div className="muted">{sub || "No designation yet"}</div>
           <div className="rp-chips small">
             <span><b>Employee ID</b> {r.employeeId ?? <span className="muted">Not set</span>}</span>
@@ -94,10 +94,10 @@ export default async function ResourcePage({ params, searchParams }: { params: P
           </div>
         </div>
         <Link href={href("allocation")} className="rp-alloc" title="Open the Allocation tab">
-          <span className="small muted">Allocated</span>
-          <b className={total > 100 ? "rp-over" : ""}>{total}%</b>
+          <span className="small muted">{r.generalManagement ? GM_LABEL : "Allocated"}</span>
+          <b className={total > 100 ? "rp-over" : ""}>{r.generalManagement ? "Overhead" : `${total}%`}</b>
           <Meter allocs={r.allocations.map((a) => ({ code: a.program.code, pct: a.pct }))} />
-          <span className="small muted">{r.allocations.length ? `${r.allocations.length} program${r.allocations.length > 1 ? "s" : ""} · ${free}% free` : "Not allocated"}</span>
+          <span className="small muted">{r.generalManagement ? `${GM_LABEL} · all programs` : r.allocations.length ? `${r.allocations.length} program${r.allocations.length > 1 ? "s" : ""} · ${free}% free` : "Not allocated"}</span>
         </Link>
       </section>
 
@@ -199,7 +199,9 @@ export default async function ResourcePage({ params, searchParams }: { params: P
 
       {tab === "allocation" && (
         <section className="widget">
-          <header>Allocation <span className="wright small muted">{total}% of 100% used · {free}% free</span></header>
+          <header>Allocation <span className="wright small muted">{r.generalManagement ? `${GM_LABEL} · company overhead` : `${total}% of 100% used · ${free}% free`}</span></header>
+          {r.generalManagement && <GeneralManagement r={r} canSet={canSetGeneralManagement(user.orgRole)} />}
+          {!r.generalManagement && <>
           <Meter allocs={r.allocations.map((a) => ({ code: a.program.code, pct: a.pct }))} big />
           <table>
             <thead><tr><th>Program</th><th title="The role this person plays on that program. Designation (HR title) is on Profile.">Project Role</th><th>Module</th><th style={{ width: 120 }}>Allocation</th><th style={{ width: 90 }} /></tr></thead>
@@ -243,8 +245,9 @@ export default async function ResourcePage({ params, searchParams }: { params: P
             </>
           )}
           <p className="muted small">Project Role is what the person does on that program (from Admin › Masters › Project Roles); it does not change what they can do in Pulse. The total can never go over 100% across programs; Pulse refuses the change and says how much is free. Changes are logged.</p>
+          </>}
 
-          {mayStaff && r.allocations.some((a) => myStaffProgs.some((p) => p.id === a.programId)) && (
+          {!r.generalManagement && mayStaff && r.allocations.some((a) => myStaffProgs.some((p) => p.id === a.programId)) && (
             <details className="rp-details">
               <summary><b>Release From a Program</b> <span className="muted small">goes to the bench when no allocation is left</span></summary>
               <form action={releaseFromProgram} className="stack">
@@ -256,6 +259,7 @@ export default async function ResourcePage({ params, searchParams }: { params: P
               </form>
             </details>
           )}
+          {!r.generalManagement && <GeneralManagement r={r} canSet={canSetGeneralManagement(user.orgRole)} />}
         </section>
       )}
 
@@ -265,6 +269,7 @@ export default async function ResourcePage({ params, searchParams }: { params: P
       {tab === "timesheets" && (
         <section className="widget">
           <header>Timesheets <span className="wright small"><Link href="/timesheets">All Timesheets</Link></span></header>
+          {r.generalManagement && <p className="muted small">{GM_LABEL}: no timesheet needed. Their salary is company overhead, not booked to a program.</p>}
           <table>
             <thead><tr><th>Ref</th><th>Program</th><th>Week</th><th>Hours</th><th>Status</th></tr></thead>
             <tbody>
@@ -414,5 +419,26 @@ async function AttendanceTab({ r }: { r: Res }) {
         </table>
       </section>
     </>
+  );
+}
+
+/** General Management (Manas, 19 Dec): salary to company overhead, all programs, no timesheet. Admin, Portfolio Manager, Head of HR switch it. */
+function GeneralManagement({ r, canSet }: { r: { id: string; name: string; generalManagement: boolean; allocations: { programId: string; pct: number; program: { code: string } }[] }; canSet: boolean }) {
+  if (!r.generalManagement && !canSet) return null;
+  if (r.generalManagement) return (
+    <div className="rp-gm">
+      <p><b>{GM_LABEL}.</b> {r.name} serves all programs across Pulse. Their salary is company overhead (each program&apos;s Company Overhead in Program Settings), not charged to one program. No program allocation, no timesheet, never on the bench.</p>
+      {canSet && <form action={setGeneralManagement}><input type="hidden" name="resourceId" value={r.id} /><input type="hidden" name="on" value="0" /><button className="btn sm">Switch Off General Management</button></form>}
+    </div>
+  );
+  return (
+    <details className="rp-details">
+      <summary><b>Mark as {GM_LABEL}</b> <span className="muted small">salary goes to company overhead, no timesheet, all programs</span></summary>
+      <form action={setGeneralManagement} className="stack">
+        <input type="hidden" name="resourceId" value={r.id} /><input type="hidden" name="on" value="1" />
+        {r.allocations.length > 0 && <label><input type="checkbox" name="confirm" required /> Remove their program allocations ({r.allocations.map((a) => `${a.program.code} ${a.pct}%`).join(", ")}). Program access and roles stay.</label>}
+        <div><button className="btn primary">Mark as {GM_LABEL}</button></div>
+      </form>
+    </details>
   );
 }

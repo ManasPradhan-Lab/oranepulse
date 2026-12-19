@@ -12,6 +12,7 @@ export type BulkSet = {
 export type BulkPerson = {
   id: string; name: string; designation: string | null; resourceType: string | null; contractorCompany: string | null; location: string | null;
   managerId: string | null; status: string; attendanceApplicable: boolean;
+  /** General Management: no program allocation (company overhead) */ generalManagement?: boolean;
   allocations: { programId: string; pct: number; moduleId: string | null; projectRole: string | null }[];
   /** may edit master data (canEditResource) */ canEdit: boolean;
 };
@@ -63,7 +64,7 @@ export function planBulk(people: BulkPerson[], set: BulkSet, rights: BulkRights,
       const cur = p.allocations.find((x) => x.programId === a.programId);
       const pct = a.pct ?? cur?.pct;
       if (pct == null) return fail(`Not in ${labels.programs[a.programId] ?? "that program"} yet: give an Allocation %.`);
-      const err = allocationError(p.allocations, a.programId, pct);
+      const err = allocationError(p.allocations, a.programId, pct, p.generalManagement);
       if (err) return fail(err);
       const moduleId = a.moduleId !== undefined ? a.moduleId : cur?.moduleId ?? null;
       const projectRole = a.projectRole !== undefined ? a.projectRole : cur?.projectRole ?? null;
