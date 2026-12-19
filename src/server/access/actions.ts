@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { sendMail } from "@/lib/mail";
 import { ALL_ROLES, canGrant, isCustomer, ROLE_LABEL } from "@/lib/permissions";
+import { syncFromUser } from "@/lib/personSync";
 
 type Side = "ORANE" | "CUSTOMER" | "CONTRACTOR";
 
@@ -39,6 +40,7 @@ export async function decideAccess(form: FormData) {
       // Guard against a double click: only one decision wins.
       const n = await tx.accessRequest.updateMany({ where: { id, status: "PENDING" }, data: { status: decision, roleWanted: role, decidedById: user.id, decidedAt: new Date(), comment } });
       if (n.count !== 1) throw new Error("This request was already decided.");
+      await syncFromUser(tx, u.id);
     });
     await sendMail({
       to: req.email,

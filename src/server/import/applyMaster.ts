@@ -10,6 +10,7 @@ import { formatDate } from "@/lib/dates";
 import { getSetting, setSetting, settingDef } from "@/lib/settings";
 import type { ParsedProgram } from "./eepWorkbook";
 import { ONE_TIME_WORDS, PAYMENT_WORDS, PROGRAM_FIELDS } from "./masterSheetDefs";
+import { syncFromResource } from "@/lib/personSync";
 
 const fromWords = (map: Record<string, string>, v: string) => {
   const t = v.trim().toLowerCase().replace(/[^a-z]/g, "");
@@ -108,6 +109,7 @@ export async function applyResources(programId: string, rows: ParsedProgram["res
         await db.resource.create({ data: { id, name: r.name, ...fill, userId: free ? linked!.id : null } });
         out.added++;
       }
+      await syncFromResource(db, id); // every resource is a user (login made when the row has an email)
     } catch (e) {
       out.skipped.push(`${r.name}: ${e instanceof Error ? e.message.split("\n").pop() : "could not be saved"}`);
       continue;

@@ -10,6 +10,7 @@ import { canEdit, isCustomer, ALL_ROLES } from "@/lib/permissions";
 import { cleanEmail, cleanPhone, emailProblem, phoneProblem } from "@/lib/contacts";
 import { deleteImpact, deleteUserEverywhere } from "./deleteUser";
 import type { Role } from "@prisma/client";
+import { syncAllPeople, syncFromUser } from "@/lib/personSync";
 
 async function requireAdmin() {
   const user = await requireUser();
@@ -58,6 +59,7 @@ export async function saveUserProfile(input: z.input<typeof Profile>): Promise<P
       await tx.resource.create({ data: { id, name: v.name, userId: u.id, email, location: v.location || null, phone: phone || null, designation: v.title || null } });
     }
   });
+  await syncFromUser(db, u.id);
   if (u.active && !v.active) await db.pushToken.deleteMany({ where: { userId: u.id } });
   await audit("USER_UPDATED", { userId: admin.id, entity: "User", entityId: u.id, summary: `changed ${changed.join(", ")} of ${v.name}`, detail: { from: Object.fromEntries(changed.map((k) => [k, before[k]])), to: Object.fromEntries(changed.map((k) => [k, after[k]])) } });
   revalidatePath("/admin");
@@ -81,4 +83,14 @@ export async function deleteUser(input: { id: string; confirmEmail: string }): P
   await audit("USER_DELETED", { userId: admin.id, entity: "User", entityId: u.id, summary: `deleted user ${u.name} (${u.email})`, detail: { name: u.name, email: u.email, role: u.orgRole, programs: impact.programs, ...res } });
   revalidatePath("/admin");
   return { ok: true, message: `${u.name} was deleted. Their tasks and records stay, with the name left blank.` };
+}
+
+/** Admin › Users › Match Users and Resources: the same additive pass as the one-time backfill. */
+export async function matchUsersAndResources(): Promise<PanelResult & { missing: number }> {
+  const admin = await requireAdmin();
+  const rep = await syncAllPeople(db);
+  await audit("PEOPLE_MATCHED", { userId: admin.id, entity: "User", summary: `matched users and resources: ${rep.usersCreated} logins created, ${rep.resourcesCreated} resource records created, ${rep.linked} linked`, detail: { ...rep, missingEmail: rep.missingEmail.length } });
+  revalidatePath("/admin");
+  const parts = [rep.usersCreated && `${rep.usersCreated} logins created`, rep.resourcesCreated && `${rep.resourcesCreated} resource records created`, rep.linked && `${rep.linked} linked by email`].filter(Boolean);
+  return { ok: true, missing: rep.missingEmail.length, message: `${parts.length ? parts.join(", ") + "." : "Already matched."}${rep.missingEmail.length ? ` ${rep.missingEmail.length} resources still need an email.` : ""}${rep.problems.length ? ` ${rep.problems.slice(0, 3).join(" ")}` : ""}` };
 }

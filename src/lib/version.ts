@@ -7,6 +7,7 @@ export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
     changes: [
+      "Every resource is a user (Manas): a resource with an email always has its login (email-code sign-in), every account has a resource record, and name, email and Exited stay in step both ways from any screen (phone and location live on the resource, the photo on the account). Admin › Users shows Users vs Resources, lists resources still without an email to type or paste them in, and has Match Users and Resources. One-time backfill: npm run db:backfill-people (additive; back up first).",
       "My Profile (click your name in the top bar): change your own photo, phone and location, and set today's status (In Office, Work From Home, Onsite; Apply Leave opens a leave request). Email stays the sign-in and only Admin changes it. Admin can open anyone's profile from their resource page (Photo and Status). Logged.",
       "Resource Edit Details: choosing Type Contractor asks for the Contractor Company, picked from the new Admin › Masters › Contractor Companies list (starts with Dyotis and Saltoris). Contractor is locked in Resource Types.",
       "Attendance Applicable (yes/no) on each resource: people set to No are left out of the Attendance Register and its export, Who's Out, Team Today counts and the attendance part of their Discipline score.",

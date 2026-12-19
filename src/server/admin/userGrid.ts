@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { canEdit, isCustomer } from "@/lib/permissions";
 import { checkUserRow, isBlank, type UserRow } from "@/lib/userRows";
+import { syncFromUser } from "@/lib/personSync";
 
 const Row = z.object({ id: z.string().optional(), name: z.string().max(200).optional(), email: z.string().max(300).optional(), role: z.string().max(80).optional(), title: z.string().max(200).optional(), org: z.string().max(200).optional(), program: z.string().max(40).optional(), programRole: z.string().max(80).optional() });
 export type RowResult = { i: number; id?: string; error?: string; created?: boolean };
@@ -40,11 +41,13 @@ export async function saveUserRows(rows: { i: number; row: UserRow }[]): Promise
         await db.user.update({ where: { id: u.id }, data: { name: d.name, email: d.email, orgRole: d.role, title: d.title, customerId: d.customerId } });
         await audit("USER_UPDATED", { userId: admin.id, entity: "User", entityId: u.id, detail: { via: "Add Users grid", from: Object.fromEntries(changed.map((k) => [k, from[k]])), to: Object.fromEntries(changed.map((k) => [k, to[k]])) } });
       }
+      await syncFromUser(db, u.id);
       if (d.program) await setProgram(admin.id, u.id, d.program);
       out.push({ i, id: u.id });
     } else {
       const u = await db.user.create({ data: { name: d.name, email: d.email, orgRole: d.role, title: d.title, customerId: d.customerId } });
       await audit("USER_CREATED", { userId: admin.id, entity: "User", entityId: u.id, detail: { via: "Add Users grid", email: d.email, role: d.role, customerId: d.customerId } });
+      await syncFromUser(db, u.id);
       if (d.program) await setProgram(admin.id, u.id, d.program);
       out.push({ i, id: u.id, created: true });
     }
