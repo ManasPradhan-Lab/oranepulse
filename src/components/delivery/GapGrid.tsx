@@ -152,7 +152,7 @@ export function GapGrid({ programId, frdId, frdRef, rows: initial, frds, milesto
                   : <textarea rows={3} value={rows[open]?.[c.k] ?? ""} onChange={(e) => set(open, c.k, e.target.value)} />}
               </label>
             ))}
-            <div className="wide"><button className="btn primary">Done</button> <span className="muted small">Saved with the grid's Save.</span></div>
+            <div className="wide"><button className="btn primary">Done</button> <span className="muted small">Saved with the grid&apos;s Save.</span></div>
           </form>
         )}
       </dialog>
