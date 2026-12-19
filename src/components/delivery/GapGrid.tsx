@@ -5,12 +5,13 @@ import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { parseTsv } from "@/lib/setupColumns";
 import { saveGapGrid, type GapGridRow } from "@/server/delivery/gapGrid";
+import { docName, matchDoc, type DocPick } from "@/lib/docMatch";
 
 type Col = { k: keyof GapGridRow; label: string; w: number; list?: string; long?: boolean };
 // Order follows Manas's Gap register (19 Dec) so a block pasted from it lines up: Source Document, Gap ID, Area, AS-IS,
 // TO-BE, Resolution, Priority, Status; then the Pulse fields. FRD (All Gaps only) is last.
 const COLS: Col[] = [
-  { k: "sourceDoc", label: "Source Document", w: 140 },
+  { k: "sourceDoc", label: "Source Document", w: 170, list: "gg-doc" },
   { k: "gapCode", label: "Gap ID *", w: 110 },
   { k: "area", label: "Area", w: 120 },
   { k: "asIs", label: "AS-IS", w: 220, long: true },
@@ -29,9 +30,9 @@ const COLS: Col[] = [
 const HEAD = /^(frd|gap ?id|requirement|source ?doc)/i;
 const blanks = (n: number): GapGridRow[] => Array.from({ length: n }, () => ({}));
 
-export function GapGrid({ programId, frdId, frdRef, rows: initial, frds, milestones, owners, types }: {
+export function GapGrid({ programId, frdId, frdRef, rows: initial, frds, milestones, owners, types, docs = [] }: {
   programId: string; frdId?: string; frdRef?: string; rows: GapGridRow[];
-  frds: string[]; milestones: string[]; owners: string[]; types: string[];
+  frds: string[]; milestones: string[]; owners: string[]; types: string[]; docs?: DocPick[];
 }) {
   // Manas 19 Dec: the grid keeps the key fields; the long ones (AS-IS, TO-BE, Resolution, Gap Type, Detail) open in a
   // per-row dialog. "All register columns" shows every column in the register's order, for pasting a whole block.
@@ -93,13 +94,19 @@ export function GapGrid({ programId, frdId, frdRef, rows: initial, frds, milesto
     });
   }
   const filled = rows.filter((r) => r.gapCode?.trim()).length;
+  // Source Document: linked (blue) when the text names a file in Documents, else kept as plain text (amber).
+  const srcCell = (v?: string) => {
+    if (!v?.trim()) return {};
+    const d = matchDoc(v, docs);
+    return d ? { className: "gg-linked", title: `Linked to ${d.ref ? `${d.ref} · ` : ""}${docName(d)}` } : { className: "gg-unlinked", title: "Not found in Documents: kept as text" };
+  };
 
   return (
     <div className="gg" ref={box}>
       <div className="gg-bar">
         <span className="muted small">
           {frdRef ? `Gaps of ${frdRef}. ` : "Set the FRD on each row (last column). "}Type across like Excel, Enter goes down, or paste a block copied from Excel
-          ({cols.map((c) => c.label.replace(" *", "")).join(", ")}).
+          ({cols.map((c) => c.label.replace(" *", "")).join(", ")}). Source Document picks a file from Documents: <span className="gg-key-linked">blue</span> = linked, <span className="gg-key-unlinked">amber</span> = text only.
         </span>
         <span className="gg-actions">
           {dirty && <span className="small" style={{ color: "#ae2a19" }}>Unsaved changes</span>}
@@ -121,7 +128,7 @@ export function GapGrid({ programId, frdId, frdRef, rows: initial, frds, milesto
               <tr key={i} className={r.id ? "old" : ""}>
                 <td className="gg-n">{i + 1}</td>
                 {cols.map((c, j) => (
-                  <td key={c.k}>
+                  <td key={c.k} {...(c.k === "sourceDoc" ? srcCell(r.sourceDoc) : {})}>
                     <input
                       data-r={i} data-c={j} value={r[c.k] ?? ""} list={c.list} aria-label={`${c.label} row ${i + 1}`}
                       placeholder={i === 0 && !r.gapCode ? ({ due: "DDMM", gapCode: "FG-PS-001", priority: "High" } as Record<string, string>)[c.k] : undefined}
@@ -156,6 +163,7 @@ export function GapGrid({ programId, frdId, frdRef, rows: initial, frds, milesto
           </form>
         )}
       </dialog>
+      <datalist id="gg-doc">{docs.map((d) => <option key={d.id} value={docName(d)}>{d.ref ? `${d.ref} · ${d.title}` : d.title}</option>)}</datalist>
       <datalist id="gg-frd">{frds.map((x) => <option key={x} value={x} />)}</datalist>
       <datalist id="gg-owner">{owners.map((x) => <option key={x} value={x} />)}</datalist>
       <datalist id="gg-type">{types.map((x) => <option key={x} value={x} />)}</datalist>

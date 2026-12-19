@@ -13,6 +13,7 @@ import { checkUpload, ensureFolder, saveDocument } from "./docstore";
 import { logNote } from "./log";
 import { GAP_COLUMNS } from "./columns";
 import { nextRef } from "@/lib/refs";
+import { docName, matchDoc } from "@/lib/docMatch";
 
 const opt = z.string().optional().transform((s) => (s?.trim() ? s.trim() : null));
 const isoOpt = z.string().optional().transform((s) => (s ? new Date(s + "T00:00:00Z") : null));
@@ -210,7 +211,10 @@ export async function updateGap(form: FormData) {
   if (!may.req.edit) throw new Error("Not allowed");
   await checkMilestone(program.id, v.milestoneId);
   const { id, ...data } = v;
-  await db.gap.update({ where: { id }, data });
+  // Source Document: linked to the file in Documents it names (file name, title or reference), else kept as text.
+  const docRows = data.sourceDoc ? await db.document.findMany({ where: { programId: program.id, vault: "PROJECT" }, select: { id: true, ref: true, title: true, versions: { orderBy: { version: "desc" }, take: 1, select: { fileName: true } } } }) : [];
+  const src = matchDoc(data.sourceDoc, docRows.map((d) => ({ id: d.id, ref: d.ref, title: d.title, file: d.versions[0]?.fileName ?? null })));
+  await db.gap.update({ where: { id }, data: { ...data, sourceDoc: src ? docName(src) : data.sourceDoc, sourceDocId: src?.id ?? null } });
   revalidatePath(gapPage(program.code, g.id));
   back(gapPage(program.code, g.id), { ok: "Gap saved." });
 }
@@ -396,6 +400,8 @@ export async function importGaps(form: FormData) {
   const modules = await db.module.findMany({ where: { stream: { programId } }, include: { frds: true } });
   const milestones = await db.milestone.findMany({ where: { programId } });
   const gaps = await db.gap.findMany({ where: { frd: { module: { stream: { programId } } } } });
+  const srcDocs = (await db.document.findMany({ where: { programId, vault: "PROJECT" }, select: { id: true, ref: true, title: true, versions: { orderBy: { version: "desc" }, take: 1, select: { fileName: true } } } }))
+    .map((d) => ({ id: d.id, ref: d.ref, title: d.title, file: d.versions[0]?.fileName ?? null }));
   const errors: string[] = [];
   let added = 0, updated = 0;
   for (const [i, r] of rows.entries()) {
@@ -418,7 +424,7 @@ export async function importGaps(form: FormData) {
     const data = {
       title: r.title.slice(0, 500), detail: r.detail || null, owner: r.owner || null, gapType: r.type || null, priority: r.priority || null,
       deliveredBy: r.deliveredBy || null, sourceStatus: r.sourceStatus || null, due, milestoneId: ms?.id ?? null, ...(stage ? { stage } : {}),
-      sourceDoc: r.sourceDoc || null, area: r.area || null, asIs: r.asIs || null, toBe: r.toBe || null, resolution: r.resolution || null,
+      ...((src) => ({ sourceDoc: src ? docName(src) : r.sourceDoc || null, sourceDocId: src?.id ?? null }))(matchDoc(r.sourceDoc, srcDocs)), area: r.area || null, asIs: r.asIs || null, toBe: r.toBe || null, resolution: r.resolution || null,
     };
     const ex = gaps.find((g) => g.gapCode.toLowerCase() === r.gapCode.toLowerCase());
     if (ex) { await db.gap.update({ where: { id: ex.id }, data }); updated++; }

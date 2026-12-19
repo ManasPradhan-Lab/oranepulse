@@ -146,6 +146,10 @@ export default async function RequirementsPage({ params, searchParams }: { param
   const grid = sp.view === "grid" && may.req.edit && frds.length > 0; // fast entry grid (Manas 19 Dec)
   const paneOpen = !grid && !!(frd || gapSel);
   const owners = grid ? [...new Set([...(await db.gap.findMany({ where: { frd: { module: { stream: { programId: program.id } } }, owner: { not: null } }, select: { owner: true }, distinct: ["owner"] })).map((g) => g.owner!), ...(await db.user.findMany({ where: { active: true, memberships: { some: { programId: program.id } } }, select: { name: true } }).catch(() => [])).map((u) => u.name)])].sort() : [];
+  const gridDocs = grid
+    ? (await db.document.findMany({ where: { programId: program.id, vault: "PROJECT" }, select: { id: true, ref: true, title: true, versions: { orderBy: { version: "desc" }, take: 1, select: { fileName: true } } }, orderBy: { updatedAt: "desc" } }))
+      .map((d) => ({ id: d.id, ref: d.ref, title: d.title, file: d.versions[0]?.fileName ?? null }))
+    : [];
   const types = grid ? (await db.gap.findMany({ where: { frd: { module: { stream: { programId: program.id } } }, gapType: { not: null } }, select: { gapType: true }, distinct: ["gapType"] })).map((g) => g.gapType!) : [];
 
   return (
@@ -248,7 +252,7 @@ export default async function RequirementsPage({ params, searchParams }: { param
             <GapGrid
               key={`${frd?.id ?? "all"}-${gaps.length}`} programId={program.id} frdId={frd?.id} frdRef={frd?.ref ?? undefined}
               rows={gaps.map((g) => ({ id: g.id, frd: g.frd.ref ?? g.frd.title, gapCode: g.gapCode, title: g.title, owner: g.owner ?? "", gapType: g.gapType ?? "", priority: g.priority ?? "", milestone: g.milestone?.code ?? "", due: g.due ? g.due.toISOString().slice(0, 10) : "", detail: g.detail ?? "", sourceDoc: g.sourceDoc ?? "", area: g.area ?? "", asIs: g.asIs ?? "", toBe: g.toBe ?? "", resolution: g.resolution ?? "", status: g.sourceStatus ?? "" }))}
-              frds={frds.map((f) => f.ref ?? f.title)} milestones={milestones.map((m) => m.code)} owners={owners} types={types}
+              docs={gridDocs} frds={frds.map((f) => f.ref ?? f.title)} milestones={milestones.map((m) => m.code)} owners={owners} types={types}
             />
           ) : <>
           <div className="chips req-stages" aria-label="Filter by stage">
@@ -422,9 +426,9 @@ function GapPane({ g, programId, code, may, here, docs, close }: {
         <Link href={close} className="btn sm" title="Close the pane">✕</Link>
       </div>
 
-      {(g.sourceDoc || g.area || g.asIs || g.toBe || g.resolution || g.sourceStatus || g.gapType) && (
+      {(g.sourceDoc || g.sourceDocId || g.area || g.asIs || g.toBe || g.resolution || g.sourceStatus || g.gapType) && (
         <dl className="req-cover">
-          {g.sourceDoc && <><dt>Source Document</dt><dd className="span3">{g.sourceDoc}</dd></>}
+          {(g.sourceDoc || g.sourceDocId) && <><dt>Source Document</dt><dd className="span3">{g.sourceDocId ? <Link href={`/programs/${code}/documents?doc=${g.sourceDocId}`}>{g.sourceDoc ?? "Open document"}</Link> : g.sourceDoc}</dd></>}
           {(g.area || g.sourceStatus) && <><dt>Area</dt><dd>{g.area ?? "–"}</dd><dt>Status</dt><dd>{g.sourceStatus ?? "–"}</dd></>}
           {g.gapType && <><dt>Gap Type</dt><dd className="span3">{g.gapType}</dd></>}
           {g.asIs && <><dt>AS-IS</dt><dd className="pre span3">{g.asIs}</dd></>}

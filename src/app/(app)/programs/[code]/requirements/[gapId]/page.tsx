@@ -36,6 +36,7 @@ export default async function GapPage({ params, searchParams }: { params: Promis
     notesOf("GAP", g.id),
     db.milestone.findMany({ where: { programId: program.id }, include: { stream: true }, orderBy: [{ streamId: "asc" }, { code: "asc" }] }),
   ]);
+  const srcDocs = may.req.edit ? await db.document.findMany({ where: { programId: program.id, vault: "PROJECT" }, select: { id: true, ref: true, title: true, versions: { orderBy: { version: "desc" }, take: 1, select: { fileName: true } } }, orderBy: { updatedAt: "desc" } }) : [];
   const i = stageIndex(g.stage);
   const prev = GAP_STAGE_CODES[i - 1], next = GAP_STAGE_CODES[i + 1];
   const rights = { edit: may.req.edit, approve: may.req.approve };
@@ -54,6 +55,7 @@ export default async function GapPage({ params, searchParams }: { params: Promis
         {g.frd.module.name} · Owner {g.owner ?? "not set"} · {g.milestone ? `${g.milestone.code} ${g.milestone.name}` : "No milestone"}
         {g.due ? ` · Due ${formatDate(g.due)}` : ""} · {pct(gapProgress(g.stage, leaf))} done
         {g.sourceStatus ? ` · Register status “${g.sourceStatus}”` : ""}
+        {g.sourceDocId ? <> · Source <Link href={`/programs/${program.code}/documents?doc=${g.sourceDocId}`}>{g.sourceDoc ?? "document"}</Link></> : g.sourceDoc ? ` · Source ${g.sourceDoc}` : ""}
       </p>
       <Flash e={sp.e} ok={sp.ok} />
 
@@ -144,7 +146,8 @@ export default async function GapPage({ params, searchParams }: { params: Promis
             <label>Delivered By<input name="deliveredBy" defaultValue={g.deliveredBy ?? ""} maxLength={60} /></label>
             <label>Milestone<select name="milestoneId" defaultValue={g.milestoneId ?? ""}><option value="">–</option>{milestones.map((m) => <option key={m.id} value={m.id}>{m.stream?.name ?? "Program"} · {m.code} {m.name}</option>)}</select></label>
             <span className="fld"><DateInput name="due" label="Due " defaultValue={g.due} /></span>
-            <label>Source Document<input name="sourceDoc" defaultValue={g.sourceDoc ?? ""} maxLength={300} /></label>
+            <label>Source Document<input name="sourceDoc" defaultValue={g.sourceDoc ?? ""} maxLength={300} list="gap-src-docs" placeholder="Type a file name from Documents" /></label>
+            <datalist id="gap-src-docs">{srcDocs.map((d) => <option key={d.id} value={d.versions[0]?.fileName ?? d.title}>{d.ref ? `${d.ref} · ${d.title}` : d.title}</option>)}</datalist>
             <label>Area<input name="area" defaultValue={g.area ?? ""} maxLength={200} /></label>
             <label>Status (register)<input name="sourceStatus" defaultValue={g.sourceStatus ?? ""} maxLength={120} /></label>
             <label className="wide">AS-IS<textarea name="asIs" rows={2} defaultValue={g.asIs ?? ""} maxLength={4000} /></label>

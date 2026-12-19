@@ -281,6 +281,9 @@ model Gap {
   signoffComment String?
   /// Gap register columns (Manas 19 Dec): Source Document, Area, AS-IS, TO-BE, Resolution. Status = sourceStatus.
   sourceDoc      String?
+  /// The Source Document picked from Documents (Manas 19 Dec); sourceDoc keeps its file name or the typed text.
+  sourceDocId    String?
+  sourceDocument Document?  @relation("GapSourceDoc", fields: [sourceDocId], references: [id], onDelete: SetNull)
   area           String?
   asIs           String?
   toBe           String?
@@ -1222,6 +1225,7 @@ model Document {
   versions       DocumentVersion[]
   frd            Frd?              @relation("FrdDocument")
   solutions      Solution[]        @relation("SolutionDocument")
+  sourceOfGaps   Gap[]             @relation("GapSourceDoc")
   deliverables   Deliverable[]     @relation("DeliverableEvidence")
   stream         Stream?           @relation(fields: [streamId], references: [id], onDelete: SetNull)
   module         Module?           @relation(fields: [moduleId], references: [id], onDelete: SetNull)

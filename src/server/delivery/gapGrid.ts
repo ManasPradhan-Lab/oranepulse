@@ -7,6 +7,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { parseDateInput } from "@/lib/dates";
+import { docName, matchDoc } from "@/lib/docMatch";
 import { programAction } from "./context";
 import { logNote } from "./log";
 
@@ -29,6 +30,11 @@ export async function saveGapGrid(input: { programId: string; frdId?: string; ro
     db.milestone.findMany({ where: { programId: program.id }, select: { id: true, code: true, ref: true, name: true } }),
     db.gap.findMany({ where: { frd: { module: { stream: { programId: program.id } } } }, select: { id: true, gapCode: true } }),
   ]);
+  const docRows = await db.document.findMany({
+    where: { programId: program.id, vault: "PROJECT" },
+    select: { id: true, ref: true, title: true, linkedType: true, linkedId: true, frd: { select: { id: true } }, versions: { orderBy: { version: "desc" }, take: 1, select: { fileName: true } } },
+  });
+  const docs = docRows.map((d) => ({ id: d.id, ref: d.ref, title: d.title, file: d.versions[0]?.fileName ?? null, frdId: d.frd?.id ?? (d.linkedType === "FRD" ? d.linkedId : null) }));
   const errors: string[] = [];
   const work: { line: number; id: string | null; data: Record<string, unknown>; frdId: string; gapCode: string }[] = [];
   const seen = new Map<string, number>();
@@ -46,7 +52,8 @@ export async function saveGapGrid(input: { programId: string; frdId?: string; ro
     const find = (q: string) => frds.find((f) => f.id === q || f.ref?.toLowerCase() === q || f.title.toLowerCase() === q);
     const fq = r.frd?.trim().toLowerCase();
     const sq = r.sourceDoc?.trim().toLowerCase();
-    const frd = v.frdId ? frds.find((f) => f.id === v.frdId) : fq ? find(fq) : sq ? find(sq) : frds.length === 1 ? frds[0] : undefined;
+    const src = matchDoc(r.sourceDoc, docs) as (typeof docs)[number] | null; // Source Document linked to a file in Documents
+    const frd = v.frdId ? frds.find((f) => f.id === v.frdId) : fq ? find(fq) : src?.frdId ? frds.find((f) => f.id === src.frdId) : sq ? find(sq) : frds.length === 1 ? frds[0] : undefined;
     if (!frd) { errors.push(`Row ${line}: ${fq ? `FRD "${r.frd}" not found` : "pick the FRD"}`); return; }
     const mq = r.milestone?.trim().toLowerCase();
     const ms = mq ? milestones.find((m) => m.ref?.toLowerCase() === mq || m.code.toLowerCase() === mq || `${m.code} ${m.name}`.toLowerCase() === mq) : null;
@@ -61,7 +68,7 @@ export async function saveGapGrid(input: { programId: string; frdId?: string; ro
       line, id: existing?.id ?? null, frdId: frd.id, gapCode,
       data: {
         title, owner: t(r.owner, 120), gapType: t(r.gapType, 60), priority: pr, milestoneId: ms?.id ?? null, due, detail: t(r.detail, 4000),
-        sourceDoc: t(r.sourceDoc, 300), area: t(r.area, 200), asIs: t(r.asIs, 4000), toBe: t(r.toBe, 4000), resolution: t(r.resolution, 4000), sourceStatus: t(r.status, 120),
+        sourceDoc: src ? docName(src).slice(0, 300) : t(r.sourceDoc, 300), sourceDocId: src?.id ?? null, area: t(r.area, 200), asIs: t(r.asIs, 4000), toBe: t(r.toBe, 4000), resolution: t(r.resolution, 4000), sourceStatus: t(r.status, 120),
       },
     });
   });
