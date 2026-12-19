@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import type { CurrentUser } from "@/lib/auth";
 import { getSetting } from "@/lib/settings";
+import { isPlaceholder } from "@/lib/personSync";
 import { canSeeAttendance, isoDay, type PeopleSettings, type Person, type Viewer } from "@/lib/people";
 
 export async function loadViewer(user: CurrentUser): Promise<Viewer> {
@@ -44,7 +45,8 @@ export async function scopedPeople(v: Viewer, f: PeopleFilter = {}, test: (v: Vi
     ...(f.q ? { OR: [{ name: { contains: f.q, mode: "insensitive" } }, { designation: { contains: f.q, mode: "insensitive" } }] } : {}),
   };
   const rows = await db.resource.findMany({ where, include: personInclude, orderBy: { name: "asc" } });
-  return rows.filter((r) => test(v, asPerson(r)));
+  // Open positions are vacancies (Resource Requests), never people, even if an old import left one behind.
+  return rows.filter((r) => !isPlaceholder(r.name) && test(v, asPerson(r)));
 }
 
 /** Programs, streams and modules for the filter bar, limited to programs the viewer has people in. */

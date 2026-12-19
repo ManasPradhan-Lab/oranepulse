@@ -64,7 +64,7 @@ export default async function ImportJobPage({ params }: { params: Promise<{ code
           Saved into {p.number} · {p.name} in {Math.round(result.ms / 1000)} s. <Link href={`/programs/${p.code}`}>Open the Program</Link> · <Link href={`/programs/${p.code}/grid`}>Open the Plan Grid</Link>
           {result.team && <><br />Team: {result.team.added} added to the program.{result.team.skipped.length > 0 && <> Not added: {result.team.skipped.join("; ")}.</>}</>}
           {result.program && <><br />Program sheet: {result.program.changed} field{result.program.changed === 1 ? "" : "s"} changed.{result.program.skipped.length > 0 && <> {result.program.skipped.join("; ")}.</>} <Link href={`/programs/${p.code}/setup?step=financial`}>Check Financial setup</Link></>}
-          {result.people && <><br />Resources: {result.people.added} people added, {result.people.allocated} allocated to {p.code}.{result.people.skipped.length > 0 && <> Not done: {result.people.skipped.join("; ")}.</>}</>}
+          {result.people && <><br />Resources: {result.people.added} people added, {result.people.allocated} allocated to {p.code}.{(result.people.requests?.length ?? 0) > 0 && <> {result.people.requests!.length} open positions raised as Resource Requests ({result.people.requests!.join(", ")}), see HR.</>}{result.people.skipped.length > 0 && <> Not done: {result.people.skipped.join("; ")}.</>}</>}
           {result.notInWorkbook > 0 && <><br />{result.notInWorkbook} plan rows already in Pulse are not in this file; they were left as they are.</>}
         </div>
       )}

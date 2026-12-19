@@ -6,11 +6,12 @@ import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { canEdit, canManageProgram, canSeeMoney } from "@/lib/permissions";
 import { allocationError } from "@/lib/people";
+import { ensureOpenSeats } from "@/server/people/openSeats";
 import { formatDate } from "@/lib/dates";
 import { getSetting, setSetting, settingDef } from "@/lib/settings";
 import type { ParsedProgram } from "./eepWorkbook";
 import { ONE_TIME_WORDS, PAYMENT_WORDS, PROGRAM_FIELDS } from "./masterSheetDefs";
-import { syncFromResource } from "@/lib/personSync";
+import { isPlaceholder, syncFromResource } from "@/lib/personSync";
 
 const fromWords = (map: Record<string, string>, v: string) => {
   const t = v.trim().toLowerCase().replace(/[^a-z]/g, "");
@@ -85,8 +86,12 @@ export async function applyProgramInfo(programId: string, info: ParsedProgram["p
 /** Resources sheet: new people are added; existing ones (same Employee ID, email or name) keep their details, only blank
  *  fields are filled; each gets this program's allocation (refused when it would take them over 100%). */
 export async function applyResources(programId: string, rows: ParsedProgram["resourceRows"], userId: string) {
-  const out = { added: 0, allocated: 0, skipped: [] as string[] };
+  const out = { added: 0, allocated: 0, skipped: [] as string[], requests: [] as string[] };
   if (!rows?.length) return out;
+  // "Open Position" rows are vacancies, not people: they become open Resource Requests (Manas, 19 Dec).
+  const seats = rows.filter((r) => isPlaceholder(r.name));
+  if (seats.length) out.requests = await ensureOpenSeats(db, programId, seats.map((r) => ({ designation: r.designation, pct: r.pct, module: r.moduleCode })), userId);
+  rows = rows.filter((r) => !isPlaceholder(r.name));
   const mods = await db.module.findMany({ where: { stream: { programId } }, select: { id: true, code: true } });
   for (const r of rows) {
     const found = (r.employeeId ? await db.resource.findFirst({ where: { employeeId: r.employeeId } }) : null)
@@ -121,6 +126,6 @@ export async function applyResources(programId: string, rows: ParsedProgram["res
     await db.allocation.upsert({ where: { resourceId_programId: { resourceId: id, programId } }, update: { pct: r.pct, moduleId: mod?.id ?? null }, create: { resourceId: id, programId, pct: r.pct, moduleId: mod?.id ?? null } });
     out.allocated++;
   }
-  await audit("RESOURCES_IMPORTED", { userId, entity: "Program", entityId: programId, programId, summary: `master template: ${out.added} people added, ${out.allocated} allocated${out.skipped.length ? `, ${out.skipped.length} skipped` : ""}` });
+  await audit("RESOURCES_IMPORTED", { userId, entity: "Program", entityId: programId, programId, summary: `master template: ${out.added} people added, ${out.allocated} allocated${out.requests.length ? `, ${out.requests.length} open positions raised as requests` : ""}${out.skipped.length ? `, ${out.skipped.length} skipped` : ""}` });
   return out;
 }

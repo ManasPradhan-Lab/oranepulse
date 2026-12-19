@@ -8,6 +8,8 @@ import { db } from "@/lib/db";
 import { ownerShown, splitOwners } from "@/lib/assignees";
 import { formatRef, milestoneRef, reserveRefs } from "@/lib/refs";
 import type { ParsedProgram } from "./eepWorkbook";
+import { isPlaceholder } from "@/lib/personSync";
+import { ensureOpenSeats, type Seat } from "@/server/people/openSeats";
 
 const day = (s: string | null | undefined) => (s ? new Date(s + "T00:00:00Z") : null);
 
@@ -20,10 +22,10 @@ export type WriteResult = {
   team?: { added: number; skipped: string[] };
   /** Master template: Program sheet and Resources sheet results. */
   program?: { changed: number; skipped: string[] };
-  people?: { added: number; allocated: number; skipped: string[] };
+  people?: { added: number; allocated: number; skipped: string[]; requests?: string[] };
 };
 
-export async function writeProgram(programId: string, p: ParsedProgram): Promise<WriteResult> {
+export async function writeProgram(programId: string, p: ParsedProgram, userId?: string): Promise<WriteResult> {
   const t0 = Date.now();
   const created: Record<string, number> = {};
   const updated: Record<string, number> = {};
@@ -280,7 +282,10 @@ export async function writeProgram(programId: string, p: ParsedProgram): Promise
     for (const x of p.scopeItems) if (scHave.has(`${pid}.${x.key}`)) { await tx.scopeItem.update({ where: { id: `${pid}.${x.key}` }, data: scData(x) }); bump(updated, "scopeItems"); }
 
     // ------------------------------------------------------------ resources (people are org-wide: matched by name) and allocation
+    const seats: Seat[] = [];
     for (const r of p.resources) {
+      // An "Open Position" row is a vacancy, not a person: it becomes an open Resource Request below (Manas, 19 Dec).
+      if (isPlaceholder(r.name)) { seats.push({ designation: r.designation, pct: r.allocationPct }); continue; }
       const found = await tx.resource.findFirst({ where: { name: { equals: r.name, mode: "insensitive" } } });
       const res = found ?? (await tx.resource.create({
         data: { id: `RES-${r.name.toUpperCase().replace(/[^A-Z0-9]+/g, "-").slice(0, 40)}-${Math.random().toString(36).slice(2, 6)}`, name: r.name, resourceType: r.resourceType, designation: r.designation, location: r.location },
@@ -292,6 +297,7 @@ export async function writeProgram(programId: string, p: ParsedProgram): Promise
           update: { pct: r.allocationPct }, create: { resourceId: res.id, programId: pid, pct: r.allocationPct },
         });
     }
+    if (seats.length) bump(created, "openRequests", (await ensureOpenSeats(tx, pid, seats, userId)).length);
     return { notInWorkbook };
   }, { timeout: 600_000, maxWait: 20_000 });
 
