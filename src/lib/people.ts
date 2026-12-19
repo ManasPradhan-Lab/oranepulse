@@ -152,6 +152,19 @@ export const STAFF_STATUS = {
   EXITED: { label: "Exited", loz: "todo" },
 } as const;
 export type StaffStatus = keyof typeof STAFF_STATUS;
+/** Who may edit a person's master data (name, Employee ID, email, type, designation, location, joined on, weekly hours):
+ *  Admin, HR and Portfolio Manager for anyone; a Program Manager for people allocated to their program or not allocated at all.
+ *  Pay (compensation type and amount) also needs canSeePay. */
+export function canEditResource(v: Pick<Viewer, "orgRole" | "memberships">, p: Pick<Person, "allocations">): boolean {
+  if ((["ADMIN", "HR_HEAD", "HR_EXEC", "PORTFOLIO_MGR"] as Role[]).includes(v.orgRole)) return true;
+  const pgm = v.memberships.filter((m) => m.role === "PROGRAM_MGR" || m.role === "PORTFOLIO_MGR").map((m) => m.programId);
+  if (!pgm.length) return false;
+  return !p.allocations.length || p.allocations.some((a) => pgm.includes(a.programId));
+}
+/** Allocation still free for one program row: 100 minus every other program's share. */
+export const freeFor = (current: { programId: string; pct: number }[], programId: string) =>
+  Math.max(0, 100 - current.filter((a) => a.programId !== programId).reduce((s, a) => s + a.pct, 0));
+
 /** Staffing actions (release to bench, status change, resource requests): Program and Portfolio Manager, Admin, HR. */
 export const canStaff = (r: Role) => (["ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR", "HR_HEAD"] as Role[]).includes(r);
 

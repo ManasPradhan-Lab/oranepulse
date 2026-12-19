@@ -418,6 +418,9 @@ model Resource {
   statusNote   String?
   email        String?
   joinedOn     DateTime?
+  employeeId   String?           @unique // company Employee ID (HR number); the Resource ID stays the record key
+  weeklyHours  Float? // contracted hours a week
+  phone        String?
   managerId    String? // People Manager (reporting manager): may set this person's WFH, leave and attendance (Manas, 18 Dec)
   user         User?             @relation(fields: [userId], references: [id])
   manager      User?             @relation("PeopleManager", fields: [managerId], references: [id], onDelete: SetNull)
