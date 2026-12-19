@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ProgramTabs } from "@/components/delivery/ui";
 import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -41,9 +42,8 @@ export default async function MilestonePage({ params, searchParams }: { params: 
   const rows = [...m.tasks.map((t) => ({ t, home: true })), ...linked.map((t) => ({ t, home: false }))].filter(({ t }) => t.kind !== "SECTION");
   return (
     <>
-      <div className="crumbs"><Link href="/programs">Programs</Link> / <Link href={`/programs/${p.code}`}>{p.code}</Link> / <Link href={`/programs/${p.code}/milestones`}>Milestones</Link> / {m.code}</div>
-      <div className="page-head"><h1>{m.code} · {m.name}</h1>
-        <span className="actions"><Link className="btn" href={`/programs/${p.code}/milestones`}>All Milestones</Link><Link className="btn" href={`/programs/${p.code}/grid`}>Plan Grid</Link></span></div>
+      <ProgramTabs program={p} on="milestones" title={m.code} />
+      <h1>{m.code} · {m.name}</h1>
       <p className="muted">{m.stream?.name ?? "Program"}{m.module ? ` · ${m.module.code} ${m.module.name}` : ""} · {m.start ? `${formatDate(m.start)} to ` : "Due "}{formatDate(m.due) || "no date"}{m.ref ? ` · ${m.ref}` : ""}</p>
       {e && <p className="notice err">{e.slice(0, 200)}</p>}
       {saved && <p className="notice ok">{saved === "0" ? "No changes." : "Progress saved."}</p>}

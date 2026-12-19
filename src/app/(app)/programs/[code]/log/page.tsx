@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { ProgramTabs } from "@/components/delivery/ui";
 import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -21,8 +21,7 @@ export default async function ProjectLogPage({ params, searchParams }: { params:
   const rows = await projectLog([p.id], { kind: k, since: daysAgo(d), take: 1000 });
   return (
     <>
-      <div className="crumbs"><Link href="/programs">Programs</Link> / <Link href={`/programs/${p.code}`}>{p.code}</Link> / Project Log</div>
-      <div className="page-head"><h1>{p.number} · Project Log</h1></div>
+      <ProgramTabs program={p} title="Project Log" />
       <p className="muted small">Every creation, change and deletion in this program. Visible to Program Manager and above (see Settings). Cleared when the program is closed.</p>
       <form className="filters" method="get">
         <label>Type <select name="kind" defaultValue={k ?? ""}><option value="">All</option><option value="CREATE">Created</option><option value="UPDATE">Changed</option><option value="DELETE">Deleted</option></select></label>{" "}

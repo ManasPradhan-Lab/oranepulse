@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { ProgramTabs } from "@/components/delivery/ui";
 import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -31,10 +31,7 @@ export default async function GridPage({ params, searchParams }: { params: Promi
   const initial: ViewConfig = mod ? { moduleId: mod.id } : sp.stream ? { streamId: sp.stream } : ((defView?.config as ViewConfig) ?? {});
   return (
     <>
-      {/* one compact line instead of crumbs + a big heading (Manas 19 Dec: more room for the sheet) */}
-      <h1 className="crumbs tg-crumbs" title="One master task sheet; module and stream sheets are views of it.">
-        <Link href="/programs">Programs</Link> / <Link href={`/programs/${program.code}`}>{program.code}</Link> / <b>{program.number} · Plan Grid</b>
-      </h1>
+      <ProgramTabs program={program} on="tasks" hint="One master task sheet; module and stream sheets are views of it." />
       <TaskGrid
         code={program.code} rows={data.rows} streams={data.streams} milestones={data.milestones} people={data.people}
         views={views.map((v) => ({ id: v.id, name: v.name, shared: v.shared, mine: v.ownerId === user.id, config: v.config as ViewConfig }))}

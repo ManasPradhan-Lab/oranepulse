@@ -3,14 +3,12 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { formatDate } from "@/lib/dates";
-import { canOpenProgram, canImportPlan, canManageProgram, canCloneProgram, roleIn } from "@/lib/permissions";
-import { canSeeProjectLog } from "@/lib/projectLog";
-import { DeliveryLinks } from "@/components/delivery/ui";
+import { canOpenProgram } from "@/lib/permissions";
+import { ProgramTabs } from "@/components/delivery/ui";
 import { rollup, rag, pct } from "@/lib/progress";
 import { milestoneProgress, milestoneRag } from "@/lib/milestoneProgress";
 import { getSetting } from "@/lib/settings";
 import { Rag, Bar } from "@/components/Shell";
-import { ProgramMore } from "@/components/ProgramMore";
 
 export default async function ProgramPage({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<{ cloned?: string }> }) {
   const { code } = await params;
@@ -26,10 +24,6 @@ export default async function ProgramPage({ params, searchParams }: { params: Pr
     },
   });
   if (!p || !canOpenProgram(user, p.id)) notFound();
-  const role = roleIn(user, p.id);
-  const canImport = !!role && canImportPlan(role);
-  const canManage = !!role && canManageProgram(role);
-  const canLog = await canSeeProjectLog(user, p.id);
   const asOf = p.reportDate ?? new Date();
   const msMode = await getSetting(p.id, "milestone.progressSource");
   const all = p.streams.flatMap((s) => s.modules.flatMap((m) => m.tasks));
@@ -38,18 +32,8 @@ export default async function ProgramPage({ params, searchParams }: { params: Pr
 
   return (
     <>
-      <div className="page-head slim-head">
-        <h1><Link className="slim-crumb" href="/programs">Programs ›</Link> {p.number} · {p.name}
-          <small className="muted">{p.customer?.name} · {p.portfolio.name} · As of {formatDate(asOf)}</small></h1>
-        <span className="actions">
-          <Link className="btn" href={`/programs/${p.code}/grid`}>Plan Grid</Link>
-          <Link className="btn" href={`/programs/${p.code}/timeline`}>Timeline</Link>
-          <Link className="btn" href={`/programs/${p.code}/milestones`}>Milestones</Link>
-          <ProgramMore code={p.code} number={p.number} canImport={canImport} canManage={canManage} canLog={canLog} canClone={canCloneProgram(user.orgRole)} />
-        </span>
-      </div>
+      <ProgramTabs program={p} on="overview" hint={`${p.number} · ${p.name} · ${p.customer?.name ?? "No customer"} · ${p.portfolio.name} · As of ${formatDate(asOf)}`} />
       {cloned && <p className="notice ok">Cloned from {cloned.slice(0, 20)}. Check Setup and Settings, then the Plan Grid.</p>}
-      <DeliveryLinks code={p.code} programId={p.id} role={roleIn(user, p.id)!} />
 
       <div className="tiles">
         <div className="tile"><label>Overall Progress</label><b>{pct(r.actual)}</b><span>Expected {pct(r.expected)}</span></div>

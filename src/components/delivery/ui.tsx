@@ -4,14 +4,42 @@ import type { Program, Customer, Role } from "@prisma/client";
 import { formatDate } from "@/lib/dates";
 import { SECTION_LABEL, sectionVisible, settingsOf, type Section } from "@/server/delivery/context";
 import { deliveryRights, type DeliveryRights } from "@/server/delivery/rights";
+import { requireUser } from "@/lib/auth";
+import { canCloneProgram, canImportPlan, canManageProgram, roleIn } from "@/lib/permissions";
+import { canSeeProjectLog } from "@/lib/projectLog";
+import { ProgramMore } from "@/components/ProgramMore";
 
 const ORDER: Section[] = ["requirements", "dependencies", "risks", "decisions", "deliverables", "scope", "documents", "settings"];
+
+/** Every tab a program page can be on: the delivery sections plus the plan screens. */
+export type ProgramTab = Section | "overview" | "tasks" | "milestones" | "timeline";
 
 /** Sections kept under the tab row's More ▾ (Manas 19 Dec: "make a more menu put these inside that"). */
 const MORE = new Set<string>(["deliverables", "scope", "documents", "settings"]);
 
+/**
+ * Tabs in order (Manas 19 Dec): Overview, Requirements, Tasks (the Plan Grid), Milestones, Timeline, Dependencies, Risks,
+ * Decisions, then Deliverables, Scope, Documents and Settings under More ▾. Each only for roles that may open it.
+ */
+function tabsFor(code: string, may: DeliveryRights) {
+  const c = encodeURIComponent(code);
+  const plan = may.decision.view; // canView(role, "PLAN")
+  const out: { key: ProgramTab; href: string; label: string }[] = [{ key: "overview", href: `/programs/${c}`, label: "Overview" }];
+  for (const s of ORDER.filter((x) => sectionVisible(may, x))) {
+    out.push({ key: s, href: `/programs/${c}/${s}`, label: SECTION_LABEL[s] });
+    if (s === "requirements" && plan) out.push(...planTabs(c));
+  }
+  if (plan && !out.some((t) => t.key === "tasks")) out.splice(1, 0, ...planTabs(c));
+  return out;
+}
+const planTabs = (c: string) => [
+  { key: "tasks" as const, href: `/programs/${c}/grid`, label: "Tasks" },
+  { key: "milestones" as const, href: `/programs/${c}/milestones`, label: "Milestones" },
+  { key: "timeline" as const, href: `/programs/${c}/timeline`, label: "Timeline" },
+];
+
 /** The tab row: main tabs, then a More ▾ menu for the rest. A page under More shows its name on the menu button. */
-function TabRow({ code, may, on, label }: { code: string; may: DeliveryRights; on?: string; label?: string }) {
+function TabRow({ code, may, on, label }: { code: string; may: DeliveryRights; on?: ProgramTab; label?: string }) {
   const tabs = tabsFor(code, may);
   const main = tabs.filter((t) => !MORE.has(t.key));
   const more = tabs.filter((t) => MORE.has(t.key));
@@ -33,33 +61,40 @@ function TabRow({ code, may, on, label }: { code: string; may: DeliveryRights; o
   );
 }
 
-/** Section tabs in order, with Tasks (the Plan Grid) right after Requirements (Manas 19 Dec: "put task tab also here"). */
-function tabsFor(code: string, may: DeliveryRights) {
-  const c = encodeURIComponent(code);
-  const out: { key: Section | "tasks"; href: string; label: string }[] = [];
-  for (const s of ORDER.filter((x) => sectionVisible(may, x))) {
-    out.push({ key: s, href: `/programs/${c}/${s}`, label: SECTION_LABEL[s] });
-    if (s === "requirements" && may.decision.view) out.push({ key: "tasks", href: `/programs/${c}/grid`, label: "Tasks" });
-  }
-  if (may.decision.view && !out.some((t) => t.key === "tasks")) out.unshift({ key: "tasks", href: `/programs/${c}/grid`, label: "Tasks" });
-  return out;
-}
+const TAB_TITLE: Record<string, string> = { overview: "Overview", tasks: "Plan Grid", milestones: "Milestones", timeline: "Timeline" };
 
 /**
- * The slim program header (Manas 19 Dec, "make it slim across"): program code, the section tabs (the active tab is the
- * page title), an optional info hint and the page's actions, all on one line.
+ * The one program header on every program page (Manas 19 Dec: "make top navigation bar consistent in every tab"):
+ * program number and code, the tab row with the active tab, an optional sub-page title and ⓘ hint, then the page's own
+ * buttons and the Manage ▾ menu on the right, all on one slim line.
  */
-export function ProgramTabs({ program, may, on, actions, hint }: { program: Pick<Program, "code" | "number" | "name">; may: DeliveryRights; on: Section; actions?: React.ReactNode; hint?: string }) {
+export async function ProgramTabs({ program, may, on, title, actions, hint }: {
+  program: Pick<Program, "id" | "code" | "number" | "name">; may?: DeliveryRights; on?: ProgramTab; title?: React.ReactNode; actions?: React.ReactNode; hint?: string;
+}) {
+  const user = await requireUser();
+  const role = roleIn(user, program.id);
+  const rights = may ?? (role ? deliveryRights(role, await settingsOf(program.id)) : null);
+  const canImport = !!role && canImportPlan(role);
+  const canManage = !!role && canManageProgram(role);
+  const canLog = await canSeeProjectLog(user, program.id);
+  const canClone = canCloneProgram(user.orgRole);
+  const label = on ? (TAB_TITLE[on] ?? SECTION_LABEL[on as Section]) : "";
   return (
     <div className="phead">
-      <h1 className="sr-only">{SECTION_LABEL[on]} · {program.code}</h1>
-      <Link className="phead-prog" href={`/programs/${program.code}`} title={`${program.number} · ${program.name}: overview`}>{program.code}</Link>
-      <TabRow code={program.code} may={may} on={on} label={`${program.code} sections`} />
+      <h1 className="sr-only">{typeof title === "string" ? title : label} · {program.code}</h1>
+      <span className="phead-prog" title={`${program.number} · ${program.name}`}>{program.number} · {program.code}</span>
+      {rights && <TabRow code={program.code} may={rights} on={on} label={`${program.code} sections`} />}
+      {title && <span className="phead-title">› {title}</span>}
       {hint && <span className="phead-hint" title={hint} aria-label={hint}>ⓘ</span>}
-      {actions && <span className="phead-actions">{actions}</span>}
+      <span className="phead-actions">
+        {actions}
+        <ProgramMore code={program.code} number={program.number} canImport={canImport} canManage={canManage} canLog={canLog} canClone={canClone} />
+      </span>
     </div>
   );
 }
+/** Same header, by its descriptive name. */
+export const ProgramHeader = ProgramTabs;
 
 /** The delivery tabs on the program overview (only the sections the role may open). */
 export async function DeliveryLinks({ code, programId, role }: { code: string; programId: string; role: Role }) {

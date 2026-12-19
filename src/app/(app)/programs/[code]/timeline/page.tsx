@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { ProgramTabs } from "@/components/delivery/ui";
 import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -22,8 +22,7 @@ export default async function TimelinePage({ params, searchParams }: { params: P
   const streamOfMod = mod ? data.streams.find((s) => s.modules.some((m) => m.id === mod.id))?.id : undefined;
   return (
     <>
-      <div className="crumbs"><Link href="/programs">Programs</Link> / <Link href={`/programs/${program.code}`}>{program.code}</Link> / Timeline</div>
-      <div className="page-head"><h1>{program.number} · Timeline</h1><span className="muted small">Planned vs actual, from the Plan Grid. Click a module to open its tasks.</span></div>
+      <ProgramTabs program={program} on="timeline" hint="Planned vs actual, from the Plan Grid. Click a module to open its tasks." />
       <Timeline code={program.code} rows={data.rows} streams={data.streams} milestones={data.milestones} asOf={isoDate(program.reportDate ?? new Date())}
         initialModule={mod?.id} initialStream={streamOfMod ?? sp.stream} />
     </>
