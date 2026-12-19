@@ -208,7 +208,7 @@ export function TaskGrid(p: Props) {
       const res = cellPatch(row, col.key, "", col.type); if ("patch" in res) patches.push({ id: row.id, patch: res.patch });
     }
     applyPatches(merge(patches));
-    if (skipped) setMsg({ text: `${skipped} cell(s) could not be cleared (read-only or task names).` });
+    if (skipped) setMsg({ text: `${skipped} cell(s) could not be cleared (read-only or task names). To delete the row, press Shift+Delete or click its row number and press Delete.` });
   };
 
   const paste = (text: string) => {
@@ -352,17 +352,28 @@ export function TaskGrid(p: Props) {
     structVer.current++; bump();
   };
 
-  const deleteRows = () => {
+  // Deleting rows (Manas 19 Dec: "should be easy"): Shift+Delete, Delete on whole rows picked by their row numbers,
+  // the Delete Rows button or the right-click menu. Rows not saved yet go without asking; saved rows ask once.
+  const deleteRows = (only?: GridRow[]) => {
     if (structureBlocked()) return;
-    const { r0, r1 } = range(); const sel_ = view.slice(r0, r1 + 1).filter((r) => !isBlank(r));
-    if (!sel_.length) return;
-    if (!window.confirm(`Delete ${sel_.length} row(s)? ${sel_.slice(0, 3).map((r) => r.ref ?? r.title).join(", ")}${sel_.length > 3 ? "…" : ""}\nSubtasks move up a level. This is saved when you press Save.`)) return;
+    const { r0, r1 } = range(); const sel_ = (only ?? view.slice(r0, r1 + 1)).filter((r) => !isBlank(r));
+    if (!sel_.length) { setMsg({ text: "Select the rows to delete: click a row number, Shift+click another to select several.", bad: true }); return; }
+    const saved = sel_.filter((r) => !created.has(r.id));
+    if (saved.length && !window.confirm(`Delete ${sel_.length} row(s)? ${sel_.slice(0, 3).map((r) => r.ref ?? (r.title || "new row")).join(", ")}${sel_.length > 3 ? "…" : ""}\nTheir subtasks move up a level.`)) return;
     const ids = new Set(sel_.map((r) => r.id));
     setRows((rs) => rs.filter((r) => !ids.has(r.id)).map((r) => (r.parentId && ids.has(r.parentId) ? { ...r, parentId: rs.find((x) => x.id === r.parentId)?.parentId ?? null, depth: Math.max(0, r.depth - 1) } : r)));
     setDeleted((d) => [...d, ...sel_.filter((r) => !created.has(r.id))]);
     setCreated((s) => { const n = new Set(s); ids.forEach((i) => n.delete(i)); return n; });
-    setAnchor(null);
+    setAnchor(null); setSel((x) => ({ r: Math.min(r0, Math.max(0, view.length - 1 - sel_.length)), c: x.c }));
+    setMsg({ text: `Deleted ${sel_.length} row(s).` });
     structVer.current++; bump();
+  };
+  /** Whole rows are selected (row numbers clicked): Delete then deletes the rows instead of clearing cells. */
+  const wholeRows = () => { const { c0, c1 } = range(); return c0 === 0 && c1 === cols.length - 1 && cols.length > 1; };
+  const pickRows = (ri: number, extend: boolean) => {
+    if (edit) { if (!commitText(edit.pos, edit.text)) return; closing.current = true; setEdit(null); }
+    const from = extend ? (anchor ?? sel).r : ri;
+    setAnchor({ r: from, c: 0 }); setSel({ r: ri, c: cols.length - 1 }); box.current?.focus();
   };
 
   // ---- save: on Save / Ctrl+S, and by itself a moment after the last change (auto = true)
@@ -487,7 +498,7 @@ export function TaskGrid(p: Props) {
       case "F2": e.preventDefault(); startEdit(); return;
       case "Delete": case "Backspace":
         e.preventDefault();
-        if (e.shiftKey) deleteRows(); else clearSel();
+        if (e.shiftKey || wholeRows()) deleteRows(); else clearSel();
         return;
       case "Escape": setAnchor(null); return;
     }
@@ -711,6 +722,7 @@ export function TaskGrid(p: Props) {
             <option value="">+ Task for Milestone…</option>{msChoices.map((m) => <option key={m.id} value={m.id}>{msLabel(m)}</option>)}
           </select>)}
         {p.canStructure && <><button className="btn sm" onClick={() => addRow()} title="Ctrl/Cmd+Enter">+ Row</button><button className="btn sm" onClick={() => addRow(true)}>+ Section</button>
+          <button className="btn sm danger" onClick={() => deleteRows()} title="Delete the selected rows (Shift+Delete)">Delete Rows</button>
           <button className="btn sm" onClick={() => indent(-1)} title="Alt+Shift+←">⇤</button><button className="btn sm" onClick={() => indent(1)} title="Alt+Shift+→">⇥</button></>}
         <button className="btn sm" onClick={discard} disabled={!pending || saving}>Discard</button>
         <button className="btn primary sm" onClick={() => save()} disabled={!pending || saving} title="Ctrl/Cmd+S. Changes also save on their own a moment after you stop typing.">{saving ? "Saving…" : `Save${pending ? ` (${pending})` : ""}`}</button>
@@ -737,7 +749,8 @@ export function TaskGrid(p: Props) {
             return (
               <div key={r.id} role="row" aria-rowindex={ri + 1} className={`tg-row ${r.kind === "SECTION" ? "sec" : ""} ${errors[r.id] ? "err" : ""} ${isNew ? "new" : ""} ${blank ? "blank" : ""}`}
                 style={{ top: ri * ROW_H, gridTemplateColumns: tmpl }} title={errors[r.id]}>
-                <div className="tg-num" onContextMenu={(e) => openMenu(e, ri, r)}>{ri + 1}</div>
+                <div className="tg-num" title="Click to select the row, Shift+click to select several; then Delete removes them"
+                  onMouseDown={(e) => { e.preventDefault(); pickRows(ri, e.shiftKey); }} onContextMenu={(e) => { if (!(ri >= r0 && ri <= r1)) pickRows(ri, false); openMenu(e, ri, r); }}>{ri + 1}</div>
                 {cols.map((c, ci) => {
                   const on = ri >= r0 && ri <= r1 && ci >= c0 && ci <= c1; const active = ri === sel.r && ci === sel.c;
                   const isEdit = edit && edit.pos.r === ri && edit.pos.c === ci;
@@ -801,6 +814,10 @@ export function TaskGrid(p: Props) {
               <button role="menuitem" disabled={!!why} title={why} onClick={() => go("blocker")}>Add Dependency (Waiting On)…</button>
               <button role="menuitem" disabled={!!why} title={why} onClick={() => go("blocks")}>Holds Up Another Task…</button>
               <button role="menuitem" disabled={!!why} title={why} onClick={() => go("link")}>Link to Another Place…</button>
+              {p.canStructure && !isBlank(r) && <><hr /><button role="menuitem" className="danger" onClick={() => {
+                setMenu(null); const { r0, r1 } = range(); const i = view.indexOf(r);
+                deleteRows(i >= r0 && i <= r1 ? undefined : [r]);
+              }}>{(() => { const { r0, r1 } = range(); const i = view.indexOf(r); const n = i >= r0 && i <= r1 ? view.slice(r0, r1 + 1).filter((x) => !isBlank(x)).length : 1; return n > 1 ? `Delete ${n} Rows` : "Delete Row"; })()} <span className="muted small">Shift+Delete</span></button></>}
             </>);
           })()}
         </div>
@@ -829,7 +846,7 @@ export function TaskGrid(p: Props) {
       <p className="small muted tg-help">
         Type in the blank rows at the bottom to add tasks · Owner, MS and Status are pick lists: type to filter, ↑/↓ and Enter to choose · Changes save on their own ·
         Enter edit/next · Shift+Enter open task · Tab next cell · Shift+arrows select · Ctrl/Cmd+C/V copy and paste with Excel · Drag the corner square or Ctrl/Cmd+D to fill down ·
-        Delete clears · Shift+Delete deletes rows · Right-click for dependencies and links · Ctrl/Cmd+Enter new row · Alt+Shift+→/← indent · Dates: DDMM.
+        Delete clears · Click row numbers (Shift+click for several) then Delete, or Shift+Delete, to delete rows · Right-click for dependencies and links · Ctrl/Cmd+Enter new row · Alt+Shift+→/← indent · Dates: DDMM.
       </p>
     </div>
   );
