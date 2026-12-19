@@ -4,6 +4,7 @@
 // right-click menu, keyboard (arrows, Enter, Space for preview, Ctrl/Cmd+P to print) and printing from the list.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { tagHref } from "@/lib/tags";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive, ArrowDown, ArrowUp, Download, ExternalLink, File, FileImage, FileSpreadsheet, FileText, Folder, FolderLock,
@@ -271,6 +272,7 @@ export default function DocExplorer({ items, emptyText, search }: { items: Explo
                   </span>
                   <span className="xp-tile-name">{it.name}</span>
                   <span className="xp-tile-sub">{it.kind === "folder" ? `${it.count ?? 0} files` : [ext(it.fileName).toUpperCase(), fmtSize(it.size)].filter(Boolean).join(" · ")}</span>
+                  {!!it.tags?.length && <span className="xp-tile-tags" title={it.tags.map((t) => "#" + t).join(" ")}>{it.tags.map((t) => "#" + t).join(" ")}</span>}
                 </a>
               ))}
             </div>
@@ -298,7 +300,7 @@ export default function DocExplorer({ items, emptyText, search }: { items: Explo
                     <td className="c-mod">{fmtDate(it.updated)}</td>
                     <td className="c-by">{it.by}</td>
                     <td className="num c-size">{it.kind === "folder" ? `${it.count ?? 0} files` : fmtSize(it.size)}</td>
-                    {showTags && <td>{it.tags?.map((t) => <span key={t} className="loz xp-tag">{t}</span>)}</td>}
+                    {showTags && <td className="xp-tags"><TagLinks tags={it.tags} /></td>}
                   </tr>
                 ))}
               </tbody>
@@ -332,7 +334,7 @@ export default function DocExplorer({ items, emptyText, search }: { items: Explo
                 {(sel.tags?.length || sel.meta?.length) ? (
                   <div className="xp-pane-meta small">
                     {sel.meta?.map((m) => <div key={m.label}><span className="muted">{m.label}</span> {m.value}</div>)}
-                    {!!sel.tags?.length && <div>{sel.tags.map((t) => <span key={t} className="loz xp-tag">{t}</span>)}</div>}
+                    {!!sel.tags?.length && <div className="xp-tags"><span className="muted">Tags</span> <TagLinks tags={sel.tags} /></div>}
                   </div>
                 ) : null}
                 {sel.kind === "doc" && sel.versionId && sel.preview
@@ -368,4 +370,10 @@ export default function DocExplorer({ items, emptyText, search }: { items: Explo
       )}
     </div>
   );
+}
+
+/** Tag chips that open the tag search; a click on one doesn't select or open the row. */
+function TagLinks({ tags }: { tags?: string[] }) {
+  if (!tags?.length) return null;
+  return <>{tags.map((t) => <Link key={t} className="tag xp-tag" href={tagHref(t)} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>#{t}</Link>)}</>;
 }
