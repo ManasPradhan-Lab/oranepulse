@@ -11,6 +11,8 @@ import { getAiSettings, keyStatus, MODELS, RECORD_TYPES, TYPE_LABEL } from "@/se
 import { pushConfigured } from "@/lib/push";
 import { formatRef, REF_CODES, REF_WIDTH } from "@/lib/refs";
 import { moveSequence, saveProjectType } from "@/server/admin/numbering";
+import { ContactsGrid } from "@/components/admin/ContactsGrid";
+import type { ContactRow } from "@/lib/contacts";
 import "@/styles/m6.css";
 
 export const metadata = { title: "Admin · Orane Pulse" };
@@ -24,7 +26,10 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const user = await requireUser();
   if (!canView(user.orgRole, "ADMIN")) redirect("/");
   const editor = canEdit(user.orgRole, "ADMIN");
-  const tabs = [["users", "Users"], ["permissions", "Permission Matrix"], ["settings", "Settings"], ["ai", "AI Assistant"], ["numbering", "Numbering"], ["system", "System"], ["audit", "Audit Log"]] as const;
+  // Resource Contacts (email, phone, passwords) is for Admin only, not for roles that can only view Admin.
+  const isAdmin = editor && user.orgRole === "ADMIN";
+  const allTabs = [["users", "Users"], ["contacts", "Resource Contacts"], ["permissions", "Permission Matrix"], ["settings", "Settings"], ["ai", "AI Assistant"], ["numbering", "Numbering"], ["system", "System"], ["audit", "Audit Log"]] as const;
+  const tabs = allTabs.filter(([k]) => k !== "contacts" || isAdmin);
   const tab = tabs.some(([k]) => k === sp.tab) ? sp.tab! : "users";
   const programs = await db.program.findMany({ select: { id: true, code: true, number: true, name: true }, orderBy: { number: "asc" } });
 
@@ -108,6 +113,20 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         )}
       </>
     );
+  } else if (tab === "contacts") {
+    const [resources, loose] = await Promise.all([
+      db.resource.findMany({ include: { user: { select: { id: true, email: true, orgRole: true, active: true, passwordHash: true } } }, orderBy: { name: "asc" } }),
+      db.user.findMany({ where: { resource: null }, select: { id: true, name: true, email: true, title: true, orgRole: true, active: true, passwordHash: true }, orderBy: { name: "asc" } }),
+    ]);
+    // Only "is a password set" leaves the server, never the hash.
+    const rows: ContactRow[] = [
+      ...resources.map((r) => ({
+        key: `r:${r.id}`, name: r.name, designation: r.designation ?? "", status: r.status, email: r.user?.email ?? r.email ?? "", phone: r.phone ?? "",
+        account: r.user ? { userId: r.user.id, role: r.user.orgRole, active: r.user.active, hasPassword: !!r.user.passwordHash } : null,
+      })),
+      ...loose.map((u) => ({ key: `u:${u.id}`, name: u.name, designation: u.title ?? "", status: "", email: u.email, phone: "", account: { userId: u.id, role: u.orgRole, active: u.active, hasPassword: !!u.passwordHash } })),
+    ].sort((a, b) => a.name.localeCompare(b.name));
+    body = <ContactsGrid rows={rows} selfUserId={user.id} roles={ALL_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r], customer: isCustomer(r) }))} />;
   } else if (tab === "permissions") {
     const preview = ALL_ROLES.find((r) => r === sp.role);
     body = (

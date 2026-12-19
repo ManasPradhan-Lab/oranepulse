@@ -52,3 +52,15 @@
   .app { display: block; } .page { padding: 0; }
   .widget { border: 0; padding: 0; }
 }
+
+/* Admin › Resource Contacts grid */
+.cg-table td.cg-cell { padding: 0; position: relative; }
+.cg-table td.cg-cell input { width: 100%; font: inherit; color: var(--text); background: transparent; border: 1px solid transparent; padding: 6px 8px; border-radius: 0; }
+.cg-table td.cg-cell input:hover { border-color: var(--border); }
+.cg-table td.cg-cell input:focus { outline: 2px solid var(--link); outline-offset: -2px; background: var(--surface); }
+.cg-table td.cg-cell.dirty::after { content: ""; position: absolute; top: 0; right: 0; border: 4px solid transparent; border-top-color: var(--a); border-right-color: var(--a); pointer-events: none; }
+.cg-table td.cg-cell.bad input { border-color: var(--r); }
+.cg-err { color: var(--r); font-size: 11px; padding: 0 8px 4px; }
+.cg-overlay { position: fixed; inset: 0; background: rgba(9, 30, 66, .45); display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh; z-index: 60; }
+.cg-panel { width: min(520px, 94vw); margin: 0; }
+.cg-pw { font-size: 14px; padding: 2px 6px; border: 1px solid var(--border); user-select: all; }
