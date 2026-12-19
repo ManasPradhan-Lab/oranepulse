@@ -7,6 +7,7 @@ export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
     changes: [
+      "Sign-in is one full-page screen: Orane logo and plan artwork on the left, and one form on the right with Password, Send OTP and Sign In with OTP together (no separate Email Code tab). Enter uses the password if typed, otherwise the code. Reset Password and Request Access use the same layout. Every new user (Add User, Add Users grid, Team grid, Resource Contacts, approved access requests) is active at once and can sign in by OTP; a password is optional.",
       "My Profile (click your name in the top bar): change your own photo, phone and location, and set today's status (In Office, Work From Home, Onsite; Apply Leave opens a leave request). Email stays the sign-in and only Admin changes it. Admin can open anyone's profile from their resource page (Photo and Status). Logged.",
       "Resource Edit Details: choosing Type Contractor asks for the Contractor Company, picked from the new Admin › Masters › Contractor Companies list (starts with Dyotis and Saltoris). Contractor is locked in Resource Types.",
       "Attendance Applicable (yes/no) on each resource: people set to No are left out of the Attendance Register and its export, Who's Out, Team Today counts and the attendance part of their Discipline score.",
