@@ -9,6 +9,8 @@ import { formatDate } from "@/lib/dates";
 import { SubmitButton } from "@/components/SubmitButton";
 import { closeProgram, saveProgramDetails, saveSettings } from "@/server/programs/actions";
 import { DateInput } from "@/components/DateInput";
+import { MasterSelect } from "@/components/masters/MasterSelect";
+import { getOptions } from "@/server/masters/options";
 
 export const metadata = { title: "Program Settings · Orane Pulse" };
 
@@ -23,10 +25,11 @@ export default async function ProgramSettings({ params, searchParams }: { params
   const settings = await allSettings(p.id);
   const modules = [...new Set(settings.map((s) => s.def.module))];
   const [portfolios, customers, customer] = await Promise.all([
-    db.portfolio.findMany({ orderBy: { name: "asc" } }),
-    db.customer.findMany({ orderBy: { name: "asc" }, select: { name: true } }),
+    db.portfolio.findMany({ where: { OR: [{ active: true }, { id: p.portfolioId }] }, orderBy: [{ sort: "asc" }, { name: "asc" }] }),
+    db.customer.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { name: true } }),
     p.customerId ? db.customer.findUnique({ where: { id: p.customerId }, select: { name: true } }) : null,
   ]);
+  const currencies = await getOptions("currency");
   return (
     <>
       <div className="crumbs"><Link href="/programs">Programs</Link> / <Link href={`/programs/${p.code}`}>{p.code}</Link> / Settings</div>
@@ -45,7 +48,7 @@ export default async function ProgramSettings({ params, searchParams }: { params
           <label><span>Portfolio</span><select name="portfolioId" defaultValue={p.portfolioId}>{portfolios.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
           <label><span>Customer</span><input name="customer" list="customers" defaultValue={customer?.name ?? ""} placeholder="Type a name or pick one" /></label>
           <datalist id="customers">{customers.map((c) => <option key={c.name} value={c.name} />)}</datalist>
-          <label><span>Currency</span><input name="currency" defaultValue={p.currency} maxLength={3} /></label>
+          <label><span>Currency</span><MasterSelect name="currency" options={currencies} current={p.currency} blank="" /></label>
           <DateInput name="start" label="Start " defaultValue={p.start?.toISOString()} />
           <DateInput name="end" label="End " defaultValue={p.end?.toISOString()} />
         </div>

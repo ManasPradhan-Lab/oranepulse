@@ -7,7 +7,8 @@ import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { nextRef } from "@/lib/refs";
 import { roleIn } from "@/lib/permissions";
-import { addDaysIso, canTsAction, isoDay, TS_ACTIONS, TS_CATEGORIES, tsNext, utcDate, weekStart, type TsAction, type TsStatus } from "@/lib/people";
+import { getOptions } from "@/server/masters/options";
+import { addDaysIso, canTsAction, isoDay, TS_ACTIONS, tsNext, utcDate, weekStart, type TsAction, type TsStatus } from "@/lib/people";
 import { todayIso } from "@/server/people/context";
 import { assignedTo } from "@/lib/assignees";
 
@@ -30,12 +31,13 @@ export async function startTimesheet(form: FormData) {
     orderBy: { plannedEnd: "asc" }, take: 6,
   });
   const perDay = Math.round(((8 * alloc) / 100 / Math.max(1, tasks.length)) * 2) / 2;
+  const firstCat = tasks.length ? null : (await getOptions("tsCategory"))[0] ?? null;
   const id = await db.$transaction(async (tx) => {
     const ref = await nextRef(tx, programId, "TS");
     const s = await tx.timesheet.create({ data: { ref, resourceId: res!.id, programId, weekStart: utcDate(wk) } });
     const lines = tasks.length
       ? tasks.map((t, i) => ({ timesheetId: s.id, taskId: t.id, hours: [perDay, perDay, perDay, perDay, perDay, 0], sortOrder: i }))
-      : [{ timesheetId: s.id, category: TS_CATEGORIES[0], hours: [0, 0, 0, 0, 0, 0], sortOrder: 0 }];
+      : [{ timesheetId: s.id, category: firstCat, hours: [0, 0, 0, 0, 0, 0], sortOrder: 0 }];
     await tx.timesheetLine.createMany({ data: lines });
     await tx.timesheetLog.create({ data: { timesheetId: s.id, byName: "Pulse", action: "CREATED", comment: `Draft from ${tasks.length} planned task(s) at ${alloc}%` } });
     return s.id;
@@ -60,7 +62,7 @@ export async function saveTimesheet(form: FormData) {
   }
   const add = String(form.get("add") || "");
   if (add) {
-    const isCat = TS_CATEGORIES.includes(add);
+    const isCat = (await getOptions("tsCategory")).includes(add);
     const task = isCat ? null : await db.task.findFirst({ where: { id: add, module: { stream: { programId: s.programId } } } });
     if (isCat || task) await db.timesheetLine.create({ data: { timesheetId: id, category: isCat ? add : null, taskId: task?.id ?? null, hours: [0, 0, 0, 0, 0, 0], sortOrder: s.lines.length } });
   }

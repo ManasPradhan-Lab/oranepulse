@@ -7,6 +7,7 @@ import { canCreateMeeting } from "@/server/meetings/access";
 import { inviteCandidates } from "@/server/meetings/queries";
 import { railData } from "@/server/meetings/page-data";
 import { createMeeting } from "@/server/meetings/actions";
+import { getOptions } from "@/server/masters/options";
 
 export const metadata = { title: "New Meeting · Orane Pulse" };
 
@@ -36,7 +37,7 @@ export default async function NewMeetingPage({ searchParams }: { searchParams: P
         <section className="widget">
           <header>Details</header>
           {e && <p className="err">{e}</p>}
-          <MeetingForm action={createMeeting} programId={programId} streams={streams} modules={uniqModules} people={(await inviteCandidates(programId)).filter((u) => u.id !== user.id)} submit="Create Meeting" />
+          <MeetingForm action={createMeeting} programId={programId} categories={await getOptions(programId ? "meetingProgram" : "meetingGeneral")} streams={streams} modules={uniqModules} people={(await inviteCandidates(programId)).filter((u) => u.id !== user.id)} submit="Create Meeting" />
         </section>
       )}
     </>

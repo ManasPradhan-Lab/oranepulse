@@ -44,6 +44,7 @@ export const NAV: NavItem[] = [
   { id: "pnl", label: "P&L", href: "/pnl", roles: ["CEO", "CFO", "ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR"], ready: true },
   { id: "reports", label: "Reports", href: "/reports", roles: ["CEO", "CFO", "ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR", "DELIVERY_MGR", "MODULE_LEAD"], ready: true },
   { id: "access", label: "Access Requests", href: "/admin/access", roles: ["ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR"], ready: true },
+  { id: "masters", label: "Masters", href: "/masters", roles: ["CEO", "CFO", "ADMIN", "PORTFOLIO_MGR"], ready: true },
   { id: "admin", label: "Admin", href: "/admin", area: "ADMIN", ready: true },
 ];
 

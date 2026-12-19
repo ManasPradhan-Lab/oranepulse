@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Activity, AlertTriangle, BarChart3, Briefcase, CalendarCheck, CalendarDays, CheckSquare, Clock, FileCheck2, FileText,
+  Activity, AlertTriangle, BarChart3, Briefcase, CalendarCheck, CalendarDays, CheckSquare, Clock, Database, FileCheck2, FileText,
   FolderKanban, GitPullRequestArrow, Hourglass, KeyRound, LayoutDashboard, Link2, ListChecks, type LucideIcon, Package,
   PieChart, Scale, Settings, ShieldCheck, Ticket, UserCog, Users,
 } from "lucide-react";
@@ -15,7 +15,7 @@ const ICON: Record<string, LucideIcon> = {
   requirements: FileCheck2, waiting: Hourglass, dependencies: Link2, risks: AlertTriangle, decisions: Scale,
   deliverables: Package, meetings: CalendarDays, documents: FileText, tickets: Ticket, crs: GitPullRequestArrow,
   resources: Users, attendance: CalendarCheck, timesheets: Clock, hr: Briefcase, vault: KeyRound, pnl: PieChart,
-  reports: BarChart3, access: ShieldCheck, admin: Settings, people: UserCog, log: ListChecks,
+  reports: BarChart3, access: ShieldCheck, admin: Settings, masters: Database, people: UserCog, log: ListChecks,
 };
 
 export function NavLinks({ items }: { items: NavLinkItem[] }) {

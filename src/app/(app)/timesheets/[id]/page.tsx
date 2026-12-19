@@ -5,11 +5,12 @@ import { db } from "@/lib/db";
 import { formatDate } from "@/lib/dates";
 import { roleIn } from "@/lib/permissions";
 import {
-  addDaysIso, billableHours, canSeePay, canTsAction, isoDay, lineHours, sheetHours, TS_ACTIONS, TS_CATEGORIES, TS_DAYS, TS_LABEL, tsActionLabel,
+  addDaysIso, billableHours, canSeePay, canTsAction, isoDay, lineHours, sheetHours, TS_ACTIONS, TS_DAYS, TS_LABEL, tsActionLabel,
   tsWarnings, utcDate, type TsStatus,
 } from "@/lib/people";
 import { saveTimesheet, timesheetAction } from "@/server/timesheets/actions";
 import { assignedTo } from "@/lib/assignees";
+import { getOptions } from "@/server/masters/options";
 
 export default async function TimesheetPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ e?: string; ok?: string }> }) {
   const { id } = await params;
@@ -62,7 +63,7 @@ export default async function TimesheetPage({ params, searchParams }: { params: 
           </table>
           {edit && (
             <div className="form-row" style={{ marginTop: 10 }}>
-              <select name="add" defaultValue=""><option value="">Add a Line…</option><optgroup label="My Open Tasks">{openTasks.map((t) => <option key={t.id} value={t.id}>{t.ref} {t.title.slice(0, 60)}</option>)}</optgroup><optgroup label="Categories">{TS_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</optgroup></select>
+              <select name="add" defaultValue=""><option value="">Add a Line…</option><optgroup label="My Open Tasks">{openTasks.map((t) => <option key={t.id} value={t.id}>{t.ref} {t.title.slice(0, 60)}</option>)}</optgroup><optgroup label="Categories">{(await getOptions("tsCategory")).map((c) => <option key={c}>{c}</option>)}</optgroup></select>
               <button className="btn">Save</button>
               <button className="btn primary" name="submit" value="1">Submit to Program Manager</button>
             </div>

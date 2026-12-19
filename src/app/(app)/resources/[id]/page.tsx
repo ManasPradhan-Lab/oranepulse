@@ -12,6 +12,8 @@ import { asPerson, loadViewer, settingsFor, todayIso } from "@/server/people/con
 import { performanceOf } from "@/server/people/performance";
 import { releaseFromProgram, saveResourceDetails, setAllocation, setManager, setStaffStatus } from "@/server/people/actions";
 import { DateInput } from "@/components/DateInput";
+import { MasterSelect } from "@/components/masters/MasterSelect";
+import { getOptionsMap } from "@/server/masters/options";
 
 const pctTxt = (x: number | null) => (x == null ? "No Data" : `${Math.round(x * 100)}%`);
 const initials = (n: string) => n.split(" ").filter(Boolean).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
@@ -47,6 +49,7 @@ export default async function ResourcePage({ params, searchParams }: { params: P
   const seePay = canSeePay(user.orgRole);
   const mayEdit = canEditResource(v, person);
   const editing = mayEdit && sp.edit === "1";
+  const opts = editing ? await getOptionsMap(["resourceType", "designation", "location"]) : { resourceType: [], designation: [], location: [] };
   const staffRoles = [user.orgRole, ...user.memberships.map((m) => m.role)];
   const mayStaff = staffRoles.some(canStaff);
   const myStaffProgs = !mayStaff ? [] : ["ADMIN", "PORTFOLIO_MGR", "HR_HEAD"].includes(user.orgRole)
@@ -152,9 +155,9 @@ export default async function ResourcePage({ params, searchParams }: { params: P
           </div>
           <h3>Work</h3>
           <div className="grid2">
-            <label>Type <input name="resourceType" defaultValue={r.resourceType ?? ""} list="rp-types" placeholder="Regular, Contractor…" /></label>
-            <label>Designation <input name="designation" defaultValue={r.designation ?? ""} maxLength={120} /></label>
-            <label>Location <input name="location" defaultValue={r.location ?? ""} list="rp-locs" placeholder="Office, Client Site…" /></label>
+            <label>Type <MasterSelect name="resourceType" options={opts.resourceType} current={r.resourceType} blank="Not set" /></label>
+            <label>Designation <MasterSelect name="designation" options={opts.designation} current={r.designation} blank="Not set" /></label>
+            <label>Location <MasterSelect name="location" options={opts.location} current={r.location} blank="Not set" /></label>
             <div className="fld"><DateInput name="joinedOn" label="Joined On" defaultValue={r.joinedOn} /></div>
             <label>Weekly Hours <input name="weeklyHours" type="number" min={0} max={80} step={0.5} defaultValue={r.weeklyHours ?? ""} placeholder="40" /></label>
           </div>
@@ -169,8 +172,6 @@ export default async function ResourcePage({ params, searchParams }: { params: P
               </div>
             </>
           )}
-          <datalist id="rp-types">{["Regular", "Contractor", "Intern", "Shared"].map((x) => <option key={x} value={x} />)}</datalist>
-          <datalist id="rp-locs">{["Office", "Client Site", "Remote"].map((x) => <option key={x} value={x} />)}</datalist>
           <div className="form-row rp-actions">
             <button className="btn primary">Save Details</button>
             <Link className="btn" href={href("profile")}>Cancel</Link>

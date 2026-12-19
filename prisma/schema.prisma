@@ -97,6 +97,9 @@ model Portfolio {
   id       String    @id
   name     String
   industry String?
+  /// Masters: a retired portfolio keeps its programs but is no longer offered for new ones.
+  active   Boolean   @default(true)
+  sort     Int       @default(0)
   programs Program[]
 }
 
@@ -104,6 +107,8 @@ model Customer {
   id       String    @id
   name     String
   short    String?
+  /// Masters: a retired customer keeps its programs but is no longer offered for new ones.
+  active   Boolean   @default(true)
   programs Program[]
   users    User[]
 }
@@ -1477,4 +1482,19 @@ model GridViewDefault {
   viewId    String
 
   @@id([userId, programId])
+}
+
+/// Masters (Admin > Masters): the values of an editable dropdown list, such as Designations or Locations.
+/// list = a key from src/lib/masters.ts. Records keep the label as text, so renaming a value renames it on every record too.
+model MasterValue {
+  id        String   @id @default(cuid())
+  list      String
+  label     String
+  sort      Int      @default(0)
+  active    Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+  updatedBy String?
+
+  @@unique([list, label])
+  @@index([list, sort])
 }

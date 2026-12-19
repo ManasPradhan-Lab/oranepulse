@@ -6,6 +6,8 @@ import { db } from "@/lib/db";
 import { canCreateProgram } from "@/lib/permissions";
 import { DateInput } from "@/components/DateInput";
 import { SubmitButton } from "@/components/SubmitButton";
+import { MasterSelect } from "@/components/masters/MasterSelect";
+import { getOptions } from "@/server/masters/options";
 import { createProgram } from "@/server/programs/actions";
 
 export const metadata = { title: "New Program · Orane Pulse" };
@@ -16,9 +18,10 @@ export default async function NewProgram({ searchParams }: { searchParams: Promi
   const { e, name = "", code = "", customer = "" } = await searchParams;
   const [types, portfolios, customers] = await Promise.all([
     db.projectType.findMany({ orderBy: { digit: "asc" } }),
-    db.portfolio.findMany({ orderBy: { name: "asc" } }),
-    db.customer.findMany({ orderBy: { name: "asc" }, select: { name: true } }),
+    db.portfolio.findMany({ where: { active: true }, orderBy: [{ sort: "asc" }, { name: "asc" }] }),
+    db.customer.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { name: true } }),
   ]);
+  const currencies = await getOptions("currency");
   return (
     <>
       <div className="crumbs"><Link href="/programs">Programs</Link> / New Program</div>
@@ -40,7 +43,7 @@ export default async function NewProgram({ searchParams }: { searchParams: Promi
           </label>
           <label>Customer<input name="customer" list="customers" defaultValue={customer} placeholder="Type a name or pick one" /></label>
           <datalist id="customers">{customers.map((c) => <option key={c.name} value={c.name} />)}</datalist>
-          <label>Currency<input name="currency" defaultValue="USD" maxLength={3} /></label>
+          <label>Currency<MasterSelect name="currency" options={currencies} current="USD" blank="" /></label>
           <DateInput name="start" label="Start " />
           <DateInput name="end" label="End " />
           <fieldset className="full master-box">

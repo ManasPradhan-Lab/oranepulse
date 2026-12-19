@@ -12,10 +12,13 @@ type M = {
 type P = {
   action: (f: FormData) => Promise<void>; m?: M; programId: string | null; modules: { code: string; name: string }[];
   streams: { id: string; name: string }[]; people?: { id: string; name: string }[]; submit: string; isCustomerUser?: boolean;
+  /** From Admin > Masters (Meeting Categories); the built-in CATS when not given. */
+  categories?: string[];
 };
 
-export function MeetingForm({ action, m = {}, programId, modules, streams, people, submit }: P) {
-  const cats = programId ? CATS.PROGRAM : CATS.GEN;
+export function MeetingForm({ action, m = {}, programId, modules, streams, people, submit, categories }: P) {
+  const base = categories ?? (programId ? CATS.PROGRAM : CATS.GEN);
+  const cats = m.category && !base.includes(m.category) ? [...base, m.category] : base;
   const start = m.start ?? new Date(new Date().toISOString().slice(0, 10) + "T10:00:00Z");
   return (
     <form action={action} className="m6-form">

@@ -6,6 +6,8 @@ import { canSeeMoney } from "@/lib/permissions";
 import { saveRate } from "@/server/ams/admin-actions";
 import { fmtMoney } from "@/server/ams/money";
 import { Flash, ImportBox } from "@/components/ams/Bits";
+import { MasterSelect } from "@/components/masters/MasterSelect";
+import { getOptions } from "@/server/masters/options";
 
 export const metadata = { title: "Rate Card · Orane Pulse" };
 
@@ -52,7 +54,7 @@ export default async function RatesPage({ searchParams }: { searchParams: Promis
         {admin && (
           <form action={saveRate} className="form-row" style={{ marginTop: 12 }}>
             <input name="role" placeholder="Role" required style={{ width: 240 }} />
-            <input name="currency" defaultValue="USD" maxLength={3} style={{ width: 60 }} aria-label="Currency" />
+            <MasterSelect name="currency" options={await getOptions("currency")} current="USD" blank="" aria-label="Currency" />
             <input name="costRate" type="number" min={0} step="any" placeholder="Cost" required style={{ width: 100 }} />
             <input name="billRate" type="number" min={0} step="any" placeholder="Bill" required style={{ width: 100 }} />
             <button className="btn primary">Add Role</button>

@@ -14,6 +14,7 @@ import { meetingRights } from "@/server/meetings/access";
 import { inviteCandidates } from "@/server/meetings/queries";
 import { endTime, nextOccurrence, recurText, timeOf } from "@/server/meetings/recurrence";
 import { actionToTask, deleteAction, deleteMeeting, saveAttendance, saveNotes, sendInvite, toggleAction, updateMeeting } from "@/server/meetings/actions";
+import { getOptions } from "@/server/masters/options";
 
 export const metadata = { title: "Meeting · Orane Pulse" };
 
@@ -63,7 +64,7 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
           {ed && sp.edit ? (
             <section className="widget">
               <header>Edit Details</header>
-              <MeetingForm action={updateMeeting} m={m} programId={m.programId} streams={program?.streams ?? []} modules={modules} submit="Save" />
+              <MeetingForm action={updateMeeting} m={m} programId={m.programId} categories={await getOptions(m.programId ? "meetingProgram" : "meetingGeneral")} streams={program?.streams ?? []} modules={modules} submit="Save" />
               <form action={deleteMeeting} style={{ marginTop: 12 }}><input type="hidden" name="id" value={m.id} /><button className="btn danger">Delete Meeting</button></form>
             </section>
           ) : (
