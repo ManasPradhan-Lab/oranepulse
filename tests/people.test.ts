@@ -183,3 +183,14 @@ describe("General Management (Manas, 19 Dec)", () => {
     expect(canSetGeneralManagement("HR_EXEC")).toBe(false);
   });
 });
+
+describe("General Management column", () => {
+  it("reads Yes / No, blank keeps it", async () => {
+    const { parseYesNo } = await import("../src/lib/people");
+    expect(parseYesNo("Yes")).toBe(true);
+    expect(parseYesNo(" y ")).toBe(true);
+    expect(parseYesNo("No")).toBe(false);
+    expect(parseYesNo("")).toBeUndefined();
+    expect(parseYesNo(null)).toBeUndefined();
+  });
+});

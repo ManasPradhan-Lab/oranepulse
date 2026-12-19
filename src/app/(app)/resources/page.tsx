@@ -75,7 +75,7 @@ export default async function ResourcesPage({ searchParams }: { searchParams: Pr
         </AutoSubmit>
         {bulk && <BulkBar o={bulk} />}
         <table>
-          <thead><tr>{bulk && <th className="bulk-col"><BulkSelectAll /></th>}<th>Name</th><th>Email</th><th>Designation</th><th>Type</th><th>Location</th><th>Allocation (Project Role)</th><th>No. of Projects</th><th>Total</th><th>People Manager</th><th>Status</th>{money && <th>Monthly Cost</th>}</tr></thead>
+          <thead><tr>{bulk && <th className="bulk-col"><BulkSelectAll /></th>}<th>Name</th><th>Email</th><th>Designation</th><th>Type</th><th>Location</th><th>Allocation (Project Role)</th><th>No. of Projects</th><th>Total</th><th>People Manager</th><th title="Yes = General Management: salary is company overhead for all programs, no timesheet">General Management</th><th>Status</th>{money && <th>Monthly Cost</th>}</tr></thead>
           <tbody>
             {rows.map((r) => {
               const tot = r.allocations.reduce((a, x) => a + x.pct, 0);
@@ -90,12 +90,13 @@ export default async function ResourcesPage({ searchParams }: { searchParams: Pr
                   <td className="num" data-sort={projectCount(r.allocations)}>{projectCount(r.allocations)}</td>
                   <td data-sort={r.generalManagement ? 100 : tot}>{r.generalManagement ? <span className="loz done" title={`${GM_LABEL}: all programs`}>GM</span> : <span className={`loz ${tot > 100 ? "late" : tot === 0 ? "risk" : tot < 100 ? "prog" : "done"}`}>{tot}%</span>}</td>
                   <td>{r.manager?.name}</td>
+                  <td>{r.generalManagement ? "Yes" : ""}</td>
                   <td><span className={`loz ${st.loz}`}>{st.label}</span></td>
                   {money && <td>{r.compAmount ? Math.round(monthlyCost(r.compType, Number(r.compAmount))).toLocaleString("en-IN") : ""}</td>}
                 </tr>
               );
             })}
-            {!rows.length && <tr><td colSpan={12} className="muted">Nobody matches.</td></tr>}
+            {!rows.length && <tr><td colSpan={13} className="muted">Nobody matches.</td></tr>}
           </tbody>
         </table>
       </section>
@@ -107,7 +108,7 @@ export default async function ResourcesPage({ searchParams }: { searchParams: Pr
             <button className="btn primary">Import</button>
             <a className="btn" href="/resources/template" download>Download Template</a>
           </form>
-          <p className="muted small">CSV (save the Excel template as CSV). Rows match on Resource ID, else on Email; existing people are updated, new ones added. Allocation over 100% is refused for that row.</p>
+          <p className="muted small">CSV (save the Excel template as CSV). Rows match on Resource ID, else on Email; existing people are updated, new ones added. Allocation over 100% is refused for that row. General Management: Yes or No (blank keeps it); a General Management person gets no program allocation.</p>
         </section>
       )}
     </>

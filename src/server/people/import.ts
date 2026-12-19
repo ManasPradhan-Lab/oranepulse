@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { isGeneralManagement } from "@/server/people/generalManagement";
+import { isGeneralManagement, parseYesNo, setGeneralManagementFromImport } from "@/server/people/generalManagement";
 import { audit } from "@/lib/audit";
 import { allocationError, parseCsv, utcDate } from "@/lib/people";
 import { parseDateInput, isoDate } from "@/lib/dates";
@@ -56,7 +56,10 @@ export async function importResources(form: FormData) {
       });
       await syncFromResource(db, id);
       if (existing) updated++; else added++;
+      const gmErr = await setGeneralManagementFromImport(id, parseYesNo(get(r, "General Management")), user);
+      if (gmErr) errors.push(`Row ${i + 2} (${name}): ${gmErr}`);
       const pno = Number(get(r, "Project No"));
+      if (pno && (await isGeneralManagement(id))) { errors.push(`Row ${i + 2} (${name}): ${"General Management"}, so no allocation to program ${pno}.`); continue; }
       if (pno) {
         const prog = await db.program.findUnique({ where: { number: pno } });
         const pct = Number(get(r, "Allocation %") || 100);

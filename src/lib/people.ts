@@ -153,6 +153,13 @@ export const GM_LABEL = "General Management";
 export const GM_NO_ALLOC = "General Management staff serve all programs as company overhead, so they take no program allocation. Switch General Management off on their Allocation tab first.";
 /** Who may switch General Management on or off: it touches every program, so org-wide staffing roles only. */
 export const canSetGeneralManagement = (orgRole: string) => ["ADMIN", "PORTFOLIO_MGR", "HR_HEAD"].includes(orgRole);
+/** "General Management" column of a Resources sheet: Yes / No, blank = leave as it is. */
+export function parseYesNo(v: unknown): boolean | undefined {
+  const s = String(v ?? "").trim().toLowerCase();
+  if (["yes", "y", "true", "1"].includes(s)) return true;
+  if (["no", "n", "false", "0"].includes(s)) return false;
+  return undefined;
+}
 
 /** No. of Projects (Manas, 19 Dec): distinct programs where the person's allocations add up to 1% or more. */
 export function projectCount(allocations: { programId: string; pct: number }[]): number {
