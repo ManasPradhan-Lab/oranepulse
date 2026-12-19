@@ -55,6 +55,8 @@ model User {
   customerId          String?
   customer            Customer?         @relation(fields: [customerId], references: [id])
   active              Boolean           @default(true)
+  /// Global User (Manas 19 Dec): opens every program at the org role's permission level without a membership. Admin sets it.
+  globalAccess        Boolean           @default(false)
   /// Bumped on password reset or deactivation; sessions signed with an older value stop working.
   sessionVersion      Int               @default(0)
   createdAt           DateTime          @default(now())

@@ -64,3 +64,22 @@
 .cg-overlay { position: fixed; inset: 0; background: rgba(9, 30, 66, .45); display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh; z-index: 60; }
 .cg-panel { width: min(520px, 94vw); margin: 0; }
 .cg-pw { font-size: 14px; padding: 2px 6px; border: 1px solid var(--border); user-select: all; }
+
+/* Admin › Users › Add Users grid (full width, blank rows, fill handle) */
+.ug .ug-bar { margin: 6px 0; flex-wrap: wrap; }
+.ug-scroll { overflow-x: auto; }
+.ug-table { width: 100%; }
+.ug-table td.cg-cell { min-width: 0; }
+.ug-table .req { color: var(--r); }
+.ug-table tr.ug-bad td.cg-cell input { border-color: var(--r); }
+.ug-handle { position: absolute; right: 1px; bottom: 1px; width: 7px; height: 7px; background: var(--link); cursor: crosshair; opacity: 0; }
+.ug-table td.cg-cell:focus-within .ug-handle, .ug-table td.cg-cell:hover .ug-handle { opacity: 1; }
+.ug-table td.ug-filling { background: var(--sel); }
+
+/* Admin › Users: list + right-hand panel (Manas 19 Dec) */
+.up-cols { grid-template-columns: minmax(0, 1.5fr) minmax(360px, 1fr); align-items: start; }
+.up-cols > div > .widget:first-child { margin-top: 12px; }
+.up-panel header { gap: 8px; }
+.up-danger { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border); }
+.tabs.sub { margin-top: 8px; font-size: 13px; }
+@media (max-width: 1100px) { .up-cols { grid-template-columns: 1fr; } }
