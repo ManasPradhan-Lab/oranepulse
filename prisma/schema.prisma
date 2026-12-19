@@ -273,8 +273,26 @@ model Gap {
   tasks          TaskGap[]
   signedOffBy    User?      @relation("GapSignoff", fields: [signedOffById], references: [id], onDelete: SetNull)
   tickets        Ticket[] // AMS
+  solutions      Solution[]
 
   @@index([frdId])
+}
+
+/// Solution ID of a Gap (Manas 19 Dec: FRD → Gap → Solution → tasks), e.g. a RICEFW object or a configuration.
+/// A Gap can have several; tasks hang under a Solution through TaskGap.solutionId.
+model Solution {
+  id         String    @id
+  gapId      String
+  code       String // the Solution ID, unique inside the program (checked in code)
+  type       String? // Report, Interface, Conversion, Enhancement, Form, Workflow, Configuration, Standard
+  title      String
+  documentId String? // the solution document (FS/TS) in the project vault
+  createdAt  DateTime  @default(now())
+  gap        Gap       @relation(fields: [gapId], references: [id], onDelete: Cascade)
+  document   Document? @relation("SolutionDocument", fields: [documentId], references: [id], onDelete: SetNull)
+  tasks      TaskGap[]
+
+  @@index([gapId])
 }
 
 model Task {
@@ -325,10 +343,12 @@ model Task {
 }
 
 model TaskGap {
-  taskId String
-  gapId  String
-  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  gap    Gap    @relation(fields: [gapId], references: [id], onDelete: Cascade)
+  taskId     String
+  gapId      String
+  solutionId String? // which Solution ID of the Gap the task delivers (optional)
+  task       Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  gap        Gap       @relation(fields: [gapId], references: [id], onDelete: Cascade)
+  solution   Solution? @relation(fields: [solutionId], references: [id], onDelete: SetNull)
 
   @@id([taskId, gapId])
 }
@@ -423,53 +443,53 @@ model Risk {
 }
 
 model Resource {
-  id           String            @id
-  name         String
-  userId       String?           @unique
-  resourceType String?
-  designation  String?
-  location     String?
-  compType     String? // MONTHLY | HOURLY  (money: CEO/CFO/ADMIN/PORTFOLIO_MGR/PROGRAM_MGR only)
-  compAmount   Decimal?          @db.Decimal(12, 2)
-  isShared     Boolean           @default(false)
+  id                   String            @id
+  name                 String
+  userId               String?           @unique
+  resourceType         String?
+  designation          String?
+  location             String?
+  compType             String? // MONTHLY | HOURLY  (money: CEO/CFO/ADMIN/PORTFOLIO_MGR/PROGRAM_MGR only)
+  compAmount           Decimal?          @db.Decimal(12, 2)
+  isShared             Boolean           @default(false)
   // People module (M4), additive: staffing status, set by the Program Manager or HR.
-  status       String            @default("ACTIVE") // ACTIVE | BENCH | NOTICE | RESIGNED | LONG_LEAVE | EXITED
-  benchFrom    DateTime?
-  lastDay      DateTime? // last working day (NOTICE, RESIGNED)
-  leaveFrom    DateTime? // LONG_LEAVE
-  leaveTo      DateTime?
-  statusNote   String?
-  email        String?
-  joinedOn     DateTime?
-  employeeId   String?           @unique // company Employee ID (HR number); the Resource ID stays the record key
-  weeklyHours  Float? // contracted hours a week
-  phone        String?
+  status               String            @default("ACTIVE") // ACTIVE | BENCH | NOTICE | RESIGNED | LONG_LEAVE | EXITED
+  benchFrom            DateTime?
+  lastDay              DateTime? // last working day (NOTICE, RESIGNED)
+  leaveFrom            DateTime? // LONG_LEAVE
+  leaveTo              DateTime?
+  statusNote           String?
+  email                String?
+  joinedOn             DateTime?
+  employeeId           String?           @unique // company Employee ID (HR number); the Resource ID stays the record key
+  weeklyHours          Float? // contracted hours a week
+  phone                String?
   contractorCompany    String? // Masters list "contractorCompany"; only when resourceType is Contractor
-  attendanceApplicable Boolean @default(true) // false = left out of the attendance register, Who's Out and Team Today counts
-  generalManagement    Boolean @default(false) // General Management (Manas, 19 Dec): salary is company overhead for all programs, no program allocation, no timesheet
-  gmLevel              String  @default("ORG") // ORG = organization-level overhead (no allocation); PROJECT = project-level overhead (allocated, no module, program carries the cost). Only read when generalManagement
-  managerId    String? // People Manager (reporting manager): may set this person's WFH, leave and attendance (Manas, 18 Dec)
-  user         User?             @relation(fields: [userId], references: [id])
-  manager      User?             @relation("PeopleManager", fields: [managerId], references: [id], onDelete: SetNull)
-  allocations  Allocation[]
-  attendance   Attendance[]
-  leaveReqs    LeaveRequest[]    @relation("LeaveOf")
-  covering     LeaveRequest[]    @relation("LeaveCover")
-  timesheets   Timesheet[]
-  staffLog     StaffLog[]
-  replacedBy   ResourceRequest[] @relation("ReqReplaces")
-  filledReqs   ResourceRequest[] @relation("ReqFilledBy")
+  attendanceApplicable Boolean           @default(true) // false = left out of the attendance register, Who's Out and Team Today counts
+  generalManagement    Boolean           @default(false) // General Management (Manas, 19 Dec): salary is company overhead for all programs, no program allocation, no timesheet
+  gmLevel              String            @default("ORG") // ORG = organization-level overhead (no allocation); PROJECT = project-level overhead (allocated, no module, program carries the cost). Only read when generalManagement
+  managerId            String? // People Manager (reporting manager): may set this person's WFH, leave and attendance (Manas, 18 Dec)
+  user                 User?             @relation(fields: [userId], references: [id])
+  manager              User?             @relation("PeopleManager", fields: [managerId], references: [id], onDelete: SetNull)
+  allocations          Allocation[]
+  attendance           Attendance[]
+  leaveReqs            LeaveRequest[]    @relation("LeaveOf")
+  covering             LeaveRequest[]    @relation("LeaveCover")
+  timesheets           Timesheet[]
+  staffLog             StaffLog[]
+  replacedBy           ResourceRequest[] @relation("ReqReplaces")
+  filledReqs           ResourceRequest[] @relation("ReqFilledBy")
 }
 
 model Allocation {
-  resourceId String
-  programId  String
-  pct        Float    @default(100) // sum per resource must stay <= 100
-  moduleId   String? // People module (M4), additive: the module the person works in (team views, register filters)
+  resourceId  String
+  programId   String
+  pct         Float    @default(100) // sum per resource must stay <= 100
+  moduleId    String? // People module (M4), additive: the module the person works in (team views, register filters)
   projectRole String? // role played on this program (Masters "projectRole"), separate from Designation and from the access role
-  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
-  program    Program  @relation(fields: [programId], references: [id], onDelete: Cascade)
-  module     Module?  @relation(fields: [moduleId], references: [id], onDelete: SetNull)
+  resource    Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  program     Program  @relation(fields: [programId], references: [id], onDelete: Cascade)
+  module      Module?  @relation(fields: [moduleId], references: [id], onDelete: SetNull)
 
   @@id([resourceId, programId])
 }
@@ -1180,6 +1200,7 @@ model Document {
   folder         DocFolder?        @relation(fields: [folderId], references: [id], onDelete: SetNull)
   versions       DocumentVersion[]
   frd            Frd?              @relation("FrdDocument")
+  solutions      Solution[]        @relation("SolutionDocument")
   deliverables   Deliverable[]     @relation("DeliverableEvidence")
   stream         Stream?           @relation(fields: [streamId], references: [id], onDelete: SetNull)
   module         Module?           @relation(fields: [moduleId], references: [id], onDelete: SetNull)
@@ -1519,6 +1540,7 @@ model MasterValue {
   @@unique([list, label])
   @@index([list, sort])
 }
+
 // ==== Tags ====
 /// A tag (Manas 19 Dec): anyone can add one to a task or document, remove it, or search by it; Admin manages the list in Masters.
 /// One list for the whole company. key = lower-case label, so "SAP" and "sap" are the same tag.
