@@ -17,16 +17,18 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
   const isLate = (t: (typeof rows)[number]) => t.status !== "COMPLETE" && !!t.plannedEnd && t.plannedEnd < today;
   return (
     <>
-      <div className="page-head"><h1>Tasks</h1><span className="muted small">Across your programs. Open a task to update it; edit many at once in a program&apos;s Plan Grid.</span></div>
+      <div className="page-head"><h1>Tasks</h1><span className="muted small">{programs.length === 1 ? `${programs[0].number} · ${programs[0].name}.` : "Across your programs."} Open a task to update it; edit many at once in a program&apos;s Plan Grid.</span></div>
       <nav className="tabs" aria-label="Task lists">
         <Link className={view === "mine" ? "on" : ""} href={link({ view: "mine" })} aria-current={view === "mine" ? "page" : undefined}>My Tasks</Link>
         <Link className={view === "all" ? "on" : ""} href={link({ view: "all" })} aria-current={view === "all" ? "page" : undefined}>All Tasks</Link>
       </nav>
       <form className="filters" action="/tasks">
         <input type="hidden" name="view" value={view} />
-        <select name="program" defaultValue={sp.program ?? ""} aria-label="Program">
-          <option value="">All Programs</option>{programs.map((p) => <option key={p.id} value={p.code}>{p.number} · {p.name}</option>)}
-        </select>
+        {programs.length > 1 && (
+          <select name="program" defaultValue={sp.program ?? ""} aria-label="Program">
+            <option value="">All Programs</option>{programs.map((p) => <option key={p.id} value={p.code}>{p.number} · {p.name}</option>)}
+          </select>
+        )}
         <select name="when" defaultValue={when} aria-label="Which tasks">{Object.entries(WHEN).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
         <input data-screen-search name="q" defaultValue={q} placeholder="Ref, task or owner (press /)" aria-label="Search tasks" />
         <button className="btn sm">Show</button>
