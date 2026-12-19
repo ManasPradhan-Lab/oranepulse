@@ -7,6 +7,8 @@ export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
     changes: [
+      "Plan Grid task details pane (Manas, like Asana): Shift+Enter or right-click › Open Task Details slides the task in from the right without leaving the grid. Edit the name, owner, status, %, planned and actual dates, milestone, FRD and Gap IDs (chips: × removes, + adds one more), write a description, attach files (button or drop; filed under Documents › Tasks › module), add dependencies and links, tags. The pane follows the selected row; Esc closes; ↗ Full Page opens the task page. Right-click also has Open Full Page.",
+      "Plan Grid Description column (Manas): show it under Columns when needed (hidden by default); typing there or in the pane saves with the grid and goes to the Project Log.",
       "Plan Grid FRD and Gap ID (Manas): an FRD column with a type-to-search pick list, then a Gap ID list limited to that FRD (several gaps allowed, comma separated); the description shows as a tooltip. FRD Document Title and Gap ID Title are columns you can show or hide under Columns (hidden by default). New Task.frdId (additive migration).",
       "Plan Grid header is one line (Programs / code / number · Plan Grid), and sections, tasks and subtasks look more distinct (section band, bold task, smaller italic subtask).",
       "Grids show dates as DD-MM-YY and use a narrower font one point smaller, so more text fits (Manas): Plan Grid, setup grids, Team grid and list tables; /tasks due dates too. Typing dates is unchanged (DDMM, DD-MM-YY).",

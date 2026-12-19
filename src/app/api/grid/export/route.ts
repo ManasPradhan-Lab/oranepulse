@@ -2,7 +2,7 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { canView, roleIn } from "@/lib/permissions";
 import { isoDate } from "@/lib/dates";
-import { COLS, customCols, STATUS_LABEL, viewRows, type ViewFilter } from "@/lib/grid";
+import { COLS, DEFAULT_HIDDEN, customCols, STATUS_LABEL, viewRows, type ViewFilter } from "@/lib/grid";
 import { gridData } from "@/server/grid/data";
 import { taskSheet, xlsxResponse, type SheetCol } from "@/server/export/taskSheet";
 
@@ -18,7 +18,7 @@ export async function GET(req: Request) {
   const data = await gridData(program.id);
   const asOf = isoDate(program.reportDate ?? new Date());
   const rows = viewRows(data.rows, cfg, asOf, user.name);
-  const all = [...COLS, ...customCols(data.customFields)].filter((c) => !cfg.hidden?.includes(c.key));
+  const all = [...COLS, ...customCols(data.customFields)].filter((c) => !(cfg.hidden ?? DEFAULT_HIDDEN).includes(c.key as never));
   const cols: SheetCol[] = all.map((c) => ({
     key: c.key, label: c.label,
     type: ["plannedStart", "plannedEnd", "actualStart", "actualEnd"].includes(c.key) || c.type === "date" ? "date" : c.key === "pct" ? "pct" : c.type === "number" ? "number" : "text",
