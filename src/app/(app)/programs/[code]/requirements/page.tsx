@@ -18,9 +18,32 @@ import { GapGrid, type GapInfo } from "@/components/delivery/GapGrid";
 import { ModulePicker, type PickOpt } from "@/components/delivery/ModulePicker";
 import { EscClosesPopovers, PopClose } from "@/components/delivery/PopClose";
 import { LiveSearch } from "@/components/delivery/LiveSearch";
+import { ListColumns } from "@/components/delivery/ListColumns";
 import { TaskPicker } from "@/components/delivery/TaskPicker";
 import { DateInput } from "@/components/DateInput";
 
+/** Requirements list columns (Manas 19 Dec: a Columns picker shows or hides any Gap field). on = shown by default. */
+const LIST_COLS: { key: string; label: string; on: boolean; cls?: string }[] = [
+  { key: "gapCode", label: "Gap ID", on: true, cls: "nowrap" },
+  { key: "sourceDoc", label: "Source Document", on: false, cls: "small" },
+  { key: "area", label: "Area", on: false, cls: "small" },
+  { key: "title", label: "Requirement", on: true },
+  { key: "asIs", label: "AS-IS", on: false, cls: "small req-long" },
+  { key: "toBe", label: "TO-BE", on: false, cls: "small req-long" },
+  { key: "resolution", label: "Resolution", on: false, cls: "small req-long" },
+  { key: "module", label: "Module", on: true },
+  { key: "frd", label: "FRD", on: false, cls: "nowrap small" },
+  { key: "priority", label: "Priority", on: false },
+  { key: "status", label: "Status", on: false, cls: "small" },
+  { key: "gapType", label: "Gap Type", on: false, cls: "small" },
+  { key: "stage", label: "Stage", on: true },
+  { key: "sol", label: "Solution IDs", on: true, cls: "small" },
+  { key: "tasks", label: "Tasks", on: true, cls: "nowrap" },
+  { key: "owner", label: "Owner", on: true },
+  { key: "milestone", label: "Milestone", on: false, cls: "nowrap" },
+  { key: "due", label: "Due", on: true, cls: "nowrap" },
+  { key: "detail", label: "Detail", on: false, cls: "small req-long" },
+];
 type SP = { view?: string; pane?: string; frd?: string; gap?: string; stage?: string; q?: string; e?: string; ok?: string; mod?: string };
 const FRD_STATUS: Record<string, string> = { DRAFT: "Draft", IN_REVIEW: "In Review", SIGNED: "Customer Signed" };
 const frdLoz = (s: string) => `loz ${s === "SIGNED" ? "done" : s === "IN_REVIEW" ? "prog" : ""}`;
@@ -278,23 +301,32 @@ export default async function RequirementsPage({ params, searchParams }: { param
               info={info} readOnly={!may.req.edit} prefsKey={`gaps:${user.id}`} openId={gapSel?.id}
             />
           ) : <>
+          {gaps.length > 0 && <div className="form-row req-list-tools"><span className="grow" /><ListColumns table=".req-gaps" storeKey={`gaps-list:${user.id}`} cols={LIST_COLS.filter((c) => c.key !== "gapCode").map((c) => ({ key: c.key, label: c.label, on: c.key === "module" ? !frd : c.on }))} /></div>}
           {gaps.length > 0 ? (
             <table className="req-gaps">
-              <thead><tr><th>Gap ID</th><th>Requirement</th>{!frd && <th className="opt">Module</th>}<th>Stage</th><th>Solution IDs</th><th>Tasks</th>{!paneOpen && <><th className="opt">Owner</th><th className="opt">Due</th></>}</tr></thead>
+              <thead><tr>{LIST_COLS.map((c) => <th key={c.key} data-col={c.key} className={c.key === "gapCode" ? undefined : "opt-col"}>{c.label}</th>)}</tr></thead>
               <tbody>
                 {gaps.map((g) => {
                   const leaf = g.tasks.map((t) => t.task).filter((t) => t.kind === "TASK");
                   const p = gapProgress(g.stage, leaf);
                   const href = url({ frd: frd?.id, gap: g.id, stage: sp.stage });
+                  const long = (v: string | null) => v ? <span title={v}>{v.length > 120 ? v.slice(0, 120) + "…" : v}</span> : <span className="muted">–</span>;
+                  const cell: Record<string, React.ReactNode> = {
+                    gapCode: <Link href={href}><b>{g.gapCode}</b></Link>,
+                    sourceDoc: g.sourceDocId ? <Link href={`/programs/${program.code}/documents?doc=${g.sourceDocId}`} title="Open in Documents">{g.sourceDoc ?? "Document"}</Link> : long(g.sourceDoc),
+                    area: long(g.area),
+                    title: <Link href={href} className="rowlink" title={g.title}>{g.title.length > 90 ? g.title.slice(0, 90) + "…" : g.title}</Link>,
+                    asIs: long(g.asIs), toBe: long(g.toBe), resolution: long(g.resolution),
+                    module: g.frd.module.code, frd: g.frd.ref ?? g.frd.title,
+                    priority: g.priority ?? <span className="muted">–</span>, status: g.sourceStatus ?? <span className="muted">–</span>, gapType: g.gapType ?? <span className="muted">–</span>,
+                    stage: <span className={stageLoz(g.stage)}>{stageLabel(g.stage)}</span>,
+                    sol: g.solutions.length ? g.solutions.map((s) => s.code).join(", ") : <span className="muted">–</span>,
+                    tasks: g.tasks.length ? <><span className="req-bar"><i style={{ width: `${Math.round(p * 100)}%` }} /></span> {g.tasks.length}</> : <span className="muted">–</span>,
+                    owner: g.owner ?? "–", milestone: g.milestone?.code ?? "–", due: formatDate(g.due) || "–", detail: long(g.detail),
+                  };
                   return (
-                    <tr key={g.id} className={`click${gapSel?.id === g.id ? " sel" : ""}`} data-s={[g.gapCode, g.title, g.area, g.asIs, g.toBe, g.resolution, g.detail, g.owner, g.gapType, g.priority, g.sourceDoc, g.sourceStatus, stageLabel(g.stage), g.frd.module.code, g.frd.module.name, ...g.solutions.map((x) => x.code)].filter(Boolean).join(" ").toLowerCase()}>
-                      <td className="nowrap"><Link href={href}><b>{g.gapCode}</b></Link></td>
-                      <td><Link href={href} className="rowlink">{g.title.length > 90 ? g.title.slice(0, 90) + "…" : g.title}</Link></td>
-                      {!frd && <td className="opt">{g.frd.module.code}</td>}
-                      <td><span className={stageLoz(g.stage)}>{stageLabel(g.stage)}</span></td>
-                      <td className="small">{g.solutions.length ? g.solutions.map((s) => s.code).join(", ") : <span className="muted">–</span>}</td>
-                      <td className="nowrap" data-sort={p}>{g.tasks.length ? <><span className="req-bar"><i style={{ width: `${Math.round(p * 100)}%` }} /></span> {g.tasks.length}</> : <span className="muted">–</span>}</td>
-                      {!paneOpen && <><td className="opt">{g.owner ?? "–"}</td><td className="nowrap opt">{formatDate(g.due) || "–"}</td></>}
+                    <tr key={g.id} className={`click${gapSel?.id === g.id ? " sel" : ""}`} data-s={[g.gapCode, g.title, g.area, g.asIs, g.toBe, g.resolution, g.detail, g.owner, g.gapType, g.priority, g.sourceDoc, g.sourceStatus, stageLabel(g.stage), g.frd.module.code, g.frd.module.name, g.frd.ref, g.milestone?.code, ...g.solutions.map((x) => x.code)].filter(Boolean).join(" ").toLowerCase()}>
+                      {LIST_COLS.map((c) => <td key={c.key} data-col={c.key} className={c.cls} data-sort={c.key === "tasks" ? p : c.key === "due" ? g.due?.toISOString() ?? "" : undefined}>{cell[c.key]}</td>)}
                     </tr>
                   );
                 })}
