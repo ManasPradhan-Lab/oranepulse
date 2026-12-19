@@ -7,6 +7,8 @@ export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
     changes: [
+      "Program Settings › Program Details: rename a program and change its short code, portfolio, customer, dates and currency (logged). The project number and references never change.",
+      "Test logins for local testing: with AUTH_TEST_LOGINS=true the sign-in page lists every user and signs in without a password. Off by default; never turn it on for a hosted copy.",
       "Sign-in: Remember Me keeps you signed in on that device for 30 days (AUTH_REMEMBER_DAYS; 0 hides it) and fills in your email next time; the browser's password manager can save the password. Signing out or a password reset still ends the session.",
     ],
   },

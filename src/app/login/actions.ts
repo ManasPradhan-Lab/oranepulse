@@ -123,3 +123,14 @@ export async function requestAccess(form: FormData) {
   }
   redirect("/request-access?sent=1");
 }
+
+/** Test sign-in (Manas, 19 Dec): pick any user from a list, no password. Only when AUTH_TEST_LOGINS=true on the
+ *  server (his Mac); never set it on a hosted copy. Logged as SIGN_IN with method "test". */
+export async function testSignIn(form: FormData) {
+  if (process.env.AUTH_TEST_LOGINS !== "true") redirect("/login");
+  const user = await db.user.findUnique({ where: { id: str(form, "userId") } });
+  if (!user?.active) redirect("/login?e=bad");
+  await startSession(user!, false);
+  await audit("SIGN_IN", { userId: user!.id, detail: { method: "test" } });
+  redirect(landingPath(user!.orgRole));
+}
