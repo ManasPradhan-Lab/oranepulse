@@ -9,6 +9,7 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { ALL_ROLES, canGrant, canManageProgram, isCustomer, roleIn, ROLE_LABEL } from "@/lib/permissions";
+import { allocationError } from "@/lib/people";
 import { checkUpload, ensureFolder, saveDocument } from "@/server/delivery/docstore";
 
 async function managed(form: FormData) {
@@ -32,19 +33,141 @@ const txt = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 
 const roleZ = z.enum(ALL_ROLES as [Role, ...Role[]]);
 
-export async function addMember(form: FormData) {
-  const { user, program, role, back, fail } = await managed(form);
-  const email = txt(form, "email").toLowerCase();
-  const wanted = roleZ.safeParse(txt(form, "role"));
-  if (!wanted.success) fail("team", "Choose a role.");
-  const target = await db.user.findUnique({ where: { email } });
-  if (!target) fail("team", `No account for ${email}. Admin can add it, or the person can use Request Access.`);
-  const side = isCustomer(target!.orgRole) ? "CUSTOMER" : target!.orgRole === "CONTRACTOR" ? "CONTRACTOR" : "ORANE";
+const EmailZ = z.string().trim().toLowerCase().email();
+const PhoneZ = z.string().trim().max(30).regex(/^\+?[0-9 ()\-./]{6,30}$/);
+
+export type TeamRow = { userId?: string; key?: string; name?: string; email?: string; phone?: string; role?: string; pct?: string };
+export type TeamSaveResult = { ok: boolean; message: string; errors: string[]; done: number[] };
+
+/** Team grid (Manas, 19 Dec): one row per person. Existing members change role, allocation or a blank phone. A new row
+ *  picks someone from the master by name (email fills in), or gives a new name and email: that adds a Resource to the
+ *  master and a Pulse account (no password: they set one with Forgot Password), then puts them in the program.
+ *  Allocation never takes anyone over 100%. Rows are saved one by one; a refused row stays with its reason. */
+export async function saveTeam(code: string, rows: TeamRow[]): Promise<TeamSaveResult> {
+  const user = await requireUser();
+  const program = await db.program.findUnique({ where: { code } });
+  if (!program) return { ok: false, message: "Program not found.", errors: [], done: [] };
+  const role = roleIn(user, program.id);
+  if (!role || !canManageProgram(role)) return { ok: false, message: "Only the Program Manager, Portfolio Manager or Admin can set up a program.", errors: [], done: [] };
   const granter: Role = role === "CEO" ? "ADMIN" : role;
-  if (!canGrant(granter, wanted.data!, side)) fail("team", `You can't give ${ROLE_LABEL[wanted.data!]} to ${target!.name}${side === "CUSTOMER" ? " (customer accounts get customer roles only)" : ""}.`);
-  await db.membership.upsert({ where: { userId_programId: { userId: target!.id, programId: program.id } }, update: { role: wanted.data! }, create: { userId: target!.id, programId: program.id, role: wanted.data! } });
-  await audit("MEMBERSHIP_SET", { userId: user.id, entity: "User", entityId: target!.id, programId: program.id, ref: target!.name, summary: `added ${target!.name} as ${ROLE_LABEL[wanted.data!]}` });
-  back("team");
+  const errors: string[] = [];
+  const done: number[] = [];
+  let added = 0, created = 0, changed = 0;
+  const list = z.array(z.object({ userId: z.string().optional(), key: z.string().optional(), name: z.string().max(120).optional(), email: z.string().max(200).optional(), phone: z.string().max(40).optional(), role: z.string().optional(), pct: z.string().max(10).optional() })).max(300).parse(rows);
+  for (let i = 0; i < list.length; i++) {
+    const r = list[i];
+    const label = `Row ${i + 1}${r.name?.trim() ? ` (${r.name.trim()})` : ""}`;
+    try {
+      const out = r.userId ? await updateOne(program.id, user.id, granter, r) : await addOne(program.id, user.id, granter, r);
+      if (out === "same") { done.push(i); continue; }
+      if (typeof out === "string") { errors.push(`${label}: ${out}`); continue; }
+      done.push(i);
+      if (out.added) added++; else changed++;
+      if (out.created) created++;
+    } catch (e) {
+      errors.push(`${label}: ${e instanceof Error ? e.message.split("\n").pop() : "could not be saved"}`);
+    }
+  }
+  revalidatePath(`/programs/${code}`);
+  const parts = [added && `${added} added to the program`, created && `${created} new to the Resources master`, changed && `${changed} updated`].filter(Boolean);
+  return { ok: !errors.length || parts.length > 0, message: parts.length ? `Saved: ${parts.join(", ")}.` : errors.length ? "Nothing saved. Fix the rows below." : "No changes.", errors, done };
+}
+
+type Done = { added: boolean; created: boolean } | "same" | string;
+
+async function updateOne(programId: string, byId: string, granter: Role, r: TeamRow): Promise<Done> {
+  const m = await db.membership.findUnique({ where: { userId_programId: { userId: r.userId!, programId } }, include: { user: { include: { resource: { include: { allocations: true } } } } } });
+  if (!m) return "no longer in the program.";
+  const res = m.user.resource;
+  const wanted = r.role ? roleZ.safeParse(r.role) : null;
+  if (wanted && !wanted.success) return "choose a role.";
+  const newRole = wanted?.data ?? m.role;
+  const cur = res?.allocations.find((a) => a.programId === programId);
+  const pct = r.pct?.trim() ? Number(r.pct) : cur?.pct ?? null;
+  const phoneIn = r.phone?.trim() ?? "";
+  const phone = phoneIn && !res?.phone ? PhoneZ.safeParse(phoneIn) : null;
+  if (phone && !phone.success) return "phone: use digits, spaces, + and - only (6 to 30 characters).";
+  const roleChange = newRole !== m.role;
+  const pctChange = pct != null && pct !== (cur?.pct ?? null);
+  if (!roleChange && !pctChange && !phone) return "same";
+  if (roleChange) {
+    if (m.userId === byId) return "you can't change your own role.";
+    const side = isCustomer(m.user.orgRole) ? "CUSTOMER" : m.user.orgRole === "CONTRACTOR" ? "CONTRACTOR" : "ORANE";
+    if (!canGrant(granter, m.role, side) || !canGrant(granter, newRole, side)) return `you can't change ${ROLE_LABEL[m.role]} to ${ROLE_LABEL[newRole]}${side === "CUSTOMER" ? " (customer accounts get customer roles only)" : ""}.`;
+  }
+  if (pctChange && !res) return "has no Resources record, so no allocation. Add them in People › Resources first.";
+  if (pctChange) { const err = allocationError(res!.allocations, programId, pct!); if (err) return err; }
+  await db.$transaction(async (tx) => {
+    if (roleChange) await tx.membership.update({ where: { id: m.id }, data: { role: newRole } });
+    if (pctChange) await tx.allocation.upsert({ where: { resourceId_programId: { resourceId: res!.id, programId } }, update: { pct: pct! }, create: { resourceId: res!.id, programId, pct: pct! } });
+    if (phone?.success && res) await tx.resource.update({ where: { id: res.id }, data: { phone: phone.data } });
+  });
+  const what = [roleChange && `role ${ROLE_LABEL[m.role]} → ${ROLE_LABEL[newRole]}`, pctChange && `allocation ${cur?.pct ?? 0}% → ${pct}%`, phone && "phone added"].filter(Boolean).join(", ");
+  await audit("MEMBERSHIP_UPDATED", { userId: byId, entity: "User", entityId: m.userId, programId, ref: m.user.name, summary: `changed ${m.user.name}: ${what}` });
+  return { added: false, created: false };
+}
+
+async function addOne(programId: string, byId: string, granter: Role, r: TeamRow): Promise<Done> {
+  const name = (r.name ?? "").trim().replace(/\s+/g, " ");
+  const em = EmailZ.safeParse(r.email ?? "");
+  if (!em.success) return r.email?.trim() ? "enter a valid email address, like name@company.com." : "email is needed.";
+  const email = em.data;
+  const ph = r.phone?.trim() ? PhoneZ.safeParse(r.phone) : null;
+  if (ph && !ph.success) return "phone: use digits, spaces, + and - only (6 to 30 characters), or leave it empty.";
+  const phone = ph?.data ?? null;
+  const pct = r.pct?.trim() ? Number(r.pct) : 100;
+  const wanted = roleZ.safeParse(r.role ?? "");
+  if (!wanted.success) return "choose a role.";
+
+  // Who is it? The picked person first, else whoever already holds this email (resource or account).
+  const key = r.key ?? "";
+  let res = key.startsWith("r:") ? await db.resource.findUnique({ where: { id: key.slice(2) } }) : null;
+  let target = key.startsWith("u:") ? await db.user.findUnique({ where: { id: key.slice(2) } }) : null;
+  if (!res && !target) res = await db.resource.findFirst({ where: { email: { equals: email, mode: "insensitive" } } });
+  if (!target && res?.userId) target = await db.user.findUnique({ where: { id: res.userId } });
+  if (!target) target = await db.user.findUnique({ where: { email } });
+  if (!res && target) res = await db.resource.findUnique({ where: { userId: target.id } });
+  if (!res && !target && name.length < 2) return "type the person's name.";
+  if (target && !target.active) return `${target.name}'s account is switched off. Admin can switch it back on.`;
+  if (target && (await db.membership.findUnique({ where: { userId_programId: { userId: target.id, programId } } }))) return `${target.name} is already in the team. Change their row above.`;
+
+  const sideRole = target ? target.orgRole : wanted.data;
+  const side = isCustomer(sideRole) ? "CUSTOMER" : sideRole === "CONTRACTOR" ? "CONTRACTOR" : "ORANE";
+  const who = target?.name ?? res?.name ?? name;
+  if (!canGrant(granter, wanted.data, side)) return `you can't give ${ROLE_LABEL[wanted.data]} to ${who}${side === "CUSTOMER" ? " (customer accounts get customer roles only)" : ""}.`;
+  const allocErr = allocationError(res ? await db.allocation.findMany({ where: { resourceId: res.id } }) : [], programId, pct);
+  if (allocErr) return allocErr;
+
+  const out = await db.$transaction(async (tx) => {
+    let u = target;
+    let created = false;
+    if (!u) {
+      if (await tx.user.findUnique({ where: { email } })) throw new Error(`${email} already has a Pulse account.`);
+      u = await tx.user.create({ data: { name: res?.name ?? name, email, orgRole: wanted.data, title: res?.designation ?? null } });
+      created = true;
+    }
+    let rr = res;
+    let addedRes = false;
+    if (!rr) {
+      const id = `RES-${u.name.toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40)}-${Math.random().toString(36).slice(2, 6)}`;
+      rr = await tx.resource.create({ data: { id, name: u.name, email: u.email, phone, designation: u.title, userId: u.id } });
+      addedRes = true;
+    } else {
+      // Existing master record: link the account and fill only blank email/phone (Admin edits them in Contacts).
+      const fill: { userId?: string; email?: string; phone?: string } = {};
+      if (!rr.userId && !(await tx.resource.findUnique({ where: { userId: u.id } }))) fill.userId = u.id;
+      if (!rr.email) fill.email = email;
+      if (!rr.phone && phone) fill.phone = phone;
+      if (Object.keys(fill).length) rr = await tx.resource.update({ where: { id: rr.id }, data: fill });
+    }
+    await tx.membership.create({ data: { userId: u.id, programId, role: wanted.data } });
+    await tx.allocation.upsert({ where: { resourceId_programId: { resourceId: rr.id, programId } }, update: { pct }, create: { resourceId: rr.id, programId, pct } });
+    return { u, rr, created, addedRes };
+  });
+  if (out.created) await audit("USER_CREATED", { userId: byId, entity: "User", entityId: out.u.id, programId, ref: out.u.name, detail: { email, role: wanted.data, from: "program setup" }, summary: `created a Pulse account for ${out.u.name} (${email})` });
+  if (out.addedRes) await audit("RESOURCE_CREATED", { userId: byId, entity: "Resource", entityId: out.rr.id, programId, ref: out.rr.name, summary: `added ${out.rr.name} to the Resources master` });
+  await audit("MEMBERSHIP_SET", { userId: byId, entity: "User", entityId: out.u.id, programId, ref: out.u.name, summary: `added ${out.u.name} as ${ROLE_LABEL[wanted.data]}, ${pct}% allocated` });
+  return { added: true, created: out.addedRes };
 }
 
 export async function removeMember(form: FormData) {

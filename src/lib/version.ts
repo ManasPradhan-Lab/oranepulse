@@ -7,6 +7,7 @@ export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
     changes: [
+      "Setup › Team is a full-screen grid with blank rows and Save at the top and the bottom. Type a name to pick someone from the Resources master and their email (and phone) fill in; pick the role and allocation %. A new name with a new email (checked as a valid address) is added to the Resources master, gets a Pulse account (they set a password with Forgot Password) and joins the program on Save. Phone is optional. Existing members' role and allocation can be changed in the grid; allocation never goes over 100% across programs. Rows can be pasted from Excel (Name, Email, Phone, Role, Allocation %).",
       "New Program: fields line up again (the Short Code hint is now its placeholder), and Admins get an \"Or Clone an Existing Program\" box that opens the Clone screen for the program picked.",
       "Setup › Streams and Modules: a Hierarchy button shows streams, modules and sub-modules as a tree, with + to add a child under any node.",
       "Setup grids fill the screen down to the bottom (at least 10 rows to type into) with the Save bar always in view, and save automatically 1.5 s after you stop typing. Rows a save refused stay on screen, and rows never move under the cursor.",
