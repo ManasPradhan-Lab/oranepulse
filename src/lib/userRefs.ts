@@ -8,6 +8,7 @@ export const BLANK_ON_DELETE: [model: string, field: string][] = [
   ["Candidate", "recruiterId"], ["Meeting", "createdById"], ["MeetingAction", "ownerId"], ["ServiceAccount", "ownerId"],
   ["AccessRegisterEntry", "userId"], ["Document", "createdById"], ["TicketMessage", "authorId"], ["AmsHours", "userId"],
   ["ChangeRequest", "requestedById"], ["CrApproval", "approverId"], ["ProgramSetting", "updatedById"],
+  ["Tag", "createdById"], ["TaskTag", "createdById"], ["DocumentTag", "createdById"],
 ];
 export const PERSONAL_ON_DELETE: [model: string, field: string][] = [
   ["Presence", "userId"], ["MeetingAttendee", "userId"], ["Notification", "userId"], ["VaultKey", "userId"], ["VaultEntry", "userId"],

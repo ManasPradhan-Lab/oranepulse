@@ -12,7 +12,8 @@
     "db:seed": "prisma db seed",
     "postinstall": "prisma generate",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "db:backfill-people": "tsx prisma/backfill-people.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
@@ -21,6 +22,7 @@
     "firebase": "^12.19.0",
     "jose": "^6.3.1",
     "lucide-react": "^1.94.0",
+    "mammoth": "^1.13.1",
     "next": "16.5.3",
     "nodemailer": "^7.0.13",
     "prisma": "^6.19.3",

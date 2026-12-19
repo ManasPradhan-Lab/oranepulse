@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { THEME_COOKIE } from "@/lib/prefs";
 import { Literata } from "next/font/google";
 import "./globals.css";
+import { SearchableSelects } from "@/components/SearchableSelects";
 
 // Paper White (Manas, 18 Dec): Nivi's paper look with Kindle-style reading type. Literata is self-hosted by next/font
 // at build time; only Paper White uses it (Default keeps the system font).
@@ -24,6 +25,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="en" data-theme={paper ? "paper" : undefined} className={literata.variable}>
       <body>
         {children}
+        <SearchableSelects />
         <script dangerouslySetInnerHTML={{ __html: `if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js')` }} />
       </body>
     </html>

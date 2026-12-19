@@ -23,7 +23,7 @@ const RESOLVE: Record<string, Lookup> = {
   Risk: async (id) => db.risk.findUnique({ where: { id }, select: { programId: true, ref: true } }),
   OpenItem: async (id) => db.openItem.findUnique({ where: { id }, select: { programId: true } }),
   Deliverable: async (id) => { const d = await db.deliverable.findUnique({ where: { id }, select: { programId: true, stream: { select: { programId: true } } } }); return d && { programId: d.programId ?? d.stream?.programId ?? null }; },
-  Document: async (id) => db.document.findUnique({ where: { id }, select: { programId: true } }),
+  Document: async (id) => db.document.findUnique({ where: { id }, select: { programId: true, ref: true } }),
   Meeting: async (id) => db.meeting.findUnique({ where: { id }, select: { programId: true, ref: true } }),
   Ticket: async (id) => db.ticket.findUnique({ where: { id }, select: { programId: true, ref: true } }),
   ChangeRequest: async (id) => db.changeRequest.findUnique({ where: { id }, select: { programId: true, ref: true } }),

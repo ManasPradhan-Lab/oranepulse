@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  allocationError, band, canChangeAttendance, canEditResource, freeFor, canDecideLeave, canMarkSelf, canSeeAttendance, canSeePerformance, canTsAction, cellCode,
+  allocationError, band, canChangeAttendance, canEditResource, freeFor, suggestAccessRole, canDecideLeave, canMarkSelf, canSeeAttendance, canSeePerformance, canTsAction, cellCode,
   disciplineScore, mainProgram, monthDays, nextCode, parseCsv, productivityScore, sheetHours, billableHours, toCsv, totals, tsWarnings, weekStart, workingDays,
   type Person, type Viewer,
 } from "@/lib/people";
@@ -149,5 +149,15 @@ describe("resource master data and allocation edits", () => {
     expect(freeFor(cur, "C")).toBe(10);
     expect(allocationError(cur, "A", 75)).toMatch(/at most 70%/);
     expect(allocationError(cur, "A", 70)).toBeNull();
+  });
+});
+
+describe("project role suggests an access role", () => {
+  it("maps manager and lead roles, everything else Engineer, blank none", () => {
+    expect(suggestAccessRole("Program Manager")).toBe("PROGRAM_MGR");
+    expect(suggestAccessRole("Project Manager")).toBe("DELIVERY_MGR");
+    expect(suggestAccessRole("Solution Architect")).toBe("MODULE_LEAD");
+    expect(suggestAccessRole("Senior Consultant")).toBe("ENGINEER");
+    expect(suggestAccessRole("")).toBeNull();
   });
 });

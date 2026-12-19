@@ -12,7 +12,9 @@ import {
   utcDate, workingDays, addDaysIso, type AttCode,
 } from "@/lib/people";
 import { asPerson, loadViewer, todayIso } from "./context";
+import { getOptions } from "@/server/masters/options";
 import { getSetting, setSetting, settingDef, type SettingKey } from "@/lib/settings";
+import { syncFromResource } from "@/lib/personSync";
 
 const iso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const loadPerson = (id: string) => db.resource.findUnique({ where: { id }, include: { allocations: true } });
@@ -172,16 +174,22 @@ export async function setAllocation(form: FormData) {
   const programId = String(form.get("programId"));
   const moduleId = String(form.get("moduleId") || "") || null;
   const pct = Number(form.get("pct"));
+  const hasRole = form.has("projectRole");
+  const projectRole = String(form.get("projectRole") ?? "").trim() || null;
   if (!mayStaffProgram(user, programId)) toTab(resourceId, "allocation", "e=" + encodeURIComponent("You can allocate only in your programs."));
   const cur = await db.allocation.findMany({ where: { resourceId } });
   const err = allocationError(cur, programId, pct);
   if (err) toTab(resourceId, "allocation", "e=" + encodeURIComponent(err));
   const p = await db.program.findUnique({ where: { id: programId } });
   if (moduleId && !(await db.module.findFirst({ where: { id: moduleId, stream: { programId } } }))) toTab(resourceId, "allocation", "e=" + encodeURIComponent("That module is not in this program."));
-  await db.allocation.upsert({ where: { resourceId_programId: { resourceId, programId } }, update: { pct, moduleId }, create: { resourceId, programId, pct, moduleId } });
+  const old = cur.find((a) => a.programId === programId);
+  if (projectRole && projectRole !== old?.projectRole && !(await getOptions("projectRole")).includes(projectRole)) toTab(resourceId, "allocation", "e=" + encodeURIComponent("Pick a Project Role from the list (Admin › Masters › Project Roles)."));
+  const roleData = hasRole ? { projectRole } : {};
+  await db.allocation.upsert({ where: { resourceId_programId: { resourceId, programId } }, update: { pct, moduleId, ...roleData }, create: { resourceId, programId, pct, moduleId, ...roleData } });
   await db.resource.update({ where: { id: resourceId }, data: { status: "ACTIVE", benchFrom: null } }).catch(() => null);
-  await slog(resourceId, `Allocated ${pct}% to ${p?.code}`, user.id);
-  await audit("ALLOCATION_SET", { userId: user.id, entity: "Resource", entityId: resourceId, programId, detail: { programId, pct, moduleId }, summary: `allocated ${(await db.resource.findUnique({ where: { id: resourceId } }))?.name ?? resourceId} ${pct}% to ${p?.code}` });
+  const roleTxt = hasRole && projectRole !== (old?.projectRole ?? null) ? ` as ${projectRole ?? "no Project Role"}` : "";
+  await slog(resourceId, `Allocated ${pct}% to ${p?.code}${roleTxt}`, user.id);
+  await audit("ALLOCATION_SET", { userId: user.id, entity: "Resource", entityId: resourceId, programId, detail: { programId, pct, moduleId, projectRole }, summary: `allocated ${(await db.resource.findUnique({ where: { id: resourceId } }))?.name ?? resourceId} ${pct}% to ${p?.code}${roleTxt}` });
   toTab(resourceId, "allocation", "ok=" + encodeURIComponent("Allocation saved."));
 }
 
@@ -227,6 +235,7 @@ export async function setStaffStatus(form: FormData) {
     where: { id: r.id },
     data: { status: x.status, lastDay: d(x.lastDay), leaveFrom: d(x.leaveFrom), leaveTo: d(x.leaveTo), statusNote: x.note || null, benchFrom: x.status === "BENCH" ? new Date() : null },
   });
+  await syncFromResource(db, r.id);
   let reqRef = "";
   if (x.request === "on" && r.allocations[0] && ["NOTICE", "RESIGNED", "LONG_LEAVE"].includes(x.status)) {
     const a = r.allocations[0];
@@ -305,6 +314,8 @@ export async function saveResourceDetails(form: FormData) {
   }
   if (!Object.keys(changed).length) toTab(resourceId, "profile", "ok=" + encodeURIComponent("Nothing changed."));
   await db.resource.update({ where: { id: resourceId }, data });
+  const synced = await syncFromResource(db, resourceId);
+  if (synced.userCreated) await audit("USER_CREATED", { userId: user.id, entity: "User", entityId: synced.userCreated, detail: { fromResource: resourceId, via: "Resource profile" } });
   await slog(resourceId, `Details changed: ${Object.keys(changed).join(", ")}`, user.id);
   await audit("RESOURCE_UPDATED", {
     userId: user.id, entity: "Resource", entityId: resourceId, detail: changed,

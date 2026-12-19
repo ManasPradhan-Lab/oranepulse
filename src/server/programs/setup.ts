@@ -10,6 +10,7 @@ import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { ALL_ROLES, canGrant, canManageProgram, isCustomer, roleIn, ROLE_LABEL } from "@/lib/permissions";
 import { allocationError } from "@/lib/people";
+import { getOptions } from "@/server/masters/options";
 import { checkUpload, ensureFolder, saveDocument } from "@/server/delivery/docstore";
 
 async function managed(form: FormData) {
@@ -36,7 +37,7 @@ const roleZ = z.enum(ALL_ROLES as [Role, ...Role[]]);
 const EmailZ = z.string().trim().toLowerCase().email();
 const PhoneZ = z.string().trim().max(30).regex(/^\+?[0-9 ()\-./]{6,30}$/);
 
-export type TeamRow = { userId?: string; key?: string; name?: string; email?: string; phone?: string; role?: string; pct?: string };
+export type TeamRow = { userId?: string; key?: string; name?: string; email?: string; phone?: string; role?: string; pct?: string; projectRole?: string };
 export type TeamSaveResult = { ok: boolean; message: string; errors: string[]; done: number[] };
 
 /** Team grid (Manas, 19 Dec): one row per person. Existing members change role, allocation or a blank phone. A new row
@@ -53,9 +54,14 @@ export async function saveTeam(code: string, rows: TeamRow[]): Promise<TeamSaveR
   const errors: string[] = [];
   const done: number[] = [];
   let added = 0, created = 0, changed = 0;
-  const list = z.array(z.object({ userId: z.string().optional(), key: z.string().optional(), name: z.string().max(120).optional(), email: z.string().max(200).optional(), phone: z.string().max(40).optional(), role: z.string().optional(), pct: z.string().max(10).optional() })).max(300).parse(rows);
+  const list = z.array(z.object({ userId: z.string().optional(), key: z.string().optional(), name: z.string().max(120).optional(), email: z.string().max(200).optional(), phone: z.string().max(40).optional(), role: z.string().optional(), pct: z.string().max(10).optional(), projectRole: z.string().max(120).optional() })).max(300).parse(rows);
+  const projectRoles = await getOptions("projectRole");
   for (let i = 0; i < list.length; i++) {
     const r = list[i];
+    if (r.projectRole?.trim() && !projectRoles.includes(r.projectRole.trim())) {
+      const cur = r.userId ? await db.allocation.findFirst({ where: { programId: program.id, resource: { userId: r.userId } }, select: { projectRole: true } }) : null;
+      if (cur?.projectRole !== r.projectRole.trim()) { errors.push(`Row ${i + 1}${r.name?.trim() ? ` (${r.name.trim()})` : ""}: pick a Project Role from the list.`); continue; }
+    }
     const label = `Row ${i + 1}${r.name?.trim() ? ` (${r.name.trim()})` : ""}`;
     try {
       const out = r.userId ? await updateOne(program.id, user.id, granter, r) : await addOne(program.id, user.id, granter, r);
@@ -89,7 +95,10 @@ async function updateOne(programId: string, byId: string, granter: Role, r: Team
   if (phone && !phone.success) return "phone: use digits, spaces, + and - only (6 to 30 characters).";
   const roleChange = newRole !== m.role;
   const pctChange = pct != null && pct !== (cur?.pct ?? null);
-  if (!roleChange && !pctChange && !phone) return "same";
+  const newPR = r.projectRole == null ? undefined : r.projectRole.trim() || null;
+  const prChange = newPR !== undefined && newPR !== (cur?.projectRole ?? null);
+  if (!roleChange && !pctChange && !phone && !prChange) return "same";
+  if (prChange && !res) return "has no Resources record, so no Project Role. Add them in People › Resources first.";
   if (roleChange) {
     if (m.userId === byId) return "you can't change your own role.";
     const side = isCustomer(m.user.orgRole) ? "CUSTOMER" : m.user.orgRole === "CONTRACTOR" ? "CONTRACTOR" : "ORANE";
@@ -99,10 +108,13 @@ async function updateOne(programId: string, byId: string, granter: Role, r: Team
   if (pctChange) { const err = allocationError(res!.allocations, programId, pct!); if (err) return err; }
   await db.$transaction(async (tx) => {
     if (roleChange) await tx.membership.update({ where: { id: m.id }, data: { role: newRole } });
-    if (pctChange) await tx.allocation.upsert({ where: { resourceId_programId: { resourceId: res!.id, programId } }, update: { pct: pct! }, create: { resourceId: res!.id, programId, pct: pct! } });
+    if (pctChange || prChange) {
+      const data = { ...(pctChange ? { pct: pct! } : {}), ...(prChange ? { projectRole: newPR } : {}) };
+      await tx.allocation.upsert({ where: { resourceId_programId: { resourceId: res!.id, programId } }, update: data, create: { resourceId: res!.id, programId, pct: pct ?? 0, projectRole: newPR ?? null } });
+    }
     if (phone?.success && res) await tx.resource.update({ where: { id: res.id }, data: { phone: phone.data } });
   });
-  const what = [roleChange && `role ${ROLE_LABEL[m.role]} → ${ROLE_LABEL[newRole]}`, pctChange && `allocation ${cur?.pct ?? 0}% → ${pct}%`, phone && "phone added"].filter(Boolean).join(", ");
+  const what = [roleChange && `role ${ROLE_LABEL[m.role]} → ${ROLE_LABEL[newRole]}`, pctChange && `allocation ${cur?.pct ?? 0}% → ${pct}%`, prChange && `Project Role ${cur?.projectRole ?? "none"} → ${newPR ?? "none"}`, phone && "phone added"].filter(Boolean).join(", ");
   await audit("MEMBERSHIP_UPDATED", { userId: byId, entity: "User", entityId: m.userId, programId, ref: m.user.name, summary: `changed ${m.user.name}: ${what}` });
   return { added: false, created: false };
 }
@@ -161,12 +173,13 @@ async function addOne(programId: string, byId: string, granter: Role, r: TeamRow
       if (Object.keys(fill).length) rr = await tx.resource.update({ where: { id: rr.id }, data: fill });
     }
     await tx.membership.create({ data: { userId: u.id, programId, role: wanted.data } });
-    await tx.allocation.upsert({ where: { resourceId_programId: { resourceId: rr.id, programId } }, update: { pct }, create: { resourceId: rr.id, programId, pct } });
+    const projectRole = r.projectRole?.trim() || null;
+    await tx.allocation.upsert({ where: { resourceId_programId: { resourceId: rr.id, programId } }, update: { pct, ...(projectRole ? { projectRole } : {}) }, create: { resourceId: rr.id, programId, pct, projectRole } });
     return { u, rr, created, addedRes };
   });
   if (out.created) await audit("USER_CREATED", { userId: byId, entity: "User", entityId: out.u.id, programId, ref: out.u.name, detail: { email, role: wanted.data, from: "program setup" }, summary: `created a Pulse account for ${out.u.name} (${email})` });
   if (out.addedRes) await audit("RESOURCE_CREATED", { userId: byId, entity: "Resource", entityId: out.rr.id, programId, ref: out.rr.name, summary: `added ${out.rr.name} to the Resources master` });
-  await audit("MEMBERSHIP_SET", { userId: byId, entity: "User", entityId: out.u.id, programId, ref: out.u.name, summary: `added ${out.u.name} as ${ROLE_LABEL[wanted.data]}, ${pct}% allocated` });
+  await audit("MEMBERSHIP_SET", { userId: byId, entity: "User", entityId: out.u.id, programId, ref: out.u.name, summary: `added ${out.u.name} as ${ROLE_LABEL[wanted.data]}${r.projectRole?.trim() ? ` (Project Role ${r.projectRole.trim()})` : ""}, ${pct}% allocated` });
   return { added: true, created: out.addedRes };
 }
 

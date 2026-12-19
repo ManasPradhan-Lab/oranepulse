@@ -7,6 +7,7 @@ import { audit } from "@/lib/audit";
 import { allocationError, parseCsv, utcDate } from "@/lib/people";
 import { parseDateInput, isoDate } from "@/lib/dates";
 import { RESOURCE_COLUMNS } from "./import-columns";
+import { syncFromResource } from "@/lib/personSync";
 
 export async function importResources(form: FormData) {
   const user = await requireUser();
@@ -44,6 +45,7 @@ export async function importResources(form: FormData) {
         where: { id }, update: data,
         create: { id, ...data, userId: linked && !(await db.resource.findUnique({ where: { userId: linked.id } })) ? linked.id : null },
       });
+      await syncFromResource(db, id);
       if (existing) updated++; else added++;
       const pno = Number(get(r, "Project No"));
       if (pno) {
@@ -53,7 +55,8 @@ export async function importResources(form: FormData) {
         const err = allocationError(await db.allocation.findMany({ where: { resourceId: id } }), prog.id, pct);
         if (err) { errors.push(`Row ${i + 2} (${name}): ${err}`); continue; }
         const mod = get(r, "Module Code") ? await db.module.findFirst({ where: { code: get(r, "Module Code"), stream: { programId: prog.id } } }) : null;
-        await db.allocation.upsert({ where: { resourceId_programId: { resourceId: id, programId: prog.id } }, update: { pct, moduleId: mod?.id ?? null }, create: { resourceId: id, programId: prog.id, pct, moduleId: mod?.id ?? null } });
+        const projectRole = get(r, "Project Role") || undefined;
+        await db.allocation.upsert({ where: { resourceId_programId: { resourceId: id, programId: prog.id } }, update: { pct, moduleId: mod?.id ?? null, ...(projectRole ? { projectRole } : {}) }, create: { resourceId: id, programId: prog.id, pct, moduleId: mod?.id ?? null, projectRole: projectRole ?? null } });
       }
     } catch (e) {
       errors.push(`Row ${i + 2} (${name}): ${e instanceof Error ? e.message.split("\n").pop() : "failed"}`);

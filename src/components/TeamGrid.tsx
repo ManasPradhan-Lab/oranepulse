@@ -6,10 +6,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { saveTeam, removeMember, type TeamRow } from "@/server/programs/setup";
+import { suggestAccessRole } from "@/lib/people";
 
 export type TeamPerson = { key: string; name: string; email: string; phone: string; designation: string; free: number };
-export type TeamMember = { userId: string; name: string; email: string; phone: string; role: string; roleLabel: string; pct: string; hasResource: boolean; canRole: boolean; canRemove: boolean; you: boolean };
-type Row = TeamRow & { _key?: string; _lockEmail?: boolean; _lockPhone?: boolean; _free?: number };
+export type TeamMember = { userId: string; name: string; email: string; phone: string; role: string; roleLabel: string; pct: string; projectRole: string; hasResource: boolean; canRole: boolean; canRemove: boolean; you: boolean };
+type Row = TeamRow & { _key?: string; _lockEmail?: boolean; _lockPhone?: boolean; _free?: number; _roleSet?: boolean };
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const MIN_BLANKS = 10;
@@ -19,14 +20,14 @@ const withBlanks = (rows: Row[]) => {
   const used = rows.filter(filled);
   return [...used, ...Array.from({ length: Math.max(1, MIN_BLANKS - used.length) }, blank)];
 };
-const COLS = ["name", "email", "phone", "role", "pct"] as const;
+const COLS = ["name", "email", "phone", "role", "pct", "projectRole"] as const;
 
-export function TeamGrid({ program, mode, members, people, roles }: {
-  program: string; mode: string; members: TeamMember[]; people: TeamPerson[]; roles: { value: string; label: string }[];
+export function TeamGrid({ program, mode, members, people, roles, projectRoles }: {
+  program: string; mode: string; members: TeamMember[]; people: TeamPerson[]; roles: { value: string; label: string }[]; projectRoles: string[];
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [edits, setEdits] = useState<Record<string, { role?: string; pct?: string; phone?: string }>>({});
+  const [edits, setEdits] = useState<Record<string, { role?: string; pct?: string; phone?: string; projectRole?: string }>>({});
   const [rows, setRows] = useState<Row[]>(() => withBlanks([]));
   const [errs, setErrs] = useState<Record<number, string>>({});
   const [msg, setMsg] = useState<{ ok: boolean; text: string; errors: string[] } | null>(null);
@@ -38,7 +39,7 @@ export function TeamGrid({ program, mode, members, people, roles }: {
 
   const memberEdits = Object.entries(edits).filter(([id, e]) => {
     const m = members.find((x) => x.userId === id);
-    return m && ((e.role != null && e.role !== m.role) || (e.pct != null && e.pct !== m.pct) || (e.phone != null && e.phone.trim() !== m.phone));
+    return m && ((e.role != null && e.role !== m.role) || (e.pct != null && e.pct !== m.pct) || (e.phone != null && e.phone.trim() !== m.phone) || (e.projectRole != null && e.projectRole !== m.projectRole));
   });
   const newRows = rows.map((r, i) => [r, i] as const).filter(([r]) => filled(r));
   const dirty = memberEdits.length > 0 || newRows.length > 0;
@@ -75,7 +76,8 @@ export function TeamGrid({ program, mode, members, people, roles }: {
         cells.forEach((v, dc) => {
           const k = COLS[c + dc];
           if (!k) return;
-          if (k === "role") { const rv = roleOf(v); if (rv) r.role = rv; }
+          if (k === "role") { const rv = roleOf(v); if (rv) { r.role = rv; r._roleSet = true; } }
+          else if (k === "projectRole") { const pr = projectRoles.find((x) => x.toLowerCase() === v.trim().toLowerCase()); if (pr) r.projectRole = pr; }
           else if (k === "pct") r.pct = v.replace("%", "").trim();
           else r[k] = v.trim();
         });
@@ -91,8 +93,8 @@ export function TeamGrid({ program, mode, members, people, roles }: {
   const save = useCallback((done?: (ok: boolean) => void) => {
     const send: TeamRow[] = [];
     const where: ({ member: string } | { row: number })[] = [];
-    for (const [id, e] of memberEdits) { send.push({ userId: id, role: e.role, pct: e.pct, phone: e.phone }); where.push({ member: id }); }
-    for (const [r, i] of newRows) { send.push({ key: r._key, name: r.name, email: r.email, phone: r.phone, role: r.role, pct: r.pct || String(Math.min(100, known(r)?.free ?? 100)) }); where.push({ row: i }); }
+    for (const [id, e] of memberEdits) { send.push({ userId: id, role: e.role, pct: e.pct, phone: e.phone, projectRole: e.projectRole }); where.push({ member: id }); }
+    for (const [r, i] of newRows) { send.push({ key: r._key, name: r.name, email: r.email, phone: r.phone, role: r.role, projectRole: r.projectRole, pct: r.pct || String(Math.min(100, known(r)?.free ?? 100)) }); where.push({ row: i }); }
     if (!send.length) { done?.(true); return; }
     // check emails here first, so a typo never reaches the server
     const bad: Record<number, string> = {};
@@ -155,7 +157,7 @@ export function TeamGrid({ program, mode, members, people, roles }: {
     <div className={`sg-bar team-bar ${where}`}>
       <button type="button" className="btn primary sg-save" onClick={() => save()} disabled={pending || !dirty} aria-busy={pending}>{pending ? "Saving…" : dirty ? "Save" : "Saved"}</button>
       <button type="button" className="btn" onClick={() => setRows((rs) => [...rs, ...Array.from({ length: 5 }, blank)])}>Add 5 Rows</button>
-      {where === "top" && <span className="small muted">Type a name to pick someone from the Resources master (their email fills in). For someone new, type the name and email: Save adds them to the master and to the program. You can paste rows from Excel: Name, Email, Phone, Role, Allocation %.</span>}
+      {where === "top" && <span className="small muted">Type a name to pick someone from the Resources master (their email fills in). For someone new, type the name and email: Save adds them to the master and to the program. Access Role is what they can do in Pulse; Project Role is what they do on this program (picking one suggests an Access Role). You can paste rows from Excel: Name, Email, Phone, Access Role, Allocation %, Project Role.</span>}
       <span className="small sg-state" role="status">{pending ? "Saving…" : dirty ? `${newRows.length + memberEdits.length} unsaved row${newRows.length + memberEdits.length === 1 ? "" : "s"}` : ""}</span>
     </div>
   );
@@ -176,8 +178,9 @@ export function TeamGrid({ program, mode, members, people, roles }: {
             <th style={{ minWidth: 180 }}>Name<span className="req"> *</span></th>
             <th style={{ minWidth: 200 }}>Email<span className="req"> *</span></th>
             <th style={{ minWidth: 130 }}>Phone<small className="muted"> (optional)</small></th>
-            <th style={{ minWidth: 160 }}>Role<span className="req"> *</span></th>
+            <th style={{ minWidth: 160 }} title="What they can do in Pulse">Access Role<span className="req"> *</span></th>
             <th style={{ minWidth: 90 }} className="num">Alloc. %</th>
+            <th style={{ minWidth: 170 }} title="What they do on this program (Admin › Masters › Project Roles)">Project Role</th>
             <th />
           </tr></thead>
           <tbody>
@@ -196,6 +199,10 @@ export function TeamGrid({ program, mode, members, people, roles }: {
                     : <input value={m.roleLabel} readOnly aria-label={`Role of ${m.name}`} title={m.you ? "You can't change your own role" : "You can't change this role"} />}</td>
                   <td><input className="num" inputMode="decimal" value={e.pct ?? m.pct} readOnly={!m.hasResource} placeholder={m.hasResource ? "" : "–"} aria-label={`Allocation of ${m.name}`}
                     title={m.hasResource ? undefined : "No Resources record, so no allocation"} onChange={(ev) => set({ pct: ev.target.value.replace(/[^0-9.]/g, "") })} /></td>
+                  <td>{m.hasResource
+                    ? <select value={e.projectRole ?? m.projectRole} aria-label={`Project Role of ${m.name}`} onChange={(ev) => set({ projectRole: ev.target.value })}>
+                        <option value="">–</option>{projectRoles.map((x) => <option key={x} value={x}>{x}</option>)}{m.projectRole && !projectRoles.includes(m.projectRole) && <option value={m.projectRole}>{m.projectRole}</option>}</select>
+                    : <input value="" readOnly placeholder="–" aria-label={`Project Role of ${m.name}`} title="No Resources record, so no allocation" />}</td>
                   <td className="sg-x">{m.canRemove && <button type="button" className="btn sm" onClick={() => remove(m)} disabled={pending} title={`Remove ${m.name} from the program`} aria-label={`Remove ${m.name}`}>✕</button>}{m.you && <span className="small muted">you</span>}</td>
                 </tr>);
             })}
@@ -237,10 +244,17 @@ export function TeamGrid({ program, mode, members, people, roles }: {
                     onChange={(ev) => setRow(i, { email: ev.target.value })} onPaste={(ev) => onPaste(ev, i, 1)} onKeyDown={(ev) => onKey(ev, i, 1)} /></td>
                   <td><input data-tg={`${i}:2`} type="tel" value={r.phone ?? ""} readOnly={r._lockPhone} maxLength={30} aria-label={`Phone row ${n}`}
                     onChange={(ev) => setRow(i, { phone: ev.target.value })} onPaste={(ev) => onPaste(ev, i, 2)} onKeyDown={(ev) => onKey(ev, i, 2)} /></td>
-                  <td><select data-tg={`${i}:3`} value={r.role ?? "ENGINEER"} aria-label={`Role row ${n}`} onChange={(ev) => setRow(i, { role: ev.target.value })}>
+                  <td><select data-tg={`${i}:3`} value={r.role ?? "ENGINEER"} aria-label={`Access Role row ${n}`} onChange={(ev) => setRow(i, { role: ev.target.value, _roleSet: true })}>
                     {roles.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></td>
                   <td><input data-tg={`${i}:4`} className="num" inputMode="decimal" value={r.pct ?? ""} placeholder={filled(r) ? String(Math.min(100, who?.free ?? 100)) : ""} aria-label={`Allocation row ${n}`}
                     onChange={(ev) => setRow(i, { pct: ev.target.value.replace(/[^0-9.]/g, "") })} onPaste={(ev) => onPaste(ev, i, 4)} onKeyDown={(ev) => onKey(ev, i, 4)} /></td>
+                  <td><select data-tg={`${i}:5`} value={r.projectRole ?? ""} aria-label={`Project Role row ${n}`} onKeyDown={(ev) => onKey(ev, i, 5)}
+                    onChange={(ev) => {
+                      const pr = ev.target.value;
+                      const s = suggestAccessRole(pr);
+                      setRow(i, { projectRole: pr, ...(!r._roleSet && s && roles.some((o) => o.value === s) ? { role: s } : {}) });
+                    }}>
+                    <option value="">–</option>{projectRoles.map((x) => <option key={x} value={x}>{x}</option>)}</select></td>
                   <td className="sg-x">
                     {filled(r) && <button type="button" className="btn sm" title="Clear this row" onClick={() => setRows((rs) => withBlanks(rs.filter((_, j) => j !== i)))}>✕</button>}
                   </td>

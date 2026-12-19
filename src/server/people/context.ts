@@ -24,6 +24,7 @@ export type PeopleFilter = { programId?: string; streamId?: string; moduleId?: s
 const personInclude = {
   allocations: { include: { program: { select: { id: true, code: true, number: true, portfolioId: true } }, module: { select: { id: true, code: true, streamId: true } } } },
   manager: { select: { id: true, name: true } },
+  user: { select: { email: true } },
 } satisfies Prisma.ResourceInclude;
 export type PersonRow = Prisma.ResourceGetPayload<{ include: typeof personInclude }>;
 

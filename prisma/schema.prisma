@@ -186,6 +186,7 @@ model Stream {
   modules      Module[]
   milestones   Milestone[]
   deliverables Deliverable[]
+  documents    Document[]
 }
 
 model Module {
@@ -206,6 +207,7 @@ model Module {
   scopeItems  ScopeItem[]
   tickets     Ticket[] // AMS
   allocations Allocation[] // M4
+  documents   Document[]
 }
 
 model Milestone {
@@ -229,6 +231,7 @@ model Milestone {
   tasks        Task[]
   gaps         Gap[]
   deliverables Deliverable[]
+  documents    Document[]
 }
 
 model Frd {
@@ -315,6 +318,7 @@ model Task {
   assignees     TaskAssignee[]
   waitsOn       TaskDependency[] @relation("TaskWaits")
   blocks        TaskDependency[] @relation("TaskBlocks")
+  tags          TaskTag[]
 
   @@index([moduleId])
   @@index([milestoneId])
@@ -460,6 +464,7 @@ model Allocation {
   programId  String
   pct        Float    @default(100) // sum per resource must stay <= 100
   moduleId   String? // People module (M4), additive: the module the person works in (team views, register filters)
+  projectRole String? // role played on this program (Masters "projectRole"), separate from Designation and from the access role
   resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
   program    Program  @relation(fields: [programId], references: [id], onDelete: Cascade)
   module     Module?  @relation(fields: [moduleId], references: [id], onDelete: SetNull)
@@ -1161,6 +1166,10 @@ model Document {
   kind           String? // FRD | SOLUTION | SIGNOFF | TRAINING | EVIDENCE | CONTRACT | INVOICE | MINUTES | OTHER
   linkedType     String? // FRD | GAP | DEPENDENCY | RISK | OPEN_ITEM | DELIVERABLE | MILESTONE | TASK
   linkedId       String?
+  /// Optional details picked at upload (Manas 19 Dec): which stream, module or milestone the document belongs to.
+  streamId       String?
+  moduleId       String?
+  milestoneId    String?
   currentVersion Int               @default(0)
   createdById    String?
   createdAt      DateTime          @default(now())
@@ -1170,6 +1179,10 @@ model Document {
   versions       DocumentVersion[]
   frd            Frd?              @relation("FrdDocument")
   deliverables   Deliverable[]     @relation("DeliverableEvidence")
+  stream         Stream?           @relation(fields: [streamId], references: [id], onDelete: SetNull)
+  module         Module?           @relation(fields: [moduleId], references: [id], onDelete: SetNull)
+  milestone      Milestone?        @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+  tags           DocumentTag[]
 
   @@index([programId, vault])
   @@index([linkedType, linkedId])
@@ -1503,4 +1516,43 @@ model MasterValue {
 
   @@unique([list, label])
   @@index([list, sort])
+}
+// ==== Tags ====
+/// A tag (Manas 19 Dec): anyone can add one to a task or document, remove it, or search by it; Admin manages the list in Masters.
+/// One list for the whole company. key = lower-case label, so "SAP" and "sap" are the same tag.
+model Tag {
+  id          String        @id @default(cuid())
+  label       String
+  key         String        @unique
+  active      Boolean       @default(true)
+  sort        Int           @default(0)
+  createdById String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  tasks       TaskTag[]
+  documents   DocumentTag[]
+}
+
+model TaskTag {
+  taskId      String
+  tagId       String
+  createdById String?
+  createdAt   DateTime @default(now())
+  task        Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  tag         Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, tagId])
+  @@index([tagId])
+}
+
+model DocumentTag {
+  documentId  String
+  tagId       String
+  createdById String?
+  createdAt   DateTime @default(now())
+  document    Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  tag         Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([documentId, tagId])
+  @@index([tagId])
 }

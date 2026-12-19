@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import {
   Activity, AlertTriangle, BarChart3, Briefcase, CalendarCheck, CalendarDays, CheckSquare, Clock, Database, FileCheck2, FileText,
   FolderKanban, GitPullRequestArrow, Hourglass, KeyRound, LayoutDashboard, Link2, ListChecks, type LucideIcon, Package,
-  PieChart, Scale, Settings, ShieldCheck, Ticket, UserCog, Users,
+  PieChart, Scale, Settings, ShieldCheck, Tag, Ticket, UserCog, Users,
 } from "lucide-react";
 
 export type NavLinkItem = { id: string; label: string; href: string; ready: boolean; owner?: string; count?: number };
@@ -13,7 +13,7 @@ export type NavLinkItem = { id: string; label: string; href: string; ready: bool
 const ICON: Record<string, LucideIcon> = {
   mypulse: Activity, overview: LayoutDashboard, dashboards: LayoutDashboard, programs: FolderKanban, tasks: CheckSquare,
   requirements: FileCheck2, waiting: Hourglass, dependencies: Link2, risks: AlertTriangle, decisions: Scale,
-  deliverables: Package, meetings: CalendarDays, documents: FileText, tickets: Ticket, crs: GitPullRequestArrow,
+  deliverables: Package, meetings: CalendarDays, documents: FileText, tags: Tag, tickets: Ticket, crs: GitPullRequestArrow,
   resources: Users, attendance: CalendarCheck, timesheets: Clock, hr: Briefcase, vault: KeyRound, pnl: PieChart,
   reports: BarChart3, access: ShieldCheck, admin: Settings, masters: Database, people: UserCog, log: ListChecks,
 };
