@@ -8,11 +8,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  cellText, codeOf, COLS, relevel, removeRows, customCols, filterPicks, isBlankRow, milestonesFor, viewRows, DATE_COLS, normalize, parseCell, parseTsv, rowErrors, STATUS_LABEL, toTsv,
+  cellText, codeOf, COLS, relevel, removeRows, sectionRollup, customCols, filterPicks, isBlankRow, milestonesFor, viewRows, DATE_COLS, normalize, parseCell, parseTsv, rowErrors, STATUS_LABEL, toTsv,
   type Col, type ColKey, type GridMilestone, type GridRow, type GridStatus, type Patch,
 } from "@/lib/grid";
 import { expectedPct } from "@/lib/progress";
-import { isoDate } from "@/lib/dates";
+import { formatDate, isoDate } from "@/lib/dates";
 import { splitOwners } from "@/lib/assignees";
 import { RelationDialog, type Mode, type Place } from "@/components/tasks/Relations";
 import { deleteView, saveGrid, saveView, setDefaultView, type SavePayload, type ViewConfig } from "@/server/grid/actions";
@@ -93,6 +93,7 @@ export function TaskGrid(p: Props) {
     return () => ro.disconnect();
   }, []);
 
+  const roll = useMemo(() => sectionRollup(rows), [rows]); // section dates and % from its tasks
   const allCols = useMemo(() => [...COLS, ...customCols(p.customFields)], [p.customFields]);
   const cols = useMemo(() => allCols.filter((c) => !cfg.hidden?.includes(c.key)), [allCols, cfg.hidden]);
   const moduleOf = useMemo(() => new Map(p.streams.flatMap((s) => s.modules.map((m) => [m.id, { ...m, streamId: s.id }]))), [p.streams]);
@@ -783,6 +784,8 @@ export function TaskGrid(p: Props) {
                           onBlur={() => { if (closing.current) { closing.current = false; return; } if (edit && commitText(edit.pos, edit.text)) setEdit(null); }} />
                       ) : blank ? (
                         c.key === "title" && ri === real.length ? <em className="muted">Type a new task here…</em> : c.key === "module" ? <span className="muted">{r.moduleCode}</span> : ""
+                      ) : r.kind === "SECTION" && roll.has(r.id) && (DATE_COLS.includes(c.key) || c.key === "pct") ? (
+                        <span className="tg-roll" title="From the tasks in this section">{c.key === "pct" ? `${Math.round(roll.get(r.id)!.pct * 100)}%` : (() => { const v = roll.get(r.id)![c.key as "plannedStart"]; return v ? formatDate(new Date(v + "T00:00:00Z")) : ""; })()}</span>
                       ) : c.key === "status" && r.kind === "TASK" ? (
                         <span className={`loz ${r.status === "COMPLETE" ? "done" : r.status === "IN_PROGRESS" ? (r.plannedEnd && r.plannedEnd < p.asOf ? "late" : "prog") : r.status === "ON_HOLD" ? "risk" : r.plannedStart && r.plannedStart < p.asOf ? "late" : "todo"}`}>{STATUS_LABEL[r.status]}</span>
                       ) : c.key === "pct" && r.kind === "TASK" ? (

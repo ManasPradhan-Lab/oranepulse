@@ -887,3 +887,13 @@ html[data-theme="paper"] .xp-tile { text-decoration: none; } html[data-theme="pa
 .tg-row.sub .tg-cell.title { color: var(--text2); font-size: 12.5px; }
 html[data-theme="paper"] .tg-ico.sec { background: var(--text); } html[data-theme="paper"] .tg-ico.task { border-color: var(--text); }
 html[data-theme="paper"] .tg-row.sec .tg-cell.title { color: var(--text); }
+
+/* Program page More menu (Manas 19 Dec) */
+.more-wrap { position: relative; display: inline-block; }
+.more-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 260px; white-space: nowrap; background: var(--surface); border: 1px solid var(--border); border-radius: 3px; box-shadow: 0 8px 24px rgba(9,30,66,.15); padding: 4px 0 6px; text-align: left; }
+.more-menu h6 { margin: 8px 12px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.more-menu a, .more-menu button { display: block; width: 100%; padding: 6px 14px; background: none; border: 0; font: inherit; color: var(--text, inherit); text-align: left; cursor: pointer; text-decoration: none; }
+.more-menu a:hover, .more-menu button:hover, .more-menu a:focus-visible, .more-menu button:focus-visible { background: var(--hover, rgba(9,30,66,.06)); }
+.more-dlg { padding: 14px 18px; } .more-dlg footer { gap: 8px; }
+.more-kinds { display: grid; gap: 6px; margin-bottom: 8px; }
+.tg-roll { color: var(--link); font-weight: 600; font-size: 12px; } html[data-theme="paper"] .tg-roll { color: var(--text); }
