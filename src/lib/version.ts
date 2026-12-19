@@ -7,6 +7,7 @@ export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
     changes: [
+      "Clone Program (Admin): from the program page, copy a program into a new one with the next free project number. Setup always comes along (streams, modules, milestones, settings, custom fields, lifecycles, escalation rules, shared views); the plan, team, owners and dates are choices, with dates moved to a new start, kept or cleared, and progress reset by default. Logged in the new program's Project Log.",
       "Task template: required columns are marked * (in red), and new optional master setup sheets (Streams, Modules, Milestones, Team) set up a program in one upload, even with no tasks. Downloaded from a program, they come filled with its current setup to edit and re-import.",
       "Test logins only work when Pulse is opened as localhost, even if the setting is left on.",
       "Program Settings › Program Details: rename a program and change its short code, portfolio, customer, dates and currency (logged). The project number and references never change.",
