@@ -640,8 +640,8 @@ tr.total td { border-top: 2px solid var(--border); }
 .rp-mod { width: 100%; max-width: 340px; }
 .rp-actions { margin-top: 16px; }
 .rp-pct { width: 72px; }
-/* Add to a Program: Program, Module, Project Role, % and Allocate on one line (scrolls sideways on a narrow screen). */
-.rp-addrow { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
+/* Add to a Program: Program, Module, Project Role, % and Allocate on one line when there is room; wraps on a narrow window. */
+.rp-addrow { flex-wrap: wrap; }
 .rp-addrow > * { flex: none; }
 .rp-addrow select, .rp-addrow .cbx-input { width: 200px; }
 .rp-pctcell { white-space: nowrap; }
