@@ -152,6 +152,13 @@ export const SETTINGS = [
     options: [{ value: "START", label: "Program Start" }, { value: "END", label: "Program End (Go-Live)" }, { value: "DATE", label: "A Date" }],
   },
   { key: "finance.oneTimeDate", module: "Finance", type: "text", default: "", label: "One-Time Payment Date", help: "Used when the one-time payment falls on a date (YYYY-MM-DD)." },
+  // ---- Milestones (Manas, 19 Dec: on a program already under way, type a milestone's progress by hand).
+  {
+    key: "milestone.progressSource", module: "Milestones", type: "select", default: "MANUAL",
+    label: "Milestone Progress Typed By Hand",
+    help: "Wins When Typed (default): a typed % is the milestone's progress until it is cleared. Only Without Tasks: the task roll-up wins as soon as the milestone has tasks.",
+    options: [{ value: "MANUAL", label: "Wins When Typed" }, { value: "TASKS", label: "Only Without Tasks" }],
+  },
 ] as const satisfies readonly SettingDef[];
 
 export type SettingKey = (typeof SETTINGS)[number]["key"];
