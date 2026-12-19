@@ -216,6 +216,9 @@ export function suggestAccessRole(projectRole: string | null | undefined): Role 
 }
 /** A person's email for lists: the resource's own, else their Pulse login's. */
 export const emailOf = (r: { email?: string | null; user?: { email: string } | null }) => r.email || r.user?.email || "";
+/** Manas (19 Dec): a person with no email shows in red. Add `noEmailCls(email)` to the name's element; open positions are not people, so leave them out. */
+export const NO_EMAIL_TITLE = "No email address set up: this person can't sign in or get emails. Add one on their profile or in Admin › Resource Contacts.";
+export const noEmailCls = (email: string | null | undefined) => (email && email.trim() ? "" : "no-email");
 /** Allocation still free for one program row: 100 minus every other program's share. */
 export const freeFor = (current: { programId: string; pct: number }[], programId: string) =>
   Math.max(0, 100 - current.filter((a) => a.programId !== programId).reduce((s, a) => s + a.pct, 0));

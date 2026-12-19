@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { formatDate } from "@/lib/dates";
 import {
   ATT, band, CONTRACTOR_TYPE, canChangeAttendance, canEditResource, canSeeAttendance, canSeePay, canSeePerformance, canStaff, freeFor, monthDays, monthlyCost,
-  STAFF_STATUS, totals, cellCode, canSetGeneralManagement, GM_LABEL, GM_LEVEL, gmLevelOf, type GmLevel, mainProgram, isAttCode, TS_LABEL, utcDate, type StaffStatus, type TsStatus,
+  STAFF_STATUS, totals, cellCode, noEmailCls, NO_EMAIL_TITLE, canSetGeneralManagement, GM_LABEL, GM_LEVEL, gmLevelOf, type GmLevel, mainProgram, isAttCode, TS_LABEL, utcDate, type StaffStatus, type TsStatus,
 } from "@/lib/people";
 import { asPerson, loadViewer, settingsFor, todayIso } from "@/server/people/context";
 import { performanceOf } from "@/server/people/performance";
@@ -91,11 +91,11 @@ export default async function ResourcePage({ params, searchParams }: { params: P
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {r.user?.photoKey ? <img src={photoUrl(r.user)!} alt="" className="avatar rp-avatar" /> : <span className="avatar rp-avatar">{initials(r.name)}</span>}
         <div className="rp-who">
-          <h1>{r.name} <span className={`loz ${st.loz}`}>{st.label}</span>{gm && <> <span className="loz prog" title={`${GM_LEVEL[gm].label}: ${GM_LEVEL[gm].help}`}>{GM_LABEL} · {GM_LEVEL[gm].short}</span></>}</h1>
+          <h1><span className={noEmailCls(r.email ?? r.user?.email)} title={r.email ?? r.user?.email ? undefined : NO_EMAIL_TITLE}>{r.name}</span> <span className={`loz ${st.loz}`}>{st.label}</span>{gm && <> <span className="loz prog" title={`${GM_LEVEL[gm].label}: ${GM_LEVEL[gm].help}`}>{GM_LABEL} · {GM_LEVEL[gm].short}</span></>}</h1>
           <div className="muted">{sub || "No designation yet"}</div>
           <div className="rp-chips small">
             <span><b>Employee ID</b> {r.employeeId ?? <span className="muted">Not set</span>}</span>
-            <span><b>Email</b> {r.email ?? r.user?.email ?? <span className="muted">Not set</span>}</span>
+            <span><b>Email</b> {r.email ?? r.user?.email ?? <span className="no-email" title={NO_EMAIL_TITLE}>Not set</span>}</span>
             {r.phone && <span><b>Phone</b> {r.phone}</span>}
             <span><b>People Manager</b> {r.manager?.name ?? <span className="muted">Not set</span>}</span>
             {r.weeklyHours != null && <span><b>Weekly Hours</b> {r.weeklyHours}</span>}

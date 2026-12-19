@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { cleanEmail, cleanPhone, emailProblem, generatePassword, phoneProblem, type ContactRow } from "@/lib/contacts";
 import { adminPasswordProblem } from "@/lib/contacts";
+import { noEmailCls, NO_EMAIL_TITLE } from "@/lib/people";
 import { saveContacts, sendPasswordReset, setPassword } from "@/server/admin/contacts";
 
 type Field = "email" | "phone";
@@ -99,7 +100,7 @@ export function ContactsGrid({ rows, roles, selfUserId }: { rows: ContactRow[]; 
         <thead><tr><th>Name</th><th>Designation</th><th style={{ minWidth: 240 }}>Email</th><th style={{ minWidth: 160 }}>Phone</th><th>Pulse Account</th><th>Password</th><th /></tr></thead>
         <tbody>{shown.map((r, i) => (
           <tr key={r.key}>
-            <td><b>{r.name}</b>{r.status && r.status !== "ACTIVE" && <> <span className="loz">{r.status.replace("_", " ")}</span></>}</td>
+            <td className={noEmailCls(val(r, "email"))} title={val(r, "email") ? undefined : NO_EMAIL_TITLE}><b>{r.name}</b>{r.status && r.status !== "ACTIVE" && <> <span className="loz">{r.status.replace("_", " ")}</span></>}</td>
             <td className="small">{r.designation || "–"}</td>
             {(["email", "phone"] as const).map((f) => {
               const err = errors[`${r.key}|${f}`];

@@ -858,3 +858,6 @@ html[data-theme="paper"] .xp-tile { text-decoration: none; } html[data-theme="pa
 .bulk-grid select, .bulk-grid input { font: inherit; font-weight: 400; border: 1px solid var(--border); border-radius: 3px; padding: 5px 8px; }
 .bulk-preview { margin-top: 10px; max-height: 320px; overflow: auto; border-top: 1px solid var(--row); }
 .bulk-skip td { color: var(--muted); }
+
+/* Manas (19 Dec): people with no email address show in red (noEmailCls in src/lib/people.ts). */
+.no-email, .no-email a, a.no-email, .no-email b { color: var(--r); }

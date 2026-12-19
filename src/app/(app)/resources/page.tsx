@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { canView, isCustomer } from "@/lib/permissions";
-import { emailOf, canSeePay, GM_LABEL, GM_LEVEL, gmCell, isOrgOverhead, projectCount, STAFF_STATUS, monthlyCost, type StaffStatus } from "@/lib/people";
+import { emailOf, noEmailCls, NO_EMAIL_TITLE, canSeePay, GM_LABEL, GM_LEVEL, gmCell, isOrgOverhead, projectCount, STAFF_STATUS, monthlyCost, type StaffStatus } from "@/lib/people";
 import { filterOptions, loadViewer, scopedPeople } from "@/server/people/context";
 import { importResources } from "@/server/people/import";
 import { AutoSubmit } from "@/components/people/AutoSubmit";
@@ -83,8 +83,8 @@ export default async function ResourcesPage({ searchParams }: { searchParams: Pr
               return (
                 <tr key={r.id}>
                   {bulk && <td className="bulk-col"><input type="checkbox" className="bulk-pick" value={r.id} aria-label={`Select ${r.name}`} /></td>}
-                  <td><Link href={`/resources/${encodeURIComponent(r.id)}`}><b>{r.name}</b></Link></td>
-                  <td className="small">{emailOf(r) ? <a href={`mailto:${emailOf(r)}`}>{emailOf(r)}</a> : <span className="muted">–</span>}</td>
+                  <td className={noEmailCls(emailOf(r))} title={emailOf(r) ? undefined : NO_EMAIL_TITLE}><Link href={`/resources/${encodeURIComponent(r.id)}`}><b>{r.name}</b></Link></td>
+                  <td className="small">{emailOf(r) ? <a href={`mailto:${emailOf(r)}`}>{emailOf(r)}</a> : <span className="no-email" title={NO_EMAIL_TITLE}>Not set</span>}</td>
                   <td>{r.designation}</td><td>{r.resourceType}</td><td>{r.location}</td>
                   <td className="small">{isOrgOverhead(r) ? <span className="loz prog" title={`${GM_LEVEL.ORG.label}: ${GM_LEVEL.ORG.help}`}>{GM_LABEL}</span> : r.allocations.map((a) => `${a.program.code}${a.module ? " " + a.module.code : ""} ${a.pct}%${a.projectRole ? ` (${a.projectRole})` : ""}`).join(" · ")}</td>
                   <td className="num" data-sort={projectCount(r.allocations)}>{projectCount(r.allocations)}</td>

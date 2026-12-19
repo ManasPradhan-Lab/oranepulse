@@ -2,6 +2,7 @@
 // Team button in the top bar (Manas, 18 Dec): opens the Team pane with each teammate's attendance today
 // (office, home icon for WFH, leave icon, client site, absent) and a green dot when they are on Pulse now.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { noEmailCls, NO_EMAIL_TITLE } from "@/lib/people";
 
 type Mate = { id: string; name: string; role: string; boss: boolean; status: string; online: boolean; phone?: string; email?: string };
 const STATUS: Record<string, { icon: string; label: string; color: string }> = {
@@ -57,7 +58,7 @@ export function TeamButton() {
                 <li key={m.id}>
                   <span className={`pdot${m.online ? " on" : ""}`} title={m.online ? "On Pulse now" : "Not on Pulse"} aria-label={m.online ? "On Pulse now" : "Offline"} />
                   <span className="tname">
-                    <a href={`/resources/${encodeURIComponent(m.id)}`}>{m.name}</a>{m.boss && <em> · People Manager</em>}
+                    <a href={`/resources/${encodeURIComponent(m.id)}`} className={noEmailCls(m.email)} title={m.email ? undefined : NO_EMAIL_TITLE}>{m.name}</a>{m.boss && <em> · People Manager</em>}
                     <small>
                       {[m.role && <span key="r">{m.role}</span>,
                         m.phone && <a key="p" href={`tel:${m.phone.replace(/[^+\d]/g, "")}`} title={`Call ${m.name}`}>📞 {m.phone}</a>,
