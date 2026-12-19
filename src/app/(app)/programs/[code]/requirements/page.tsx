@@ -9,16 +9,19 @@ import { pct } from "@/lib/progress";
 import { programPage } from "@/server/delivery/context";
 import { ACCEPT } from "@/server/delivery/docstore";
 import {
-  addSolution, createFrd, createGap, deleteSolution, frdAttachment, importGaps, linkFrdDocument, linkGapTask, moveGapStage, setSolutionDocument,
+  addSolution, deleteFrd, createFrd, createGap, deleteSolution, frdAttachment, importGaps, linkFrdDocument, linkGapTask, moveGapStage, setSolutionDocument,
   setTaskSolution, splitGapTasks, unlinkGapTask, updateFrd, uploadFrdFile,
 } from "@/server/delivery/requirements";
 import { Flash, ImportBox, ProgramTabs } from "@/components/delivery/ui";
 import { PopOut } from "@/components/delivery/PopOut";
-import { GapGrid } from "@/components/delivery/GapGrid";
+import { GapGrid, type GapInfo } from "@/components/delivery/GapGrid";
+import { ModulePicker, type PickOpt } from "@/components/delivery/ModulePicker";
+import { EscClosesPopovers, PopClose } from "@/components/delivery/PopClose";
+import { LiveSearch } from "@/components/delivery/LiveSearch";
 import { TaskPicker } from "@/components/delivery/TaskPicker";
 import { DateInput } from "@/components/DateInput";
 
-type SP = { view?: string; frd?: string; gap?: string; stage?: string; q?: string; e?: string; ok?: string; mod?: string };
+type SP = { view?: string; pane?: string; frd?: string; gap?: string; stage?: string; q?: string; e?: string; ok?: string; mod?: string };
 const FRD_STATUS: Record<string, string> = { DRAFT: "Draft", IN_REVIEW: "In Review", SIGNED: "Customer Signed" };
 const frdLoz = (s: string) => `loz ${s === "SIGNED" ? "done" : s === "IN_REVIEW" ? "prog" : ""}`;
 const stageLoz = (s: string) => `loz ${isSignedOff(s) ? "done" : stageIndex(s) >= 1 ? "prog" : ""}`;
@@ -53,14 +56,15 @@ function FrdForm({ programId, programName, modules, moduleId, docs, frd, approve
       {frd && <input type="hidden" name="id" value={frd.id} />}
       {here && <input type="hidden" name="ret" value={here} />}
       <label className="fld wide">Document Title *<input name="title" required maxLength={200} defaultValue={frd?.title} readOnly={ro} placeholder="e.g. FRD — SAP PS: PS-FI Integration – Asset Settlement" /></label>
+      {(() => { const genId = modules.find((m) => m.code === "GEN")?.id; const cur = frd?.moduleId ?? moduleId ?? ""; return (
+        <label className="fld wide req-mod">Module <span className="muted small">(type to search)</span><select name="moduleId" defaultValue={cur === genId ? "" : cur} disabled={ro}>
+          <option value="">Global / General (program level)</option>{modules.filter((m) => m.id !== genId).map((m) => <option key={m.id} value={m.id}>{m.code} · {m.name}</option>)}
+        </select></label>); })()}
       <label className="fld">Version<input name="version" maxLength={20} defaultValue={frd?.version ?? ""} readOnly={ro} placeholder="1.0" /></label>
       <label className="fld">Status<select name="status" defaultValue={frd?.status ?? "DRAFT"} data-nocbx>
         {Object.entries(FRD_STATUS).filter(([k]) => approve || k !== "SIGNED" || frd?.status === "SIGNED").map(([k, l]) => <option key={k} value={k}>{l}</option>)}
       </select></label>
       <label className="fld">Date<input name="docDate" maxLength={40} defaultValue={frd?.docDate ?? ""} readOnly={ro} placeholder="e.g. June 2026" /></label>
-      <label className="fld">Module<select name="moduleId" defaultValue={frd?.moduleId ?? moduleId ?? ""} disabled={ro}>
-        <option value="">Program level (no module)</option>{modules.map((m) => <option key={m.id} value={m.id}>{m.code} · {m.name}</option>)}
-      </select></label>
       <label className="fld">Prepared By<input name="preparedBy" maxLength={120} defaultValue={frd?.preparedBy ?? ""} readOnly={ro} /></label>
       <label className="fld">Reviewed By<input name="reviewedBy" maxLength={120} defaultValue={frd?.reviewedBy ?? ""} readOnly={ro} /></label>
       <label className="fld wide">Project<input name="project" maxLength={200} defaultValue={frd?.project ?? ""} readOnly={ro} placeholder={programName} /></label>
@@ -100,7 +104,7 @@ function NewGapForm({ frds, frdId, milestones, ret, compact }: { frds: { id: str
 export default async function RequirementsPage({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<SP> }) {
   const { code } = await params;
   const sp = await searchParams;
-  const { program, may } = await programPage(code, "requirements");
+  const { program, may, user } = await programPage(code, "requirements");
   const modules = await db.module.findMany({ where: { stream: { programId: program.id } }, orderBy: { code: "asc" } });
   const frds = await db.frd.findMany({
     where: { module: { stream: { programId: program.id } } },
@@ -114,7 +118,6 @@ export default async function RequirementsPage({ params, searchParams }: { param
     where: {
       frd: frd ? { id: frd.id } : { module: { stream: { programId: program.id } } },
       ...(sp.stage ? { stage: sp.stage } : {}),
-      ...(sp.q ? { OR: [{ gapCode: { contains: sp.q, mode: "insensitive" } }, { title: { contains: sp.q, mode: "insensitive" } }, { owner: { contains: sp.q, mode: "insensitive" } }, { solutions: { some: { code: { contains: sp.q, mode: "insensitive" } } } }] } : {}),
     },
     include: { frd: { include: { module: true } }, milestone: { select: { code: true } }, solutions: { select: { code: true }, orderBy: { code: "asc" } }, tasks: { include: { task: { select: { pctComplete: true, kind: true } } } } },
     orderBy: { gapCode: "asc" },
@@ -139,12 +142,33 @@ export default async function RequirementsPage({ params, searchParams }: { param
     const s = u.toString();
     return s ? `?${s}` : "?";
   };
-  const q = url({ frd: frd?.id, gap: gapSel?.id, q: sp.q, stage: sp.stage });
+  const grid = sp.view === "grid" && frds.length > 0; // fast entry grid (Manas 19 Dec); read-only for people who can't edit Gaps
+  const q = url({ frd: frd?.id, gap: gapSel?.id, view: grid ? "grid" : undefined, pane: grid && !gapSel && sp.pane === "frd" ? "frd" : undefined, stage: sp.stage });
   const here = `/programs/${program.code}/requirements${q === "?" ? "" : q}`; // return address for pane forms
   const signedOff = allGaps.filter((g) => isSignedOff(g.stage)).length;
-  const withoutFrd = modules.filter((m) => !frds.some((f) => f.moduleId === m.id));
-  const grid = sp.view === "grid" && may.req.edit && frds.length > 0; // fast entry grid (Manas 19 Dec)
-  const paneOpen = !grid && !!(frd || gapSel);
+  // The scope picker (Manas 19 Dec): Global / General first, then every module of the program, FRD or not
+  const view = grid ? "grid" : undefined;
+  const isGen = (m: { code: string }) => m.code === "GEN";
+  const modsSorted = [...modules].sort((a, b) => Number(isGen(b)) - Number(isGen(a)) || a.code.localeCompare(b.code));
+  const modName = (m: { code: string; name: string }) => isGen(m) ? "Global / General (program level)" : `${m.code} · ${m.name}`;
+  const pickOpts: PickOpt[] = [
+    { value: url({ view }), label: `All Gaps · ${allGaps.length}` },
+    ...(!modules.some(isGen) && may.req.edit ? [{ value: "?mod=gen", label: "Global / General (program level) · no FRD yet: create it" }] : []),
+    ...modsSorted.flatMap((m) => {
+      const fs = frds.filter((f) => f.moduleId === m.id);
+      if (!fs.length) return [{ value: `?mod=${m.id}`, label: `${modName(m)} · no FRD yet${may.req.edit ? ": create it" : ""}`, disabled: !may.req.edit }];
+      return fs.map((f) => ({ value: url({ frd: f.id, view }), label: `${modName(m)}${fs.length > 1 ? ` · ${f.ref}` : ""} · ${f.gaps.length} Gap${f.gaps.length === 1 ? "" : "s"} · FRD ${FRD_STATUS[f.status]}` }));
+    }),
+  ];
+  const pickValue = frd ? url({ frd: frd.id, view }) : sp.mod ? `?mod=${sp.mod}` : url({ view });
+  // Manas 19 Dec: the Requirements screen is the grid only (no list). Gaps open in a pane that slides over it; the FRD's
+  // details and PDF open from "FRD Details". People who can't edit Gaps see the same grid read-only.
+  // List: the pane is a third column. Grid: it slides over the grid, for a Gap opened with ↗ or the FRD's details.
+  const paneOpen = grid ? !!(gapSel || (frd && sp.pane === "frd")) : !!(frd || gapSel);
+  const info: Record<string, GapInfo> = Object.fromEntries(gaps.map((g) => {
+    const leaf = g.tasks.map((t) => t.task).filter((t) => t.kind === "TASK");
+    return [g.id, { stage: stageLabel(g.stage), cls: stageLoz(g.stage), sol: g.solutions.map((x) => x.code).join(", "), tasks: g.tasks.length, pct: gapProgress(g.stage, leaf), href: url({ frd: frd?.id, gap: g.id, view: "grid", stage: sp.stage }) }];
+  }));
   const owners = grid ? [...new Set([...(await db.gap.findMany({ where: { frd: { module: { stream: { programId: program.id } } }, owner: { not: null } }, select: { owner: true }, distinct: ["owner"] })).map((g) => g.owner!), ...(await db.user.findMany({ where: { active: true, memberships: { some: { programId: program.id } } }, select: { name: true } }).catch(() => [])).map((u) => u.name)])].sort() : [];
   const gridDocs = grid
     ? (await db.document.findMany({ where: { programId: program.id, vault: "PROJECT" }, select: { id: true, ref: true, title: true, versions: { orderBy: { version: "desc" }, take: 1, select: { fileName: true } } }, orderBy: { updatedAt: "desc" } }))
@@ -161,21 +185,22 @@ export default async function RequirementsPage({ params, searchParams }: { param
           {may.req.edit && (
             <details className="importbox" open={!!sp.mod || undefined}>
               <summary className="btn">+ New FRD</summary>
-              <div className="req-pop wide"><FrdForm programId={program.id} programName={program.name} modules={modules} moduleId={sp.mod} docs={freeDocs} approve={may.req.approve} /></div>
+              <div className="req-pop wide"><PopClose /><FrdForm programId={program.id} programName={program.name} modules={modules} moduleId={sp.mod === "gen" ? undefined : sp.mod} docs={freeDocs} approve={may.req.approve} /></div>
             </details>
           )}
           {may.req.edit && frds.length > 0 && (
             <details className="importbox">
               <summary className="btn primary">+ New Gap</summary>
-              <div className="req-pop wide"><NewGapForm frds={frds} frdId={frd?.id} milestones={milestones} ret={here} /></div>
+              <div className="req-pop wide"><PopClose /><NewGapForm frds={frds} frdId={frd?.id} milestones={milestones} ret={here} /></div>
             </details>
           )}
           {may.req.edit && <ImportBox action={importGaps} programId={program.id} kind="gaps" label="the customer's Gap register (one row per Gap ID; FRDs are created per module when missing)" button="Import Gaps" />}
         </>}
       />
       <Flash e={sp.e} ok={sp.ok} />
+      <EscClosesPopovers />
 
-      {allGaps.length === 0 && !grid && (
+      {allGaps.length === 0 && (
         <section className="widget req-start">
           <header>How Requirements work</header>
           {(
@@ -187,7 +212,7 @@ export default async function RequirementsPage({ params, searchParams }: { param
               </li>
               <li className={frds.length ? "now" : ""}>
                 <b>Gap IDs from the FRD</b>
-                <span className="muted small">Open the FRD: its PDF shows on the right with a Gap form next to it. Use Full screen to read and type side by side. Or Import Gaps from the register.</span>
+                <span className="muted small">Open the FRD: its PDF shows on the right with a Gap form next to it, or use Grid Entry to type or paste many Gaps. Or Import Gaps from the register.</span>
               </li>
               <li>
                 <b>Solution IDs and tasks per Gap</b>
@@ -198,66 +223,61 @@ export default async function RequirementsPage({ params, searchParams }: { param
         </section>
       )}
 
-      {allGaps.length > 0 && !grid && (
-        <div className="tiles">
-          <div className="tile"><label>FRDs</label><b>{frds.length}</b><span>{frds.filter((f) => f.status === "SIGNED").length} customer signed</span></div>
-          <div className="tile"><label>Gaps</label><b>{allGaps.length}</b><span>{allGaps.filter((g) => g.stage === "NOT_STARTED").length} not started</span></div>
-          <div className="tile"><label>In UAT</label><b>{allGaps.filter((g) => g.stage === "IN_UAT").length}</b><span>waiting for sign-off</span></div>
-          <div className="tile"><label>Signed Off</label><b>{signedOff}</b><span>{pct(signedOff / allGaps.length)} of Gaps</span></div>
+      {/* One slim strip (Manas 19 Dec): module, stage, search, the counts and List | Grid */}
+      {frds.length + modules.length > 0 && (
+        <div className="widget req-strip">
+          {frds.length > 0 && (
+            <span className="seg">
+              <Link href={url({ frd: frd?.id, stage: sp.stage })} className={grid ? "" : "on"}>List</Link>
+              <Link href={url({ frd: frd?.id, view: "grid", stage: sp.stage })} className={grid ? "on" : ""}>Grid Entry</Link>
+            </span>
+          )}
+          <ModulePicker value={pickValue} opts={pickOpts} />
+          <ModulePicker label="Stage" className="stage" value={url({ frd: frd?.id, view, stage: sp.stage })} opts={[
+            { value: url({ frd: frd?.id, view }), label: `All stages · ${scopeGaps.length}` },
+            ...GAP_STAGES.map((st) => ({ value: url({ frd: frd?.id, view, stage: st.code }), label: `${st.label} · ${stageCount(st.code)}` })),
+          ]} />
+          {gaps.length > 0 && <LiveSearch target=".req-gaps" total={gaps.length} grid={grid} />}
+          <span className="grow" />
+          {allGaps.length > 0 && (
+            <span className="req-kpis small" aria-label="Totals">
+              <span title={`${frds.filter((f) => f.status === "SIGNED").length} customer signed`}>FRDs <b>{frds.length}</b></span>
+              <span title={`${allGaps.filter((g) => g.stage === "NOT_STARTED").length} not started`}>Gaps <b>{allGaps.length}</b></span>
+              <span title="Waiting for customer sign-off">In UAT <b>{allGaps.filter((g) => g.stage === "IN_UAT").length}</b></span>
+              <span>Signed Off <b>{signedOff}</b> <span className="muted">({pct(signedOff / allGaps.length)})</span></span>
+            </span>
+          )}
         </div>
       )}
 
-      <div className={`req-lib${paneOpen ? " with-pane" : ""}`}>
-        <nav className="widget req-tree" aria-label="FRDs">
-          <Link href={url({ q: sp.q, stage: sp.stage })} className={!frd ? "on" : ""}><span className="req-tree-t"><b>All Gaps</b></span><span className="n">{allGaps.length}</span></Link>
-          <h6>FRDs by Module</h6>
-          {frds.map((f) => (
-            <Link key={f.id} href={url({ frd: f.id })} className={frd?.id === f.id ? "on" : ""} title={`${f.ref} · ${f.title}`}>
-              <span className="req-tree-t"><b>{f.module.code}</b> <small>{f.module.name}</small></span>
-              <span className="n">{f.gaps.length}</span>
-              <small className="req-tree-s"><span className={frdLoz(f.status)}>{FRD_STATUS[f.status]}</span>{f.document ? " · PDF" : " · no file"}</small>
-            </Link>
-          ))}
-          {!frds.length && <p className="muted small">No FRD yet.</p>}
-          {withoutFrd.length > 0 && (
-            <details className="req-nofrd">
-              <summary title="Modules that have no FRD yet. Click one to create its FRD.">Modules, no FRD <span className="n">{withoutFrd.length}</span></summary>
-              {withoutFrd.map((m) => may.req.edit
-                ? <Link key={m.id} href={`?mod=${m.id}`} className="req-tree-row" title={`Create the FRD for ${m.name}`}><span>{m.code} · {m.name}</span></Link>
-                : <div key={m.id} className="req-tree-row"><span title={m.name}>{m.code} · {m.name}</span></div>)}
-            </details>
-          )}
-        </nav>
+      <div className={`req-lib no-tree${paneOpen ? " with-pane" : ""}${grid ? " grid-mode" : ""}`}>
 
         <section className="widget req-list">
-          <div className="req-list-head">
-            <b>{frd ? `${frd.ref} · ${frd.title}` : "All Gaps"}</b>
-            {may.req.edit && frds.length > 0 && (
-              <span className="seg">
-                <Link href={url({ frd: frd?.id, q: sp.q, stage: sp.stage })} className={grid ? "" : "on"}>List</Link>
-                <Link href={url({ frd: frd?.id, view: "grid" })} className={grid ? "on" : ""}>Grid Entry</Link>
-              </span>
+          {frd && <div className="req-list-head">
+            {frd && <span className="req-frd-name" title={`${frd.ref} · ${frd.title}`}><b>{frd.ref}</b> {frd.title}</span>}
+            {grid && frd && <Link className="btn sm" href={url({ frd: frd.id, view: "grid", pane: "frd" })} scroll={false} title="The FRD's cover fields, documents and PDF">FRD Details</Link>}
+            {frd && may.req.edit && !may.customer && (
+                <details className="importbox req-del-box">
+                  <summary className="btn sm" title={`Delete ${frd.ref} and its Gaps`}>Delete FRD</summary>
+                  <form action={deleteFrd} className="req-pop stack req-del"><PopClose />
+                    <input type="hidden" name="id" value={frd.id} />
+                    <b>Delete {frd.ref}?</b>
+                    <span className="small">This deletes the FRD and its <b>{frd.gaps.length} Gap{frd.gaps.length === 1 ? "" : "s"}</b>, with their Solution IDs and stage history. It cannot be undone.</span>
+                    <span className="small muted">Tasks stay in the plan (their FRD and Gap links are cleared). Attached files stay in Documents.</span>
+                    <label className="small"><input type="checkbox" name="confirm" value="yes" required /> Yes, delete {frd.ref} and its Gaps</label>
+                    <div><button className="btn danger sm">Delete FRD</button></div>
+                  </form>
+                </details>
             )}
-            {!grid && <form className="req-search">
-              {frd && <input type="hidden" name="frd" value={frd.id} />}
-              {sp.stage && <input type="hidden" name="stage" value={sp.stage} />}
-              <input name="q" defaultValue={sp.q} placeholder="Search Gap, Solution ID, requirement, owner" aria-label="Search Gaps" />
-              {(sp.q || sp.stage) && <Link href={url({ frd: frd?.id })} className="small">Clear</Link>}
-            </form>}
-          </div>
+          </div>}
           {grid ? (
             <GapGrid
-              key={`${frd?.id ?? "all"}-${gaps.length}`} programId={program.id} frdId={frd?.id} frdRef={frd?.ref ?? undefined}
+              key={`${frd?.id ?? "all"}-${sp.stage ?? ""}-${gaps.length}`} programId={program.id} frdId={frd?.id} frdRef={frd?.ref ?? undefined}
               rows={gaps.map((g) => ({ id: g.id, frd: g.frd.ref ?? g.frd.title, gapCode: g.gapCode, title: g.title, owner: g.owner ?? "", gapType: g.gapType ?? "", priority: g.priority ?? "", milestone: g.milestone?.code ?? "", due: g.due ? g.due.toISOString().slice(0, 10) : "", detail: g.detail ?? "", sourceDoc: g.sourceDoc ?? "", area: g.area ?? "", asIs: g.asIs ?? "", toBe: g.toBe ?? "", resolution: g.resolution ?? "", status: g.sourceStatus ?? "" }))}
-              docs={gridDocs} frds={frds.map((f) => f.ref ?? f.title)} milestones={milestones.map((m) => m.code)} owners={owners} types={types}
+              docs={gridDocs} frds={frds.map((f) => f.ref ?? f.title)} milestones={[...new Set(milestones.map((m) => m.code))]} owners={owners} types={types}
+              info={info} readOnly={!may.req.edit} prefsKey={`gaps:${user.id}`} openId={gapSel?.id}
             />
           ) : <>
-          <div className="chips req-stages" aria-label="Filter by stage">
-            <Link href={url({ frd: frd?.id, q: sp.q })} className={`chip${!sp.stage ? " on" : ""}`}>All · {scopeGaps.length}</Link>
-            {GAP_STAGES.map((s) => (
-              <Link key={s.code} href={url({ frd: frd?.id, q: sp.q, stage: s.code })} className={`chip${sp.stage === s.code ? " on" : ""}${stageCount(s.code) ? "" : " zero"}`}>{s.label} · {stageCount(s.code)}</Link>
-            ))}
-          </div>
           {gaps.length > 0 ? (
             <table className="req-gaps">
               <thead><tr><th>Gap ID</th><th>Requirement</th>{!frd && <th className="opt">Module</th>}<th>Stage</th><th>Solution IDs</th><th>Tasks</th>{!paneOpen && <><th className="opt">Owner</th><th className="opt">Due</th></>}</tr></thead>
@@ -265,9 +285,9 @@ export default async function RequirementsPage({ params, searchParams }: { param
                 {gaps.map((g) => {
                   const leaf = g.tasks.map((t) => t.task).filter((t) => t.kind === "TASK");
                   const p = gapProgress(g.stage, leaf);
-                  const href = url({ frd: frd?.id, gap: g.id, q: sp.q, stage: sp.stage });
+                  const href = url({ frd: frd?.id, gap: g.id, stage: sp.stage });
                   return (
-                    <tr key={g.id} className={`click${gapSel?.id === g.id ? " sel" : ""}`}>
+                    <tr key={g.id} className={`click${gapSel?.id === g.id ? " sel" : ""}`} data-s={[g.gapCode, g.title, g.area, g.asIs, g.toBe, g.resolution, g.detail, g.owner, g.gapType, g.priority, g.sourceDoc, g.sourceStatus, stageLabel(g.stage), g.frd.module.code, g.frd.module.name, ...g.solutions.map((x) => x.code)].filter(Boolean).join(" ").toLowerCase()}>
                       <td className="nowrap"><Link href={href}><b>{g.gapCode}</b></Link></td>
                       <td><Link href={href} className="rowlink">{g.title.length > 90 ? g.title.slice(0, 90) + "…" : g.title}</Link></td>
                       {!frd && <td className="opt">{g.frd.module.code}</td>}
@@ -282,7 +302,7 @@ export default async function RequirementsPage({ params, searchParams }: { param
             </table>
           ) : (
             <div className="req-empty">
-              {sp.stage || sp.q ? <p className="muted">No Gaps match this filter. <Link href={url({ frd: frd?.id })}>Clear the filter</Link>.</p>
+              {sp.stage ? <p className="muted">No Gaps match this filter. <Link href={url({ frd: frd?.id })}>Clear the filter</Link>.</p>
                 : frd ? <p className="muted">{frd.ref} has no Gaps yet. Use Grid Entry above, + New Gap, or Import Gaps to add them.</p>
                   : frds.length ? <p className="muted">No Gaps yet. Open an FRD on the left to add Gaps from it, or Import Gaps.</p>
                     : <p className="muted">No FRD yet. Start with + New FRD.</p>}
@@ -292,9 +312,10 @@ export default async function RequirementsPage({ params, searchParams }: { param
           </>}
         </section>
 
+
         {!paneOpen ? null : gapSel ? (
           <PopOut className="widget req-pane" label={`Gap ${gapSel.gapCode}`}>
-            <GapPane g={gapSel} programId={program.id} code={program.code} may={may} here={here} docs={docs} close={url({ frd: frd?.id, q: sp.q, stage: sp.stage })} />
+            <GapPane g={gapSel} programId={program.id} code={program.code} may={may} here={here} docs={docs} close={url({ frd: frd?.id, view: grid ? "grid" : undefined, stage: sp.stage })} />
           </PopOut>
         ) : frd ? (
           <PopOut className="widget req-pane req-frdpane" label={`FRD ${frd.ref}`}>
@@ -305,14 +326,14 @@ export default async function RequirementsPage({ params, searchParams }: { param
                 <h2>{frd.ref} <span className={frdLoz(frd.status)}>{FRD_STATUS[frd.status]}</span></h2>
                 <div>{frd.title}</div>
               </div>
-              <Link href={url({ q: sp.q, stage: sp.stage })} className="btn sm" title="Close the pane">✕</Link>
+              <Link href={grid ? url({ frd: frd.id, view: "grid" }) : url({ stage: sp.stage })} className="btn sm" title="Close the pane" scroll={false}>✕</Link>
             </div>
             <div className="form-row req-pane-actions">
               {doc && <a className="btn sm" href={`/api/documents/${doc.id}${doc.mime === "application/pdf" ? "?inline=1" : ""}`} target="_blank" rel="noreferrer">{doc.mime === "application/pdf" ? "Open PDF in a tab" : `Download ${doc.fileName}`}</a>}
               {may.req.edit && (
                 <details className="importbox" open={(!attachments.length && !frd.gaps.length) || undefined}>
                   <summary className={`btn sm${attachments.length ? "" : " primary"}`}>Attach Documents</summary>
-                  <div className="req-pop">
+                  <div className="req-pop"><PopClose />
                     <form action={uploadFrdFile} className="stack">
                       <input type="hidden" name="frdId" value={frd.id} /><input type="hidden" name="ret" value={here} />
                       <b className="small">Upload one or more files</b>
@@ -334,7 +355,7 @@ export default async function RequirementsPage({ params, searchParams }: { param
               {(may.req.edit || may.req.approve) && (
                 <details className="importbox">
                   <summary className="btn sm">Edit FRD</summary>
-                  <div className="req-pop wide"><FrdForm programName={program.name} modules={modules} docs={[]} frd={frd} approve={may.req.approve} edit={may.req.edit} here={here} /></div>
+                  <div className="req-pop wide"><PopClose /><FrdForm programName={program.name} modules={modules} docs={[]} frd={frd} approve={may.req.approve} edit={may.req.edit} here={here} /></div>
                 </details>
               )}
             </div>
@@ -373,7 +394,7 @@ export default async function RequirementsPage({ params, searchParams }: { param
             </div>
               {may.req.edit && (
                 <div className="req-quickgap">
-                  <p><Link className="btn primary" href={url({ frd: frd.id, view: "grid" })}>Enter Gaps in a Grid</Link> <span className="muted small">fast entry, one row per Gap, paste from Excel</span></p>
+                  {!grid && <p><Link className="btn primary" href={url({ frd: frd.id, view: "grid" })}>Enter Gaps in a Grid</Link> <span className="muted small">fast entry, one row per Gap, paste from Excel</span></p>}
                   <h3>Or add one Gap here</h3>
                   <p className="muted small">Read the FRD, then type each Gap here. Full screen shows the PDF beside this form.</p>
                   <NewGapForm frds={frds} frdId={frd.id} milestones={milestones} ret={here} compact />
