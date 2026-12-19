@@ -3,9 +3,9 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { isGeneralManagement, parseYesNo, setGeneralManagementFromImport } from "@/server/people/generalManagement";
+import { changeGmLevel, gmLevelOfId } from "@/server/people/generalManagement";
 import { audit } from "@/lib/audit";
-import { allocationError, parseCsv, utcDate } from "@/lib/people";
+import { allocationError, parseCsv, parseGm, utcDate } from "@/lib/people";
 import { parseDateInput, isoDate } from "@/lib/dates";
 import { RESOURCE_COLUMNS } from "./import-columns";
 import { isPlaceholder, syncFromResource } from "@/lib/personSync";
@@ -56,17 +56,19 @@ export async function importResources(form: FormData) {
       });
       await syncFromResource(db, id);
       if (existing) updated++; else added++;
-      const gmErr = await setGeneralManagementFromImport(id, parseYesNo(get(r, "General Management")), user);
+      const want = parseGm(get(r, "General Management"));
+      const gmErr = want ? await changeGmLevel(id, want, user, { source: "Resources import" }) : null;
       if (gmErr) errors.push(`Row ${i + 2} (${name}): ${gmErr}`);
+      const gm = await gmLevelOfId(id);
       const pno = Number(get(r, "Project No"));
-      if (pno && (await isGeneralManagement(id))) { errors.push(`Row ${i + 2} (${name}): ${"General Management"}, so no allocation to program ${pno}.`); continue; }
+      if (pno && gm === "ORG") { errors.push(`Row ${i + 2} (${name}): Organization-Level Overhead, so no allocation to program ${pno}.`); continue; }
       if (pno) {
         const prog = await db.program.findUnique({ where: { number: pno } });
         const pct = Number(get(r, "Allocation %") || 100);
         if (!prog) { errors.push(`Row ${i + 2}: no program ${pno}.`); continue; }
-        const err = allocationError(await db.allocation.findMany({ where: { resourceId: id } }), prog.id, pct, await isGeneralManagement(id));
+        const err = allocationError(await db.allocation.findMany({ where: { resourceId: id } }), prog.id, pct, gm === "ORG");
         if (err) { errors.push(`Row ${i + 2} (${name}): ${err}`); continue; }
-        const mod = get(r, "Module Code") ? await db.module.findFirst({ where: { code: get(r, "Module Code"), stream: { programId: prog.id } } }) : null;
+        const mod = gm !== "PROJECT" && get(r, "Module Code") ? await db.module.findFirst({ where: { code: get(r, "Module Code"), stream: { programId: prog.id } } }) : null;
         const projectRole = get(r, "Project Role") || undefined;
         await db.allocation.upsert({ where: { resourceId_programId: { resourceId: id, programId: prog.id } }, update: { pct, moduleId: mod?.id ?? null, ...(projectRole ? { projectRole } : {}) }, create: { resourceId: id, programId: prog.id, pct, moduleId: mod?.id ?? null, projectRole: projectRole ?? null } });
       }

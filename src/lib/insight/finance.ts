@@ -206,3 +206,17 @@ export function overheadLines(direct: { month: Date; amount: number }[], fte: nu
   }
   return out;
 }
+
+// ---------------------------------------------------------------- project-level overhead staff (Manas, 19 Dec)
+/**
+ * General Management people at project level: each month, their monthly salary x their allocation % to this program,
+ * from the first month with direct cost up to the month of `asOf` (same months as overheadLines). One line a month.
+ */
+export function projectOverheadLines(direct: { month: Date }[], staff: { monthly: number; pct: number }[], asOf: Date) {
+  const amount = staff.reduce((s, x) => s + x.monthly * (x.pct / 100), 0);
+  if (!direct.length || !amount) return [];
+  const first = direct.reduce((m, c) => (c.month < m ? c.month : m), direct[0].month);
+  const out: { month: Date; category: string; label: string; amount: number }[] = [];
+  for (let m = monthStart(first); m <= asOf; m = addMonths(m, 1)) out.push({ month: m, category: "PROJECT_OVERHEAD", label: `Project-level overhead staff (${staff.length})`, amount });
+  return out;
+}
