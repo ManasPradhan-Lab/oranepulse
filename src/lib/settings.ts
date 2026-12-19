@@ -109,6 +109,13 @@ export const SETTINGS = [
     label: "New Dependencies Auto-Complete By Default",
     help: "On (default): when you add \"waiting on\", the Auto box starts ticked, so the task completes itself once everything it waits on is complete. Each dependency can still be switched.",
   },
+  // Closing a program (Manas 19 Dec: "When we close the program, all the tasks will be paused or closed"). src/lib/closeWork.ts
+  {
+    key: "program.closeTasks", module: "Close Program", type: "select", default: "PAUSE",
+    label: "Open Tasks When The Program Closes",
+    help: "Paused (default): every task not yet Complete goes On Hold, so it can be picked up again. Closed: it is marked Complete with today as its end date, but its % complete is left as it was. Either way open meeting actions, dependencies and tickets are closed, and nobody is asked to hand over work in a closed program.",
+    options: [{ value: "PAUSE", label: "Paused (On Hold)" }, { value: "CLOSE", label: "Closed (Complete)" }],
+  },
   // Tags (Manas 19 Dec: anyone can add, remove or search a tag on a task or document). Whether "anyone" includes customer users was not said.
   {
     key: "tags.customersCanTag", module: "Tags", type: "bool", default: false,
