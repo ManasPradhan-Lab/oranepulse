@@ -6,12 +6,14 @@ import { MasterSelect } from "@/components/masters/MasterSelect";
 
 type Prog = { id: string; label: string; modules: { id: string; label: string }[] };
 
-export function AddAllocationForm({ action, resourceId, programs, projectRoles, free }: {
+export function AddAllocationForm({ action, resourceId, programs, projectRoles, free, hideModule = false }: {
   action: (form: FormData) => void | Promise<void>;
   resourceId: string;
   programs: Prog[];
   projectRoles: string[];
   free: number;
+  /** General Management (either level): allocations carry no module, so no Module box. */
+  hideModule?: boolean;
 }) {
   const [programId, setProgramId] = useState(programs[0]?.id ?? "");
   const mods = programs.find((p) => p.id === programId)?.modules ?? [];
@@ -22,10 +24,10 @@ export function AddAllocationForm({ action, resourceId, programs, projectRoles, 
         {programs.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
       </select>
       {/* key: a new program gives a fresh Module box, so an old program's module can't be sent. */}
-      <select key={programId} name="moduleId" aria-label="Module" defaultValue="" disabled={!mods.length}>
+      {!hideModule && <select key={programId} name="moduleId" aria-label="Module" defaultValue="" disabled={!mods.length}>
         <option value="">{mods.length ? "Module (Optional)" : "No Modules in This Program"}</option>
         {mods.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-      </select>
+      </select>}
       <MasterSelect name="projectRole" options={projectRoles} current={null} blank="Project Role" aria-label="Project Role" />
       <span className="rp-pctcell"><input name="pct" type="number" min={5} max={free} step={5} defaultValue={free} className="rp-pct" aria-label="Allocation %" /> %</span>
       <button className="btn primary">Allocate</button>

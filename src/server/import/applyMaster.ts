@@ -3,7 +3,7 @@ import "server-only";
 // milestones, team and tasks go through writeProgram() as before. Everything is logged in the Project Log.
 import type { Role } from "@prisma/client";
 import { db } from "@/lib/db";
-import { isGeneralManagement, setGeneralManagementFromImport } from "@/server/people/generalManagement";
+import { changeGmLevel, gmLevelOfId } from "@/server/people/generalManagement";
 import { audit } from "@/lib/audit";
 import { canEdit, canManageProgram, canSeeMoney } from "@/lib/permissions";
 import { allocationError } from "@/lib/people";
@@ -121,13 +121,15 @@ export async function applyResources(programId: string, rows: ParsedProgram["res
       out.skipped.push(`${r.name}: ${e instanceof Error ? e.message.split("\n").pop() : "could not be saved"}`);
       continue;
     }
-    // General Management column: Yes marks them (company overhead, all programs), so no allocation here.
-    const gmErr = await setGeneralManagementFromImport(id, r.generalManagement, by);
+    // General Management column: Organization = no allocation here; Project = allocated without a module.
+    const gmErr = r.generalManagement ? await changeGmLevel(id, r.generalManagement, by, { source: "master template" }) : null;
     if (gmErr) out.skipped.push(`${r.name}: ${gmErr}`);
-    if (await isGeneralManagement(id)) { out.gm++; continue; }
-    const mod = r.moduleCode ? mods.find((m) => m.code === r.moduleCode) : null;
-    if (r.moduleCode && !mod) out.skipped.push(`${r.name}: no module ${r.moduleCode}, allocated without a module`);
-    const err = allocationError(await db.allocation.findMany({ where: { resourceId: id } }), programId, r.pct, await isGeneralManagement(id));
+    const gm = await gmLevelOfId(id);
+    if (gm === "ORG") { out.gm++; continue; }
+    // Project-level overhead: allocated here, without a module.
+    const mod = gm !== "PROJECT" && r.moduleCode ? mods.find((m) => m.code === r.moduleCode) : null;
+    if (gm !== "PROJECT" && r.moduleCode && !mod) out.skipped.push(`${r.name}: no module ${r.moduleCode}, allocated without a module`);
+    const err = allocationError(await db.allocation.findMany({ where: { resourceId: id } }), programId, r.pct);
     if (err) { out.skipped.push(`${r.name}: ${err}`); continue; }
     await db.allocation.upsert({ where: { resourceId_programId: { resourceId: id, programId } }, update: { pct: r.pct, moduleId: mod?.id ?? null }, create: { resourceId: id, programId, pct: r.pct, moduleId: mod?.id ?? null } });
     out.allocated++;

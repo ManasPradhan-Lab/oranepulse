@@ -90,7 +90,7 @@ async function Dash({ money }: { money: boolean }) {
       <div className="tile"><label>Turnaround Time</label><b>{s.tat ?? "–"}{s.tat != null && <small> days</small>}</b><span>raised to filled · target {s.tgt.tatDays} days</span></div>
       <div className="tile"><label>Hiring Target</label><b>{s.hired}/{s.tgt.hires}</b><span>{s.tgt.quarter}</span></div>
       <Link className="tile" href="/timesheets?tab=hr"><label>Timesheets to Verify</label><b>{s.toVerify}</b><span>PM approved, waiting for HR</span></Link>
-      <Link className="tile" href="/resources?gm=1"><label>General Management</label><b>{s.gm.length}</b><span>company overhead, no timesheet{money ? ` · ${Math.round(gmCost).toLocaleString("en-IN")} a month` : ""}</span></Link>
+      <Link className="tile" href="/resources?gm=1"><label>General Management</label><b>{s.gm.length}</b><span>overhead, no timesheet{money ? ` · ${Math.round(gmCost).toLocaleString("en-IN")} a month` : ""}</span></Link>
       {money && <div className="tile"><label>Total HR Cost</label><b>{Math.round(cost / 1000).toLocaleString("en-IN")}k</b><span>a month (hourly x 22 x 6)</span></div>}
     </div>
   );

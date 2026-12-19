@@ -7,7 +7,8 @@ import { settingDef, coerce } from "@/lib/settings";
 import type { CurrentUser } from "@/lib/auth";
 import { programScope, roleIn, canSeeMoney, canView, isCustomer } from "@/lib/permissions";
 import { rollup, rag, type Rag } from "@/lib/progress";
-import { pnl, plannedCurve, type Bill, nextBilling, marginRag, overheadLines, standardPerEmployee, STANDARD_COMPANY_OVERHEAD_PCT, type OverheadSettings } from "@/lib/insight/finance";
+import { monthlyCost } from "@/lib/people";
+import { pnl, plannedCurve, type Bill, nextBilling, marginRag, overheadLines, projectOverheadLines, standardPerEmployee, STANDARD_COMPANY_OVERHEAD_PCT, type OverheadSettings } from "@/lib/insight/finance";
 
 export const TASK_SELECT = {
   id: true, ref: true, title: true, kind: true, plannedStart: true, plannedEnd: true, pctComplete: true, status: true,
@@ -32,6 +33,8 @@ export async function loadPrograms(user: CurrentUser, opts: { code?: string } = 
   const ids = programs.map((p) => p.id);
   const tasks = await db.task.findMany({ where: { module: { stream: { programId: { in: ids } } } }, select: { ...TASK_SELECT, module: { select: { stream: { select: { programId: true } } } } } });
   const moneyIds = programs.filter((p) => { const r = roleIn(user, p.id); return r && canSeeMoney(r); }).map((p) => p.id);
+  // Project-level General Management: their salary x allocation is the program's overhead (Manas, 19 Dec).
+  const gmStaff = await db.allocation.findMany({ where: { programId: { in: moneyIds }, pct: { gt: 0 }, resource: { generalManagement: true, gmLevel: "PROJECT" } }, select: { programId: true, pct: true, resource: { select: { compType: true, compAmount: true } } } });
   const [bills, costs, fins, users, allocs, fset] = await Promise.all([
     db.billingEvent.findMany({ where: { programId: { in: moneyIds } }, orderBy: { due: "asc" } }),
     db.costLine.findMany({ where: { programId: { in: moneyIds } }, orderBy: { month: "asc" } }),
@@ -86,7 +89,9 @@ export async function loadPrograms(user: CurrentUser, opts: { code?: string } = 
         pct: Number(fs(p.id, "finance.companyOverheadPct") ?? STANDARD_COMPANY_OVERHEAD_PCT),
         fixedMonthly: Number(fs(p.id, "finance.companyOverheadFixed") ?? 0),
       };
-      const C = [...direct, ...(fs(p.id, "finance.includeOverheads") === false ? [] : overheadLines(direct, fte, oh, asOf)).map((o, i) => ({ id: `oh-${i}`, ...o, derived: true }))];
+      const pStaff = gmStaff.filter((a) => a.programId === p.id).map((a) => ({ pct: a.pct, monthly: monthlyCost(a.resource.compType, a.resource.compAmount != null ? Number(a.resource.compAmount) : null) }));
+      const derivedOh = fs(p.id, "finance.includeOverheads") === false ? [] : [...overheadLines(direct, fte, oh, asOf), ...projectOverheadLines(direct, pStaff, asOf)];
+      const C = [...direct, ...derivedOh.map((o, i) => ({ id: `oh-${i}`, ...o, derived: true }))];
       const contractValue = num(p.contractValue);
       const actualCost = C.filter((c) => c.month <= asOf).reduce((s, c) => s + c.amount, 0);
       const budget = f?.budgetCost != null ? num(f.budgetCost) : null;

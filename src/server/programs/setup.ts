@@ -9,7 +9,7 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { ALL_ROLES, canGrant, canManageProgram, isCustomer, roleIn, ROLE_LABEL } from "@/lib/permissions";
-import { allocationError } from "@/lib/people";
+import { allocationError, isOrgOverhead } from "@/lib/people";
 import { getOptions } from "@/server/masters/options";
 import { checkUpload, ensureFolder, saveDocument } from "@/server/delivery/docstore";
 
@@ -106,7 +106,7 @@ async function updateOne(programId: string, byId: string, granter: Role, r: Team
     if (!canGrant(granter, m.role, side) || !canGrant(granter, newRole, side)) return `you can't change ${ROLE_LABEL[m.role]} to ${ROLE_LABEL[newRole]}${side === "CUSTOMER" ? " (customer accounts get customer roles only)" : ""}.`;
   }
   if (pctChange && !res) return "has no Resources record, so no allocation. Add them in People › Resources first.";
-  if (pctChange) { const err = allocationError(res!.allocations, programId, pct!, res!.generalManagement); if (err) return err; }
+  if (pctChange) { const err = allocationError(res!.allocations, programId, pct!, isOrgOverhead(res!)); if (err) return err; }
   await db.$transaction(async (tx) => {
     if (roleChange) await tx.membership.update({ where: { id: m.id }, data: { role: newRole } });
     if (pctChange || prChange) {
@@ -148,7 +148,7 @@ async function addOne(programId: string, byId: string, granter: Role, r: TeamRow
   const side = isCustomer(sideRole) ? "CUSTOMER" : sideRole === "CONTRACTOR" ? "CONTRACTOR" : "ORANE";
   const who = target?.name ?? res?.name ?? name;
   if (!canGrant(granter, wanted.data, side)) return `you can't give ${ROLE_LABEL[wanted.data]} to ${who}${side === "CUSTOMER" ? " (customer accounts get customer roles only)" : ""}.`;
-  const allocErr = allocationError(res ? await db.allocation.findMany({ where: { resourceId: res.id } }) : [], programId, pct, res?.generalManagement);
+  const allocErr = allocationError(res ? await db.allocation.findMany({ where: { resourceId: res.id } }) : [], programId, pct, res ? isOrgOverhead(res) : false);
   if (allocErr) return allocErr;
 
   const out = await db.$transaction(async (tx) => {

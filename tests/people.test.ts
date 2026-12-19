@@ -185,12 +185,27 @@ describe("General Management (Manas, 19 Dec)", () => {
 });
 
 describe("General Management column", () => {
-  it("reads Yes / No, blank keeps it", async () => {
-    const { parseYesNo } = await import("../src/lib/people");
-    expect(parseYesNo("Yes")).toBe(true);
-    expect(parseYesNo(" y ")).toBe(true);
-    expect(parseYesNo("No")).toBe(false);
-    expect(parseYesNo("")).toBeUndefined();
-    expect(parseYesNo(null)).toBeUndefined();
+  it("reads Organization (or Yes), Project, No; blank keeps it", async () => {
+    const { parseGm, gmCell, gmLevelOf } = await import("../src/lib/people");
+    expect(parseGm("Yes")).toBe("ORG");
+    expect(parseGm("Organisation-level")).toBe("ORG");
+    expect(parseGm(" project ")).toBe("PROJECT");
+    expect(parseGm("Project-Level Overhead")).toBe("PROJECT");
+    expect(parseGm("No")).toBe("OFF");
+    expect(parseGm("")).toBeUndefined();
+    expect(gmCell({ generalManagement: true, gmLevel: "PROJECT" })).toBe("Yes (Project)");
+    expect(gmCell({ generalManagement: true, gmLevel: "ORG" })).toBe("Yes (Organization)");
+    expect(gmLevelOf({ generalManagement: false, gmLevel: "PROJECT" })).toBeNull();
+  });
+});
+
+describe("project-level overhead staff in P&L", () => {
+  it("adds salary x allocation each month from the first cost month", async () => {
+    const { projectOverheadLines } = await import("../src/lib/insight/finance");
+    const d = (s: string) => new Date(s + "T00:00:00Z");
+    const lines = projectOverheadLines([{ month: d("2026-10-01") }], [{ monthly: 200000, pct: 50 }, { monthly: 100000, pct: 100 }], d("2026-12-15"));
+    expect(lines.map((l) => l.amount)).toEqual([200000, 200000, 200000]);
+    expect(lines[0].category).toBe("PROJECT_OVERHEAD");
+    expect(projectOverheadLines([], [{ monthly: 1, pct: 100 }], d("2026-12-15"))).toEqual([]);
   });
 });

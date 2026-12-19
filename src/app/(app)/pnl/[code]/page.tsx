@@ -36,15 +36,15 @@ export default async function PnlPage({ params, searchParams }: { params: Promis
   const byMonth = new Map<string, Record<string, number>>();
   for (const c of f.costs) { const k = c.month.toISOString().slice(0, 7); const m = byMonth.get(k) ?? {}; m[c.category] = (m[c.category] ?? 0) + c.amount; byMonth.set(k, m); }
   const months = [...byMonth.keys()].sort();
-  const catColor: Record<string, string> = { LABOUR: C.blue, CONTRACTOR: C.purple, TRAVEL: C.amber, OVERHEAD: C.baseline, OTHER: C.grey, EMPLOYEE_OVERHEAD: C.light, COMPANY_OVERHEAD: C.dark };
-  const CHART_CATS = [...COST_CATEGORIES, "EMPLOYEE_OVERHEAD", "COMPANY_OVERHEAD"];
+  const catColor: Record<string, string> = { LABOUR: C.blue, CONTRACTOR: C.purple, TRAVEL: C.amber, OVERHEAD: C.baseline, OTHER: C.grey, EMPLOYEE_OVERHEAD: C.light, COMPANY_OVERHEAD: C.dark, PROJECT_OVERHEAD: C.actual };
+  const CHART_CATS = [...COST_CATEGORIES, "EMPLOYEE_OVERHEAD", "COMPANY_OVERHEAD", "PROJECT_OVERHEAD"];
   const catLabel = (c: string) => c.split("_").map((w) => w[0] + w.slice(1).toLowerCase()).join(" ");
 
   return (
     <>
       <div className="crumbs"><Link href="/pnl">P&amp;L</Link> › {s.p.code}</div>
       <h1>P&amp;L · {s.p.number} {s.p.name}</h1>
-      <p className="muted">As of {formatDate(today)}. Earned value = contract value × {s.p.type === "AMS" ? "share of fees due to date" : "actual progress"} ({pct(f.earnedPct)}). Margin = earned value − actual cost (direct cost plus employee and company overheads from Program Settings). Forecast cost (EAC) = budget ÷ cost performance.</p>
+      <p className="muted">As of {formatDate(today)}. Earned value = contract value × {s.p.type === "AMS" ? "share of fees due to date" : "actual progress"} ({pct(f.earnedPct)}). Margin = earned value − actual cost (direct cost plus employee and company overheads from Program Settings, and project-level overhead staff: salary × allocation). Forecast cost (EAC) = budget ÷ cost performance.</p>
       {sp.e && <p className="err">{sp.e}</p>}
       {sp.ok && <p className="ok">{sp.ok}</p>}
 
