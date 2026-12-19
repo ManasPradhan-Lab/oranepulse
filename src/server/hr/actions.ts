@@ -6,7 +6,8 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
-import { allocationError, canHrEdit, HR_SOURCES, HR_STAGES, parseCsv, utcDate } from "@/lib/people";
+import { allocationError, canHrEdit, HR_STAGES, parseCsv, utcDate } from "@/lib/people";
+import { getOptions } from "@/server/masters/options";
 
 type Tx = Prisma.TransactionClient | PrismaClient;
 /** Organisation-wide numbers (JD-001, CAND-0001). */
@@ -38,9 +39,10 @@ const CandIn = z.object({
 export async function addCandidate(form: FormData) {
   const user = await hrUser();
   const x = CandIn.parse(Object.fromEntries([...form.entries()].filter(([, v]) => v !== "")));
+  const sources = await getOptions("hrSource");
   const ref = await db.$transaction(async (tx) => {
     const ref = await nextOrgRef(tx, "CAND", 4);
-    await tx.candidate.create({ data: { ref, ...x, source: HR_SOURCES.includes(x.source ?? "") ? x.source : null, requestId: x.requestId || null, recruiterId: user.id } });
+    await tx.candidate.create({ data: { ref, ...x, source: sources.includes(x.source ?? "") ? x.source : null, requestId: x.requestId || null, recruiterId: user.id } });
     if (x.requestId) await tx.resourceRequest.updateMany({ where: { id: x.requestId, status: "OPEN" }, data: { status: "SOURCING" } });
     return ref;
   });
@@ -135,13 +137,14 @@ export async function importCandidates(form: FormData) {
   const head = rows.shift()?.map((h) => h.trim().toLowerCase()) ?? [];
   const g = (r: string[], k: string) => (r[head.indexOf(k.toLowerCase())] ?? "").trim();
   let n = 0;
+  const sources = await getOptions("hrSource");
   for (const r of rows) {
     const name = g(r, "Name");
     if (!name) continue;
     const req = g(r, "Request Ref") ? await db.resourceRequest.findUnique({ where: { ref: g(r, "Request Ref") } }) : null;
     await db.$transaction(async (tx) => tx.candidate.create({
       data: { ref: await nextOrgRef(tx, "CAND", 4), name, email: g(r, "Email") || null, phone: g(r, "Phone") || null, designation: g(r, "Designation") || null, skills: g(r, "Skills") || null,
-        location: g(r, "Location") || null, experience: Number(g(r, "Experience (Years)")) || null, source: HR_SOURCES.includes(g(r, "Source")) ? g(r, "Source") : null, requestId: req?.id ?? null, notes: g(r, "Notes") || null, recruiterId: user.id },
+        location: g(r, "Location") || null, experience: Number(g(r, "Experience (Years)")) || null, source: sources.includes(g(r, "Source")) ? g(r, "Source") : null, requestId: req?.id ?? null, notes: g(r, "Notes") || null, recruiterId: user.id },
     }));
     n++;
   }

@@ -6,6 +6,7 @@ import { programPage } from "@/server/delivery/context";
 import { createDeliverable, importDeliverables } from "@/server/delivery/registers";
 import { Flash, ImportBox, Pill, ProgramTabs } from "@/components/delivery/ui";
 import { DelFields } from "@/components/delivery/DelForm";
+import { getOptions } from "@/server/masters/options";
 
 type SP = { ms?: string; signoff?: string; e?: string; ok?: string };
 
@@ -68,7 +69,7 @@ export default async function DeliverablesPage({ params, searchParams }: { param
           <summary className="btn primary">Add Deliverable</summary>
           <form action={createDeliverable} className="grid2" style={{ marginTop: 10 }}>
             <input type="hidden" name="programId" value={program.id} />
-            <DelFields milestones={milestones} />
+            <DelFields milestones={milestones} buildStatuses={await getOptions("buildStatus")} />
             <div><button className="btn primary">Add</button></div>
           </form>
         </details>

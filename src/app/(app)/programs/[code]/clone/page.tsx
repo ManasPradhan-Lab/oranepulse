@@ -30,7 +30,7 @@ export default async function CloneProgramPage({ params, searchParams }: { param
   const q = await searchParams;
   const [types, customers, tasks] = await Promise.all([
     db.projectType.findMany({ orderBy: { digit: "asc" } }),
-    db.customer.findMany({ orderBy: { name: "asc" }, select: { name: true } }),
+    db.customer.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { name: true } }),
     db.task.count({ where: { module: { stream: { programId: p.id } } } }),
   ]);
   const suggested = q.code ?? (await freeCode(p.code));
