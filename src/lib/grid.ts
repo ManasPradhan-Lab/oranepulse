@@ -287,3 +287,29 @@ export function relevel<T extends TreeRow>(rows: T[], id: string, dir: 1 | -1): 
   if (res.tooDeep.length) return { error: `Tasks nest at most three levels; "${String((res.tooDeep[0] as unknown as { title?: string }).title ?? "a subtask").slice(0, 40)}" would go deeper.` };
   return { rows: res.rows, changed: res.changed };
 }
+
+/** Section dates and % come from its tasks (Manas 19 Dec): Planned/Actual Start = earliest, End = latest
+ *  (Actual End only once every task is complete), % = duration-weighted over the tasks with no subtasks. */
+export type Rollup = { plannedStart: string | null; plannedEnd: string | null; actualStart: string | null; actualEnd: string | null; pct: number; count: number };
+export function sectionRollup(rows: Pick<GridRow, "id" | "parentId" | "kind" | "plannedStart" | "plannedEnd" | "actualStart" | "actualEnd" | "pct">[]): Map<string, Rollup> {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const hasKids = new Set(rows.map((r) => r.parentId).filter((x): x is string => !!x));
+  const out = new Map<string, Rollup & { w: number; done: number }>();
+  const min = (a: string | null, b: string | null) => (!a ? b : !b ? a : a < b ? a : b);
+  const max = (a: string | null, b: string | null) => (!a ? b : !b ? a : a > b ? a : b);
+  for (const t of rows) {
+    if (t.kind === "SECTION") continue;
+    let p = t.parentId ? byId.get(t.parentId) : undefined; let g = 0;
+    while (p && p.kind !== "SECTION" && g++ < 10) p = p.parentId ? byId.get(p.parentId) : undefined;
+    if (!p || p.kind !== "SECTION") continue;
+    const s = out.get(p.id) ?? { plannedStart: null, plannedEnd: null, actualStart: null, actualEnd: null, pct: 0, count: 0, w: 0, done: 0 };
+    s.plannedStart = min(s.plannedStart, t.plannedStart); s.plannedEnd = max(s.plannedEnd, t.plannedEnd);
+    s.actualStart = min(s.actualStart, t.actualStart); s.actualEnd = max(s.actualEnd, t.actualEnd);
+    if (!hasKids.has(t.id)) {
+      const w = t.plannedStart && t.plannedEnd ? Math.max(1, (Date.parse(t.plannedEnd) - Date.parse(t.plannedStart)) / 864e5) : 1;
+      s.w += w; s.pct += w * t.pct; s.count++; if (t.pct >= 1) s.done++;
+    }
+    out.set(p.id, s);
+  }
+  return new Map([...out].map(([id, s]) => [id, { plannedStart: s.plannedStart, plannedEnd: s.plannedEnd, actualStart: s.actualStart, actualEnd: s.done === s.count ? s.actualEnd : null, pct: s.w ? s.pct / s.w : 0, count: s.count }]));
+}

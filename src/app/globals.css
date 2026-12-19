@@ -887,3 +887,4 @@ html[data-theme="paper"] .tg-row.sec .tg-cell.title { color: var(--text); }
 .more-menu a:hover, .more-menu button:hover, .more-menu a:focus-visible, .more-menu button:focus-visible { background: var(--hover, rgba(9,30,66,.06)); }
 .more-dlg { padding: 14px 18px; } .more-dlg footer { gap: 8px; }
 .more-kinds { display: grid; gap: 6px; margin-bottom: 8px; }
+.tg-roll { color: var(--link); font-weight: 600; font-size: 12px; } html[data-theme="paper"] .tg-roll { color: var(--text); }

@@ -101,3 +101,14 @@ describe("grid levels", () => {
     expect(s.rows.find((x) => x.id === "A")).toMatchObject({ parentId: null, depth: 0 });
   });
 });
+
+import { sectionRollup } from "../src/lib/grid";
+describe("section roll-up", () => {
+  it("takes the earliest start, latest end and weighted %", () => {
+    const T = (id: string, parentId: string | null, ps: string, pe: string, pct: number, kind: "TASK" | "SECTION" = "TASK") =>
+      ({ id, parentId, kind, plannedStart: ps || null, plannedEnd: pe || null, actualStart: null, actualEnd: null, pct });
+    const m = sectionRollup([T("S", null, "", "", 0, "SECTION"), T("A", "S", "2027-01-05", "2027-01-10", 1), T("A1", "A", "2027-01-03", "2027-01-08", 1), T("B", "S", "2027-01-08", "2027-01-20", 0)]);
+    expect(m.get("S")).toMatchObject({ plannedStart: "2027-01-03", plannedEnd: "2027-01-20", count: 2 });
+    expect(m.get("S")!.pct).toBeCloseTo(5 / 17);
+  });
+});
