@@ -64,7 +64,7 @@ const loadGap = (id: string, programId: string) => db.gap.findFirst({ where: { i
 type GapSel = NonNullable<Awaited<ReturnType<typeof loadGap>>>;
 
 type FrdRow = {
-  id: string; title: string; version: string | null; status: string; docDate: string | null; preparedBy: string | null; reviewedBy: string | null;
+  id: string; title: string; version: string | null; status: string; docDate: string | null; docOn: Date | null; preparedBy: string | null; reviewedBy: string | null;
   moduleId: string; project: string | null; sourceSessions: string | null; scope: string | null; signedOn: Date | null; signedBy: string | null; module: Mod;
 };
 
@@ -87,7 +87,8 @@ function FrdForm({ programId, programName, modules, moduleId, docs, frd, approve
       <label className="fld">Status<select name="status" defaultValue={frd?.status ?? "DRAFT"} data-nocbx>
         {Object.entries(FRD_STATUS).filter(([k]) => approve || k !== "SIGNED" || frd?.status === "SIGNED").map(([k, l]) => <option key={k} value={k}>{l}</option>)}
       </select></label>
-      <label className="fld">Date<input name="docDate" maxLength={40} defaultValue={frd?.docDate ?? ""} readOnly={ro} placeholder="e.g. June 2026" /></label>
+      {ro ? <label className="fld">Date<input value={frd?.docOn ? formatDate(frd.docOn) : frd?.docDate ?? ""} readOnly /></label>
+        : <span className="fld"><DateInput name="docOn" label="Date " defaultValue={frd?.docOn} />{frd?.docDate && !frd.docOn && <span className="small" style={{ color: "#974f0c" }}>Was text: “{frd.docDate}”. Type the date (e.g. 0106 = 1 June).</span>}</span>}
       <label className="fld">Prepared By<input name="preparedBy" maxLength={120} defaultValue={frd?.preparedBy ?? ""} readOnly={ro} /></label>
       <label className="fld">Reviewed By<input name="reviewedBy" maxLength={120} defaultValue={frd?.reviewedBy ?? ""} readOnly={ro} /></label>
       <label className="fld wide">Project<input name="project" maxLength={200} defaultValue={frd?.project ?? ""} readOnly={ro} placeholder={programName} /></label>
@@ -296,7 +297,7 @@ export default async function RequirementsPage({ params, searchParams }: { param
           {grid ? (
             <GapGrid
               key={`${frd?.id ?? "all"}-${sp.stage ?? ""}-${gaps.length}`} programId={program.id} frdId={frd?.id} frdRef={frd?.ref ?? undefined}
-              rows={gaps.map((g) => ({ id: g.id, frd: g.frd.ref ?? g.frd.title, gapCode: g.gapCode, title: g.title, owner: g.owner ?? "", gapType: g.gapType ?? "", priority: g.priority ?? "", milestone: g.milestone?.code ?? "", due: g.due ? g.due.toISOString().slice(0, 10) : "", detail: g.detail ?? "", sourceDoc: g.sourceDoc ?? "", area: g.area ?? "", asIs: g.asIs ?? "", toBe: g.toBe ?? "", resolution: g.resolution ?? "", status: g.sourceStatus ?? "" }))}
+              rows={gaps.map((g) => ({ id: g.id, frd: g.frd.ref ?? g.frd.title, gapCode: g.gapCode, title: g.title, owner: g.owner ?? "", gapType: g.gapType ?? "", priority: g.priority ?? "", milestone: g.milestone?.code ?? "", due: g.due ? formatDate(g.due) : "", detail: g.detail ?? "", sourceDoc: g.sourceDoc ?? "", area: g.area ?? "", asIs: g.asIs ?? "", toBe: g.toBe ?? "", resolution: g.resolution ?? "", status: g.sourceStatus ?? "" }))}
               docs={gridDocs} frds={frds.map((f) => f.ref ?? f.title)} milestones={[...new Set(milestones.map((m) => m.code))]} owners={owners} types={types}
               info={info} readOnly={!may.req.edit} prefsKey={`gaps:${user.id}`} openId={gapSel?.id}
             />
@@ -394,7 +395,7 @@ export default async function RequirementsPage({ params, searchParams }: { param
             <dl className="req-cover">
               <dt>Version</dt><dd>{frd.version ?? "–"}</dd>
               <dt>Status</dt><dd>{FRD_STATUS[frd.status]}</dd>
-              <dt>Date</dt><dd>{frd.docDate ?? "–"}</dd>
+              <dt>Date</dt><dd>{frd.docOn ? formatDate(frd.docOn) : frd.docDate ? <span title="Old free text: edit the FRD to set a date">{frd.docDate}</span> : "–"}</dd>
               <dt>Prepared By</dt><dd>{frd.preparedBy ?? "–"}</dd>
               <dt>Reviewed By</dt><dd className="span3">{frd.reviewedBy ?? "–"}</dd>
               <dt>Module</dt><dd className="span3">{frd.module.code} · {frd.module.name}</dd>

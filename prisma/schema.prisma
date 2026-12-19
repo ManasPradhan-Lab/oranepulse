@@ -248,8 +248,10 @@ model Frd {
   status         String    @default("DRAFT") // DRAFT | IN_REVIEW | SIGNED
   documentId     String?   @unique // the FRD PDF in the project vault
   signedBy       String? // customer signatory, free text
-  /// FRD cover page (Manas 19 Dec): all optional except the title. docDate is free text ("June 2026").
+  /// FRD cover page (Manas 19 Dec): all optional except the title. The Date is a real date (docOn, Manas 19 Dec
+  /// "date field always a date"); docDate keeps old free text that could not be read as a date, shown until replaced.
   docDate        String?
+  docOn          DateTime? @db.Date
   preparedBy     String?
   reviewedBy     String?
   project        String?

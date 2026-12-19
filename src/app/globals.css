@@ -1197,3 +1197,4 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .req-cols-pop .pop-row { display: flex; gap: 6px; align-items: center; padding: 3px 2px; cursor: pointer; }
 .req-cols-foot { display: flex; gap: 6px; border-top: 1px solid var(--row); padding-top: 8px; margin-top: 6px; }
 .req-gaps td.req-long { min-width: 180px; max-width: 320px; }
+.gg-table td.gg-bad { background: #ffeceb; } .gg-table td.gg-bad input { color: #ae2a19; }

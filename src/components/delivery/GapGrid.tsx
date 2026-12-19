@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { parseTsv } from "@/lib/setupColumns";
 import { saveGapGrid, type GapGridRow } from "@/server/delivery/gapGrid";
 import { docName, matchDoc, type DocPick } from "@/lib/docMatch";
+import { formatDate, parseDateInput } from "@/lib/dates";
 
 type Col = { k: keyof GapGridRow; label: string; w: number; list?: string; long?: boolean };
 // Order follows Manas's Gap register (19 Dec) so a block pasted from it lines up: Source Document, Gap ID, Area, AS-IS,
@@ -142,6 +143,8 @@ export function GapGrid({ programId, frdId, frdRef, rows: initial, frds, milesto
   const showInfo = Object.keys(info).length > 0;
   const tableW = 34 + (showInfo ? 30 : 0) + cols.reduce((n, c) => n + w(c.k, c.w), 0) + (all ? 0 : w("more", 90)) + (showInfo ? w("stage", INFO_W.stage) + w("sol", INFO_W.sol) + w("tasks", INFO_W.tasks) : 0);
 
+  const dueCell = (v?: string) => v?.trim() && !parseDateInput(v) ? { className: "gg-bad", title: "Not a date: type DDMM (1812), DD-MM-YY or 18 Dec" } : {};
+
   return (
     <div className="gg" ref={box}>
       <div className="gg-bar">
@@ -190,9 +193,11 @@ export function GapGrid({ programId, frdId, frdRef, rows: initial, frds, milesto
                     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => set(i, c.k, e.target.value),
                     onPaste: (e: React.ClipboardEvent<HTMLInputElement | HTMLTextAreaElement>) => onPaste(e, i, j),
                     onKeyDown: (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => onKey(e, i, j),
+                    // Due is always a date (Manas 19 Dec): 1812 becomes 18-12-26 when you leave the cell
+                    onBlur: c.k === "due" ? () => { const d = r.due?.trim() ? parseDateInput(r.due) : null; if (d && formatDate(d) !== r.due) set(i, "due", formatDate(d)); } : undefined,
                   };
                   return (
-                    <td key={c.k} {...(c.k === "sourceDoc" ? srcCell(r.sourceDoc) : {})} data-hit={hit(r[c.k]) || undefined}>
+                    <td key={c.k} {...(c.k === "sourceDoc" ? srcCell(r.sourceDoc) : c.k === "due" ? dueCell(r.due) : {})} data-hit={hit(r[c.k]) || undefined}>
                       {prefs.wrap && !c.list ? <textarea className="gg-ta" rows={1} {...cell} /> : <input list={readOnly ? undefined : c.list} title={r[c.k] || undefined} {...cell} />}
                     </td>
                   );

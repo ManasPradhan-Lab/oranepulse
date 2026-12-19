@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "@/lib/db";
-import { isoDate } from "@/lib/dates";
+import { formatDate, isoDate } from "@/lib/dates";
 import { splitOwners } from "@/lib/assignees";
 import { cfKey, treeOrder, type GridRow } from "@/lib/grid";
 
@@ -29,7 +29,7 @@ export async function gridData(programId: string) {
   } as GridRow))));
   const milestones = await db.milestone.findMany({ where: { programId }, orderBy: [{ due: "asc" }, { code: "asc" }], select: { id: true, code: true, name: true, due: true, streamId: true, moduleId: true } });
   // FRDs and Gaps of the program for the FRD / Gap ID pick lists
-  const frdRows = await db.frd.findMany({ where: { module: { stream: { programId } } }, select: { id: true, ref: true, title: true, moduleId: true, version: true, status: true, docDate: true, preparedBy: true, reviewedBy: true, project: true, sourceSessions: true, scope: true, signedOn: true, signedBy: true, gaps: { select: { id: true, gapCode: true, title: true, detail: true }, orderBy: { gapCode: "asc" } } }, orderBy: { ref: "asc" } });
+  const frdRows = await db.frd.findMany({ where: { module: { stream: { programId } } }, select: { id: true, ref: true, title: true, moduleId: true, version: true, status: true, docDate: true, docOn: true, preparedBy: true, reviewedBy: true, project: true, sourceSessions: true, scope: true, signedOn: true, signedBy: true, gaps: { select: { id: true, gapCode: true, title: true, detail: true }, orderBy: { gapCode: "asc" } } }, orderBy: { ref: "asc" } });
   // The pick list's tooltip shows the FRD's cover fields (title first).
   const frds = frdRows.map((f) => ({ id: f.id, code: frdCode(f), title: f.title, moduleId: f.moduleId, tip: frdTip(f) }));
   const gaps = frdRows.flatMap((f) => f.gaps.map((g) => ({ id: g.id, code: g.gapCode, title: g.title, detail: g.detail, frd: frdCode(f) })));
@@ -53,10 +53,10 @@ export function customValue(custom: unknown, slot: number): string | null {
 }
 
 /** FRD tooltip: title, then the cover fields that are filled in. */
-export function frdTip(f: { title: string; version: string | null; status: string; docDate: string | null; preparedBy: string | null; reviewedBy: string | null; project: string | null; sourceSessions: string | null; scope: string | null; signedOn: Date | null; signedBy: string | null }) {
+export function frdTip(f: { title: string; version: string | null; status: string; docDate: string | null; docOn: Date | null; preparedBy: string | null; reviewedBy: string | null; project: string | null; sourceSessions: string | null; scope: string | null; signedOn: Date | null; signedBy: string | null }) {
   const st: Record<string, string> = { DRAFT: "Draft", IN_REVIEW: "In Review", SIGNED: "Customer Signed" };
   const rows: [string, string | null][] = [
-    ["Version", f.version], ["Status", st[f.status] ?? f.status], ["Date", f.docDate], ["Prepared By", f.preparedBy], ["Reviewed By", f.reviewedBy],
+    ["Version", f.version], ["Status", st[f.status] ?? f.status], ["Date", f.docOn ? formatDate(f.docOn) : f.docDate], ["Prepared By", f.preparedBy], ["Reviewed By", f.reviewedBy],
     ["Project", f.project], ["Source Sessions", f.sourceSessions], ["Scope", f.scope],
     ["Signed Off", f.signedOn ? `${f.signedOn.toISOString().slice(0, 10)}${f.signedBy ? ` by ${f.signedBy}` : ""}` : f.signedBy],
   ];

@@ -33,12 +33,14 @@ async function loadGap(id: string) {
 // ---------------------------------------------------------------- FRDs
 /** FRD cover fields (Manas 19 Dec): everything optional except the title. */
 const FrdFields = z.object({
-  title: z.string().trim().min(1).max(200), version: opt, docDate: opt, preparedBy: opt, reviewedBy: opt, project: opt, sourceSessions: opt, scope: opt,
+  title: z.string().trim().min(1).max(200), version: opt, docOn: isoOpt, preparedBy: opt, reviewedBy: opt, project: opt, sourceSessions: opt, scope: opt,
   signedBy: opt, signedOn: isoOpt, moduleId: opt,
 });
 const frdData = (v: z.infer<typeof FrdFields>) => ({
-  title: v.title, version: v.version, docDate: v.docDate, preparedBy: v.preparedBy, reviewedBy: v.reviewedBy, project: v.project,
+  title: v.title, version: v.version, preparedBy: v.preparedBy, reviewedBy: v.reviewedBy, project: v.project,
   sourceSessions: v.sourceSessions?.slice(0, 1000) ?? null, scope: v.scope?.slice(0, 2000) ?? null, signedBy: v.signedBy, signedOn: v.signedOn,
+  // the Date is a real date (Manas 19 Dec); setting one replaces any old free text kept from before
+  docOn: v.docOn, ...(v.docOn ? { docDate: null } : {}),
 });
 
 /** The module an FRD belongs to; no module picked = the program's "General (Program Level)" bucket (created on first use). */
