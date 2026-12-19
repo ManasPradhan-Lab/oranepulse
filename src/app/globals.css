@@ -1090,3 +1090,6 @@ html[data-theme="paper"] .tp-bar { background: var(--bg); }
 .gg-table td.gg-more { padding: 1px 4px; white-space: nowrap; } .gg-more .btn.has { color: var(--link); border-color: var(--link); }
 .gg-dlg { border: 1px solid var(--border); border-radius: 4px; padding: 16px; width: min(680px, 92vw); box-shadow: 0 8px 32px rgba(9,30,66,.25); }
 .gg-dlg::backdrop { background: rgba(9,30,66,.35); }
+.tp-subs li input[type=checkbox] { margin: 0 2px 0 0; }
+.tp-addsub { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; padding: 5px 8px; margin-top: 6px; border: 1px dashed var(--border); border-radius: 3px; background: transparent; color: var(--text); }
+.tp-addsub:focus { border-style: solid; background: var(--surface); }

@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  cellText, codeOf, COLS, DEFAULT_HIDDEN, gapCodes, relevel, removeRows, sectionRollup, customCols, filterPicks, isBlankRow, milestonesFor, viewRows, DATE_COLS, normalize, parseCell, parseTsv, rowErrors, STATUS_LABEL, toTsv,
+  cellText, codeOf, COLS, DEFAULT_HIDDEN, MAX_DEPTH, gapCodes, relevel, removeRows, sectionRollup, customCols, filterPicks, isBlankRow, milestonesFor, viewRows, DATE_COLS, normalize, parseCell, parseTsv, rowErrors, STATUS_LABEL, toTsv,
   type Col, type ColKey, type GridMilestone, type GridRow, type GridStatus, type Patch,
 } from "@/lib/grid";
 import { expectedPct } from "@/lib/progress";
@@ -371,6 +371,30 @@ export function TaskGrid(p: Props) {
   };
 
   // Indent/outdent (Manas 19 Dec): Section ⇄ Task ⇄ Subtask; the rows under it move with it.
+  /** Asana-style (Manas 19 Dec): break a task into a subtask under it. It takes the task's owner, milestone and dates.
+   *  From the task pane it comes with its name and focus stays in the pane; otherwise the new row is selected for typing. */
+  const addSubtask = (r0?: GridRow, title?: string): string | null => {
+    const fail = (text: string) => { if (!title) setMsg({ text, bad: true }); return text; };
+    if (!p.canStructure) return fail("You can't add rows in this program.");
+    if (sorted) return fail("Clear the sort first: rows are added in plan order.");
+    const cur = r0 ?? view[sel.r];
+    if (!cur || isBlank(cur) || cur.kind !== "TASK") return fail("Select a task first, then add a subtask under it.");
+    if (cur.depth >= MAX_DEPTH) return fail("Tasks nest at most three levels. Add it under the parent task instead.");
+    const id = `new-${++tempSeq}`;
+    const nr: GridRow = { ...blankAt(0), id, streamId: cur.streamId, moduleId: cur.moduleId, moduleCode: cur.moduleCode, parentId: cur.id, depth: cur.depth + 1,
+      title: title?.trim().slice(0, 500) ?? "", owner: cur.owner, milestone: cur.milestone, plannedStart: cur.plannedStart, plannedEnd: cur.plannedEnd };
+    setRows((rs) => {
+      const at = rs.findIndex((r) => r.id === cur.id); let end = at;
+      while (end + 1 < rs.length && rs[end + 1].moduleId === cur.moduleId && rs[end + 1].depth > cur.depth) end++;
+      const n = [...rs]; n.splice(end + 1, 0, nr); return n;
+    });
+    setCreated((s) => new Set(s).add(id));
+    setReordered((s) => new Set(s).add(cur.moduleId));
+    structVer.current++; bump();
+    if (!title) setFocusId(id);
+    return null;
+  };
+
   const indent = (dir: 1 | -1) => {
     if (structureBlocked()) return;
     const r = view[sel.r]; if (!r || isBlank(r)) return;
@@ -435,7 +459,7 @@ export function TaskGrid(p: Props) {
     const payload: SavePayload = {
       program: p.code,
       updates: [...dirty].filter(([id]) => !created.has(id) && rows.some((r) => r.id === id)).map(([id, keys]) => ({ id, patch: pick(rows.find((r) => r.id === id)!, keys) })),
-      creates: rows.filter((r) => sent.has(r.id)).map((r) => ({ tempId: r.id, moduleId: r.moduleId, parentId: keep(r.parentId), kind: r.kind, depth: keep(r.parentId) ? r.depth : 0, patch: pick(r, ["title", "owner", "milestone", "plannedStart", "plannedEnd", "actualStart", "actualEnd", "pct", "status", "frd", "gaps", ...p.customFields.map((f) => `cf${f.slot}` as ColKey)]) })),
+      creates: rows.filter((r) => sent.has(r.id)).map((r) => ({ tempId: r.id, moduleId: r.moduleId, parentId: keep(r.parentId), kind: r.kind, depth: keep(r.parentId) ? r.depth : 0, patch: pick(r, ["title", "owner", "milestone", "plannedStart", "plannedEnd", "actualStart", "actualEnd", "pct", "status", "frd", "gaps", "detail", ...p.customFields.map((f) => `cf${f.slot}` as ColKey)]) })),
       moves: rows.filter((r) => moved.has(r.id) && !created.has(r.id)).map((r) => ({ id: r.id, parentId: keep(r.parentId), depth: r.depth, kind: r.kind })),
       order: Object.fromEntries([...reordered].map((m) => [m, rows.filter((r) => r.moduleId === m && (!created.has(r.id) || sent.has(r.id))).map((r) => r.id)])),
       deletes: deleted.map((r) => r.id),
@@ -520,7 +544,7 @@ export function TaskGrid(p: Props) {
     if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); clickSave(); return; }
     if (e.altKey && e.key === "ArrowDown") { e.preventDefault(); startEdit(); return; }
     if (mod && e.key.toLowerCase() === "d") { e.preventDefault(); fillDown(); return; }
-    if (mod && e.key === "Enter") { e.preventDefault(); addRow(); return; }
+    if (mod && e.key === "Enter") { e.preventDefault(); if (e.shiftKey) addSubtask(); else addRow(); return; }
     if (e.altKey && e.shiftKey && (e.key === "ArrowRight" || e.key === "ArrowLeft")) { e.preventDefault(); indent(e.key === "ArrowRight" ? 1 : -1); return; }
     if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
       e.preventDefault(); const r = view[sel.r]; if (!r) return;
@@ -711,8 +735,8 @@ export function TaskGrid(p: Props) {
   const selRow = view[sel.r];
   const paneId = pane ? (pane.follow && selRow && !isBlank(selRow) && !created.has(selRow.id) ? selRow.id : pane.id) : null;
   /** A field typed in the task pane: same checks as typing in the cell, then the row updates and auto-saves. */
-  const paneEdit = (k: ColKey, text: string): string | null => {
-    const r = rows.find((x) => x.id === paneId);
+  const paneEdit = (id: string, k: ColKey, text: string): string | null => {
+    const r = rows.find((x) => x.id === id);
     if (!r || !editable(r, k)) return "You can't change this field.";
     if (cellText(r, k) === text.trim()) return null;
     const col = allCols.find((c) => c.key === k);
@@ -788,7 +812,7 @@ export function TaskGrid(p: Props) {
           <select value="" aria-label="Add a task for a milestone" className="tg-addms" onChange={(e) => { const m = p.milestones.find((x) => x.id === e.target.value); if (m) addRow(false, m); }}>
             <option value="">+ Task for Milestone…</option>{msChoices.map((m) => <option key={m.id} value={m.id}>{msLabel(m)}</option>)}
           </select>)}
-        {p.canStructure && <><button className="btn sm" onClick={() => addRow()} title="Ctrl/Cmd+Enter">+ Row</button><button className="btn sm" onClick={() => addRow(true)}>+ Section</button>
+        {p.canStructure && <><button className="btn sm" onClick={() => addRow()} title="Ctrl/Cmd+Enter">+ Row</button><button className="btn sm" onClick={() => addSubtask()} title="Break the selected task into a subtask (Ctrl/Cmd+Shift+Enter)">+ Subtask</button><button className="btn sm" onClick={() => addRow(true)}>+ Section</button>
           <button className="btn sm danger" onClick={() => deleteRows()} title="Delete the selected rows (Shift+Delete)">Delete Rows</button>
           <button className="btn sm" onClick={() => indent(-1)} title="Outdent (Alt+Shift+←): subtask → task → section">⇤</button><button className="btn sm" onClick={() => indent(1)} title="Indent (Alt+Shift+→): section → task → subtask">⇥</button></>}
         <button className="btn sm" onClick={discard} disabled={!pending || saving}>Discard</button>
@@ -883,6 +907,7 @@ export function TaskGrid(p: Props) {
             return (<>
               <button role="menuitem" autoFocus disabled={unsaved} title={unsaved ? "Save the new row first" : undefined} onClick={() => { setMenu(null); setPane({ id: r.id, follow: true }); box.current?.focus(); }}>Open Task Details <span className="muted small">Shift+Enter</span></button>
               <button role="menuitem" disabled={unsaved} onClick={() => { setMenu(null); router.push(`/tasks/${encodeURIComponent(r.id)}`); }}>Open Full Page</button>
+              {p.canStructure && <button role="menuitem" disabled={!isTask || isBlank(r) || r.depth >= MAX_DEPTH} title={r.depth >= MAX_DEPTH ? "Tasks nest at most three levels" : undefined} onClick={() => { setMenu(null); addSubtask(r); }}>Add Subtask <span className="muted small">Ctrl/Cmd+Shift+Enter</span></button>}
               <hr />
               <button role="menuitem" disabled={!!why} title={why} onClick={() => go("blocker")}>Add Dependency (Waiting On)…</button>
               <button role="menuitem" disabled={!!why} title={why} onClick={() => go("blocks")}>Holds Up Another Task…</button>
@@ -911,7 +936,9 @@ export function TaskGrid(p: Props) {
         <TaskPane id={paneId} row={rows.find((x) => x.id === paneId)} stamp={saveStamp} customFields={p.customFields}
           canEdit={(k) => { const x = rows.find((y) => y.id === paneId); return !!x && editable(x, k); }}
           picks={(k) => { const x = rows.find((y) => y.id === paneId); return x ? picksFor(x, k) : null; }}
-          onEdit={paneEdit} onOpen={(id) => setPane({ id, follow: false })} onClose={() => { setPane(null); box.current?.focus(); }} />)}
+          onEdit={(k, t) => paneEdit(paneId, k, t)} onEditRow={paneEdit} canSubtask={p.canStructure}
+          subtasks={rows.filter((x) => x.parentId === paneId)} saved={(id) => !created.has(id)}
+          onAddSubtask={(t) => { const x = rows.find((y) => y.id === paneId); return x ? addSubtask(x, t) : "Task not found."; }} onOpen={(id) => setPane({ id, follow: false })} onClose={() => { setPane(null); box.current?.focus(); }} />)}
       <div className="tg-bar tg-foot">
         <Link className="btn sm" href={`/programs/${p.code}`}>← Back to Program</Link>
         <span className="small muted" role="status">{status}</span>
@@ -924,7 +951,7 @@ export function TaskGrid(p: Props) {
       <p className="small muted tg-help">
         Type in the blank rows at the bottom to add tasks · Owner, MS and Status are pick lists: type to filter, ↑/↓ and Enter to choose · Changes save on their own ·
         Enter edit/next · Shift+Enter task details on the right (Esc closes) · Tab next cell · Shift+arrows select · Ctrl/Cmd+C/V copy and paste with Excel · Drag the corner square or Ctrl/Cmd+D to fill down ·
-        Delete clears · Click or drag over row numbers (Shift+click for more) then Delete, or Shift+Delete, to delete rows · Right-click for dependencies and links · Ctrl/Cmd+Enter new row · ⇥/⇤ or Alt+Shift+→/← indent: Section ⇄ Task ⇄ Subtask · Dates: DDMM.
+        Delete clears · Click or drag over row numbers (Shift+click for more) then Delete, or Shift+Delete, to delete rows · Right-click for dependencies and links · Ctrl/Cmd+Enter new row · Ctrl/Cmd+Shift+Enter subtask · ⇥/⇤ or Alt+Shift+→/← indent: Section ⇄ Task ⇄ Subtask · Dates: DDMM.
       </p>
     </div>
   );
