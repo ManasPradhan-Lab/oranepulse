@@ -6,11 +6,13 @@ import type { Prisma, Role } from "@prisma/client";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
-import { ALL_ROLES, canGrant, canImportPlan, isCustomer, roleIn, ROLE_LABEL } from "@/lib/permissions";
+import { canGrant, canImportPlan, isCustomer, roleIn, ROLE_LABEL } from "@/lib/permissions";
 import { loadWorkbook } from "./xlsx";
 import { parseEepWorkbook, summarize, type ParsedProgram } from "./eepWorkbook";
 import { parseTaskTemplate } from "./taskTemplate";
 import { writeProgram } from "./writeProgram";
+import { prepareTemplateImport } from "./changes";
+import { roleFromText } from "./diff";
 
 const MAX_BYTES = 25 * 1024 * 1024;
 
@@ -39,6 +41,8 @@ export async function uploadImport(form: FormData) {
   } catch (e) {
     return back(e instanceof Error ? e.message : "The file could not be read.");
   }
+  // Template / whole-programme files: check every Pulse ID against this program and list the changes for the preview.
+  if (kind === "TASK_TEMPLATE") await prepareTemplateImport(program.id, parsed);
   const job = await db.importJob.create({
     data: {
       programId: program.id, kind, fileName: file.name.slice(0, 200), summary: summarize(parsed), issues: parsed.issues,
@@ -75,17 +79,19 @@ export async function commitImport(form: FormData) {
 async function addTeam(user: Awaited<ReturnType<typeof requireUser>>, programId: string, members: { email: string; role: string }[]) {
   const mine = roleIn(user, programId);
   const granter: Role = mine === "CEO" ? "ADMIN" : mine!;
-  const byLabel = new Map(ALL_ROLES.flatMap((r) => [[ROLE_LABEL[r].toLowerCase(), r], [r.toLowerCase(), r], [r.toLowerCase().replace(/_/g, " "), r]] as [string, Role][]));
-  byLabel.set("customer pm", "CUST_PM"); byLabel.set("cpm", "CUST_PM"); byLabel.set("module lead", "MODULE_LEAD");
   const out = { added: 0, skipped: [] as string[] };
   for (const m of members) {
-    const role = byLabel.get(m.role.trim().toLowerCase());
-    const u = await db.user.findUnique({ where: { email: m.email } });
+    const role = roleFromText(m.role);
+    const u = await db.user.findUnique({ where: { email: m.email }, include: { memberships: { where: { programId } } } });
+    if (role && u?.memberships[0]?.role === role) continue; // unchanged (whole-programme export lists the whole team)
     if (!role || !u?.active) { out.skipped.push(`${m.email}: ${!role ? `role "${m.role}" not known` : "no active account"}`); continue; }
     const side = isCustomer(u.orgRole) ? "CUSTOMER" : u.orgRole === "CONTRACTOR" ? "CONTRACTOR" : "ORANE";
     if (!canGrant(granter, role, side)) { out.skipped.push(`${m.email}: you can't give ${ROLE_LABEL[role]}`); continue; }
+    const had = u.memberships[0]?.role;
+    // Changing someone's role needs the right to give the role they have now too (no demoting people above you).
+    if (had && !canGrant(granter, had, side)) { out.skipped.push(`${m.email}: you can't change a ${ROLE_LABEL[had]}`); continue; }
     await db.membership.upsert({ where: { userId_programId: { userId: u.id, programId } }, update: { role }, create: { userId: u.id, programId, role } });
-    await audit("MEMBERSHIP_SET", { userId: user.id, entity: "User", entityId: u.id, programId, ref: u.name, summary: `added ${u.name} as ${ROLE_LABEL[role]} (import)` });
+    await audit("MEMBERSHIP_SET", { userId: user.id, entity: "User", entityId: u.id, programId, ref: u.name, summary: had ? `changed ${u.name} from ${ROLE_LABEL[had]} to ${ROLE_LABEL[role]} (import)` : `added ${u.name} as ${ROLE_LABEL[role]} (import)` });
     out.added++;
   }
   return out;
