@@ -7,6 +7,7 @@ export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
     changes: [
+      "Admin › Users rebuilt (Manas): Internal and Customer tabs (customers filter by organization), the list on the left with phone, and the clicked user always on the right to edit everything: name, email (their sign-in), location, phone, role, title, Active / Inactive, Global User, Set Password and Reset Password. Delete User Permanently asks for the email and says what goes blank: their tasks, tickets and records stay with the owner left blank. + Add User opens a pop-up, and an Add Users grid at the bottom (blank rows, paste from Excel, fill handle, type-in dropdowns) saves each finished row by itself. Global User opens every program at the person's own role (no extra money rights; not for customers). All changes are audited.",
       "New Program: fields line up again (the Short Code hint is now its placeholder), and Admins get an \"Or Clone an Existing Program\" box that opens the Clone screen for the program picked.",
       "Setup › Streams and Modules: a Hierarchy button shows streams, modules and sub-modules as a tree, with + to add a child under any node.",
       "Setup grids fill the screen down to the bottom (at least 10 rows to type into) with the Save bar always in view, and save automatically 1.5 s after you stop typing. Rows a save refused stay on screen, and rows never move under the cursor.",

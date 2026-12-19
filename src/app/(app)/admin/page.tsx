@@ -5,19 +5,23 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { formatDate } from "@/lib/dates";
 import { ALL_ROLES, AREA_LABEL, AREAS, canEdit, canView, isCustomer, level, ROLE_LABEL } from "@/lib/permissions";
-import { createUser, importUsers, removeMembership, saveAi, saveOrgSettings, setMembership, updateUser } from "@/server/admin/actions";
+import { importUsers, removeMembership, saveAi, saveOrgSettings, setMembership } from "@/server/admin/actions";
 import { orgM6, TIME_ZONES, tzLabel } from "@/server/settings/m6";
 import { getAiSettings, keyStatus, MODELS, RECORD_TYPES, TYPE_LABEL } from "@/server/ask/settings";
 import { pushConfigured } from "@/lib/push";
 import { formatRef, REF_CODES, REF_WIDTH } from "@/lib/refs";
 import { moveSequence, saveProjectType } from "@/server/admin/numbering";
 import { ContactsGrid } from "@/components/admin/ContactsGrid";
+import { AddUserButton, AddUsersGrid } from "@/components/admin/AddUsers";
+import { ORANE_ORG } from "@/lib/userRows";
+import { AutoSubmit } from "@/components/people/AutoSubmit";
+import { UserPanel } from "@/components/admin/UserPanel";
 import type { ContactRow } from "@/lib/contacts";
 import "@/styles/m6.css";
 
 export const metadata = { title: "Admin · Orane Pulse" };
 
-type SP = { tab?: string; q?: string; u?: string; e?: string; saved?: string; imported?: string; role?: string };
+type SP = { tab?: string; q?: string; org?: string; kind?: string; deleted?: string; u?: string; e?: string; saved?: string; imported?: string; role?: string };
 const SHORT: Record<Role, string> = { CEO: "CEO", CFO: "CFO", ADMIN: "Admin", PORTFOLIO_MGR: "PfM", PROGRAM_MGR: "PgM", DELIVERY_MGR: "DM", MODULE_LEAD: "ML", ENGINEER: "Engineer", CONTRACTOR: "Contractor", HR_HEAD: "HR Head", HR_EXEC: "HR Exec", CUST_SPONSOR: "Sponsor", CUST_PM: "CPM", CUST_RESOURCE: "Cust. Resource" };
 const LV_TEXT = { E: "Edit", A: "Approve", V: "View", O: "Own Items", "-": "Hidden" } as const;
 
@@ -35,82 +39,97 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
 
   let body: React.ReactNode = null;
   if (tab === "users") {
+    // Manas (19 Dec): list on the left, the clicked user on the right (always), Internal and Customer tabs, org filter for customers.
     const q = sp.q?.trim();
-    const users = await db.user.findMany({
-      where: q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { email: { contains: q, mode: "insensitive" } }] } : {},
-      include: { memberships: { include: { program: { select: { code: true } } } }, customer: { select: { name: true } } }, orderBy: [{ active: "desc" }, { name: "asc" }], take: 500,
-    });
-    const sel = sp.u ? await db.user.findUnique({ where: { id: sp.u }, include: { memberships: { include: { program: true } } } }) : null;
-    const customers = await db.customer.findMany({ select: { id: true, name: true } });
+    const kind = sp.kind === "customer" ? "customer" : "internal";
+    const org = kind === "customer" ? sp.org || "" : "";
+    const search = q ? { OR: [{ name: { contains: q, mode: "insensitive" as const } }, { email: { contains: q, mode: "insensitive" as const } }, { resource: { phone: { contains: q } } }] } : {};
+    const side = kind === "customer" ? { customerId: org ? org : { not: null } } : { customerId: null };
+    const [users, counts, customers, allPrograms] = await Promise.all([
+      db.user.findMany({
+        where: { ...search, ...side },
+        include: { memberships: { include: { program: { select: { code: true } } } }, customer: { select: { name: true } }, resource: { select: { phone: true, location: true } } },
+        orderBy: [{ active: "desc" }, { name: "asc" }], take: 500,
+      }),
+      Promise.all([db.user.count({ where: { customerId: null } }), db.user.count({ where: { customerId: { not: null } } })]),
+      db.customer.findMany({ select: { id: true, name: true, active: true }, orderBy: { name: "asc" } }),
+      db.program.findMany({ select: { code: true, number: true, name: true, customer: { select: { name: true } } }, orderBy: { number: "asc" } }),
+    ]);
+    const selId = sp.u && users.some((u) => u.id === sp.u) ? sp.u : sp.u ?? users[0]?.id;
+    const sel = selId ? await db.user.findUnique({ where: { id: selId }, include: { memberships: { include: { program: true } }, resource: { select: { phone: true, location: true } } } }) : null;
+    const orgName = kind === "internal" ? ORANE_ORG : customers.find((c) => c.id === org)?.name;
     const roleOpts = (cust: boolean) => ALL_ROLES.filter((r) => isCustomer(r) === cust);
+    const lists = {
+      roles: ALL_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r], customer: isCustomer(r) })),
+      orgs: [{ value: "orane", label: ORANE_ORG }, ...customers.filter((c) => c.active || c.id === org).map((c) => ({ value: c.id, label: c.name }))],
+      programs: allPrograms.map((p) => ({ code: p.code, label: `${p.number} · ${p.code} · ${p.name}`, org: p.customer?.name ?? ORANE_ORG })),
+    };
+    const qs = (o: Record<string, string | undefined>) => new URLSearchParams(Object.entries({ tab: "users", kind, q, org: org || undefined, ...o }).filter(([, v]) => v) as [string, string][]).toString();
     body = (
       <>
+        <div className="tabs sub">
+          <Link href="/admin?tab=users&kind=internal" className={kind === "internal" ? "on" : ""}>Internal ({counts[0]})</Link>
+          <Link href="/admin?tab=users&kind=customer" className={kind === "customer" ? "on" : ""}>Customer ({counts[1]})</Link>
+        </div>
         <div className="m6-toolbar">
-          <form className="form-row" action="/admin"><input type="hidden" name="tab" value="users" /><input name="q" defaultValue={sp.q} placeholder="Search Name or Email" className="m6-input" /><button className="btn">Search</button></form>
+          <AutoSubmit className="form-row"><input type="hidden" name="tab" value="users" /><input type="hidden" name="kind" value={kind} />
+            {kind === "customer" && (
+              <select name="org" defaultValue={org} className="m6-input" aria-label="Organization">
+                <option value="">All Customers</option>
+                {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            )}
+            <input name="q" defaultValue={sp.q} placeholder="Search Name, Email or Phone" className="m6-input" data-screen-search /><button className="btn">Search</button></AutoSubmit>
           <span className="grow" />
-          {editor && <><a className="btn" href="/api/admin/users-template">Download Template</a>
+          {editor && <><AddUserButton lists={lists} org={orgName} /><a className="btn" href="/api/admin/users-template">Download Template</a>
             <form action={importUsers} className="form-row"><input type="file" name="file" accept=".csv,text/csv" required /><button className="btn">Import Users</button></form></>}
           <Link className="btn" href="/admin/access">Access Requests</Link>
         </div>
-        <div className="cols" style={{ gridTemplateColumns: sel ? "1.4fr 1fr" : "1fr" }}>
+        {sp.deleted && <p className="ok small">{sp.deleted} was deleted. Their records stay with the name left blank.</p>}
+        <div className="cols up-cols">
           <section className="widget">
-            <header>Users ({users.length})</header>
+            <header>{kind === "customer" ? "Customer Users" : "Internal Users"} ({users.length}){orgName && kind === "customer" && <span className="muted small" style={{ fontWeight: 400 }}>· {orgName}</span>}</header>
             <table>
-              <thead><tr><th>Name</th><th>Email</th><th>Org Role</th><th>Programs</th><th>Status</th></tr></thead>
+              <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Org Role</th><th>Programs</th><th>Status</th></tr></thead>
               <tbody>{users.map((u) => (
-                <tr key={u.id} className={u.id === sp.u ? "unread" : ""}>
-                  <td><Link href={`/admin?tab=users&u=${u.id}${q ? `&q=${encodeURIComponent(q)}` : ""}`}><b>{u.name}</b></Link>{u.title && <><br /><span className="small muted">{u.title}</span></>}</td>
+                <tr key={u.id} className={u.id === sel?.id ? "unread" : ""}>
+                  <td><Link href={`/admin?${qs({ u: u.id })}`}><b>{u.name}</b></Link>{u.title && <><br /><span className="small muted">{u.title}</span></>}</td>
                   <td className="small">{u.email}</td>
+                  <td className="small" style={{ whiteSpace: "nowrap" }}>{u.resource?.phone || "–"}</td>
                   <td>{ROLE_LABEL[u.orgRole]}{u.customer && <><br /><span className="small muted">{u.customer.name}</span></>}</td>
-                  <td className="small">{u.memberships.map((m) => `${m.program.code} (${ROLE_LABEL[m.role]})`).join(", ") || "–"}</td>
-                  <td>{u.active ? <span className="loz done">Active</span> : <span className="loz">Disabled</span>}</td>
-                </tr>))}</tbody>
+                  <td className="small">{u.globalAccess && !isCustomer(u.orgRole) ? <span className="loz prog">Global</span> : u.memberships.map((m) => `${m.program.code} (${ROLE_LABEL[m.role]})`).join(", ") || "–"}</td>
+                  <td>{u.active ? <span className="loz done">Active</span> : <span className="loz">Inactive</span>}</td>
+                </tr>))}
+                {!users.length && <tr><td colSpan={6} className="muted">No users here yet. Add them with + Add User or the grid below.</td></tr>}
+              </tbody>
             </table>
           </section>
-          {sel && (
-            <section className="widget">
-              <header>{sel.name}</header>
-              <form action={updateUser} className="m6-form">
-                <input type="hidden" name="id" value={sel.id} />
-                <label>Email</label><span>{sel.email}</span>
-                <label>Org Role</label><select name="orgRole" defaultValue={sel.orgRole} disabled={!editor}>{roleOpts(isCustomer(sel.orgRole)).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>
-                <label>Title</label><input name="title" defaultValue={sel.title ?? ""} disabled={!editor} />
-                <label>Active</label><label className="small"><input type="checkbox" name="active" defaultChecked={sel.active} disabled={!editor} /> Can sign in (turning off signs them out everywhere)</label>
-                <span />{editor && <div><button className="btn primary">Save User</button></div>}
-              </form>
-              <h4>Program Roles</h4>
-              <table><tbody>
-                {sel.memberships.map((m) => (
-                  <tr key={m.programId}><td>{m.program.number} · {m.program.code}</td><td>{ROLE_LABEL[m.role]}</td>
-                    <td>{editor && <form action={removeMembership}><input type="hidden" name="userId" value={sel.id} /><input type="hidden" name="programId" value={m.programId} /><button className="btn sm danger">Remove</button></form>}</td></tr>
-                ))}
-                {!sel.memberships.length && <tr><td className="muted">No program roles.</td></tr>}
-              </tbody></table>
-              {editor && (
-                <form action={setMembership} className="form-row" style={{ marginTop: 8 }}>
-                  <input type="hidden" name="userId" value={sel.id} />
-                  <select name="programId" className="m6-input" aria-label="Program">{programs.map((p) => <option key={p.id} value={p.id}>{p.number} · {p.code}</option>)}</select>
-                  <select name="role" className="m6-input" aria-label="Role" defaultValue={sel.orgRole}>{roleOpts(isCustomer(sel.orgRole)).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>
-                  <button className="btn">Add / Change Role</button>
-                </form>
-              )}
-            </section>
-          )}
+          {sel ? (
+            <div>
+              <UserPanel key={sel.id} editor={editor} backHref={`/admin?${qs({})}`} roles={lists.roles} customers={customers}
+                user={{ id: sel.id, name: sel.name, email: sel.email, location: sel.resource?.location ?? "", phone: sel.resource?.phone ?? "", orgRole: sel.orgRole, title: sel.title ?? "", active: sel.active, globalAccess: sel.globalAccess, customerId: sel.customerId, hasPassword: !!sel.passwordHash, isSelf: sel.id === user.id }} />
+              <section className="widget">
+                <header>Program Roles</header>
+                <table><tbody>
+                  {sel.memberships.map((m) => (
+                    <tr key={m.programId}><td>{m.program.number} · {m.program.code}</td><td>{ROLE_LABEL[m.role]}</td>
+                      <td>{editor && <form action={removeMembership}><input type="hidden" name="userId" value={sel.id} /><input type="hidden" name="programId" value={m.programId} /><button className="btn sm danger">Remove</button></form>}</td></tr>
+                  ))}
+                  {!sel.memberships.length && <tr><td className="muted">{sel.globalAccess ? "Global User: opens every program as their org role." : "No program roles."}</td></tr>}
+                </tbody></table>
+                {editor && (
+                  <form action={setMembership} className="form-row" style={{ marginTop: 8 }}>
+                    <input type="hidden" name="userId" value={sel.id} />
+                    <select name="programId" className="m6-input" aria-label="Program">{programs.map((p) => <option key={p.id} value={p.id}>{p.number} · {p.code}</option>)}</select>
+                    <select name="role" className="m6-input" aria-label="Role" defaultValue={sel.orgRole}>{roleOpts(isCustomer(sel.orgRole)).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>
+                    <button className="btn">Add / Change Role</button>
+                  </form>
+                )}
+              </section>
+            </div>
+          ) : <section className="widget"><p className="muted">Pick a user on the left.</p></section>}
         </div>
-        {editor && (
-          <section className="widget">
-            <header>Add User</header>
-            <form action={createUser} className="form-row">
-              <input name="name" placeholder="Full Name" required className="m6-input" />
-              <input name="email" type="email" placeholder="Work Email" required className="m6-input" />
-              <select name="orgRole" className="m6-input" aria-label="Org role">{ALL_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>
-              <input name="title" placeholder="Title / Designation" className="m6-input" />
-              <select name="customerId" className="m6-input" aria-label="Customer"><option value="">Customer (customer roles only)</option>{customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-              <button className="btn primary">Add User</button>
-            </form>
-            <p className="muted small">New users sign in with &quot;Email Code&quot; the first time, then set a password with &quot;Forgot Password?&quot;.</p>
-          </section>
-        )}
+        {editor && <AddUsersGrid lists={lists} org={orgName} />}
       </>
     );
   } else if (tab === "contacts") {
