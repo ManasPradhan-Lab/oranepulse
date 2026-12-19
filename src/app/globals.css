@@ -867,3 +867,4 @@ html[data-theme="paper"] .xp-tile { text-decoration: none; } html[data-theme="pa
 .tg-addms { max-width: 200px; }
 .tg-ms-row { grid-template-columns: 40px minmax(120px, 1fr) 130px 150px 16px 20px; }
 .tg-ms-add { font: inherit; font-size: 13px; line-height: 16px; width: 18px; height: 18px; padding: 0; border: 1px solid var(--border); border-radius: 3px; background: var(--surface); color: var(--link); cursor: pointer; }
+.rp-gm-off { background: var(--sel); } .rp-gm-off summary { cursor: pointer; } .rp-gm-off[open] summary { margin-bottom: 8px; }
