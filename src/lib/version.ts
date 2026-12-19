@@ -8,6 +8,9 @@ export const VERSIONS: Release[] = [
     version: "Unreleased", date: "", title: "Next",
     changes: [
       "Program page: Download Plan and Update Plan buttons. Download Plan gives the whole plan in Excel with dropdowns (Stream, Module Code and Name, Milestone, Owner, Status, Type; Role, Stream, Module Lead on the other sheets) from a hidden Lists sheet. Update Plan takes the edited file, checks every row (errors such as a bad status, an unreadable date, a % over 100 or an unknown Pulse ID stop the save, with the sheet, row and column; warnings show what will be created and owners Pulse doesn't know) and shows the changes before you approve.",
+      "Program Setup wizard: Back, Save and Next at the top of each step as well as the bottom. Next saves the step first (program details, financials, module leads or the grid) and stays on the step if the save fails.",
+      "Setup grids: Excel-style fill handle (drag the small square at the bottom-right of a cell up or down to copy it; double-click to fill down), and dropdown cells (Stream, Parent, Module, Lead) are now type-to-filter lists drawn over the page, never clipped, with Up/Down, Enter, Esc and Alt+Down.",
+      "Plan Grid: the same fill handle on the selection (drag to copy the selected cells up or down; double-click to fill to the last row).",
       "New Program: fields line up again (the Short Code hint is now its placeholder), and Admins get an \"Or Clone an Existing Program\" box that opens the Clone screen for the program picked.",
       "Setup › Streams and Modules: a Hierarchy button shows streams, modules and sub-modules as a tree, with + to add a child under any node.",
       "Setup grids fill the screen down to the bottom (at least 10 rows to type into) with the Save bar always in view, and save automatically 1.5 s after you stop typing. Rows a save refused stay on screen, and rows never move under the cursor.",

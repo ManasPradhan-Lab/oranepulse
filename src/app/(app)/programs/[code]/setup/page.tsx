@@ -16,6 +16,7 @@ import { addMember, removeMember, setMemberRole, setModuleLeads, uploadSetupDocu
 import { currentRows } from "@/server/programs/setupGrid";
 import { SetupGrid } from "@/components/SetupGrid";
 import { StructureView } from "@/components/StructureTree";
+import { WizardNav } from "@/components/WizardNav";
 import { setupRollup, type Stat } from "@/lib/setupRollup";
 import { addPaymentLine, createBillingPlan, removePaymentLine, saveFinancial } from "@/server/programs/financial";
 import { MasterSelect } from "@/components/masters/MasterSelect";
@@ -79,6 +80,9 @@ export default async function Setup({ params, searchParams }: { params: Promise<
   const cur = steps.find((s) => s.key === wanted)?.key ?? firstOpen;
   const idx = steps.findIndex((s) => s.key === cur);
   const next = steps[idx + 1];
+  const wizNav = () => <WizardNav back={idx > 0 ? href(steps[idx - 1].key) : undefined} next={next ? href(next.key) : undefined}
+    nextLabel={next ? `${steps[idx].done || steps[idx].optional ? "Next" : "Skip for Now"}: ${next.title}` : ""} finish={`/programs/${p.code}`}
+    canSave={["master", "financial", "roles", "streams", "modules", "milestones"].includes(cur)} />;
   // New or unfinished programs start in the wizard; set-up ones open as tabs. The toggle switches either way.
   const mode: "tabs" | "wizard" = sp.mode === "wizard" || sp.mode === "tabs" ? sp.mode : sp.new || required.some((s) => !s.done) ? "wizard" : "tabs";
   const href = (step: string, m: string = mode) => `/programs/${p.code}/setup?step=${step}&mode=${m}`;
@@ -94,7 +98,7 @@ export default async function Setup({ params, searchParams }: { params: Promise<
     body = (
       <>
         <h3 className="setup-h">Program Details</h3>
-        <form action={saveProgramDetails}>
+        <form action={saveProgramDetails} data-wizard-save>
           {hidden}<input type="hidden" name="from" value="setup" />
           <div className="form-grid">
             <label><span>Program Name</span><input name="name" required defaultValue={p.name} maxLength={120} /></label>
@@ -138,7 +142,7 @@ export default async function Setup({ params, searchParams }: { params: Promise<
     ) : (
       <>
         {!moneyEdit && <p className="notice">You can see the financials but not change them. Admin, the Portfolio Manager or the Program Manager can.</p>}
-        <form action={saveFinancial} className="pay-form">
+        <form action={saveFinancial} className="pay-form" data-wizard-save>
           {hidden}
           <fieldset disabled={!moneyEdit} className="plain">
             <h3 className="setup-h">Contract</h3>
@@ -380,7 +384,7 @@ export default async function Setup({ params, searchParams }: { params: Promise<
 
         <h3 className="setup-h">Module Leads</h3>
         {modules.length ? (
-          <form action={setModuleLeads}>{hidden}
+          <form action={setModuleLeads} data-wizard-save>{hidden}
             <table>
               <thead><tr><th>Module</th><th>Stream</th><th>Module Lead</th></tr></thead>
               <tbody>{modules.map((m) => (
@@ -481,13 +485,9 @@ export default async function Setup({ params, searchParams }: { params: Promise<
             </ol>
             <section className="widget setup-body">
               <header>Step {idx + 1} of {steps.length} · {steps[idx].title}</header>
+              {wizNav()}
               {body}
-              <div className="setup-nav">
-                {idx > 0 && <Link className="btn" href={href(steps[idx - 1].key)}>Back</Link>}
-                <span className="grow" />
-                {next ? <Link className="btn primary" href={href(next.key)}>{steps[idx].done || steps[idx].optional ? "Next" : "Skip for Now"}: {next.title}</Link>
-                  : <Link className="btn primary" href={`/programs/${p.code}`}>Finish</Link>}
-              </div>
+              {wizNav()}
             </section>
           </div>
         </>
