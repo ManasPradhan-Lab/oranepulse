@@ -30,7 +30,7 @@ const SaveZ = z.object({
   deletes: z.array(z.string()).max(5000),
 });
 export type SavePayload = z.infer<typeof SaveZ>;
-export type SaveResult = { ok: true; saved: number } | { ok: false; error: string; rowErrors?: Record<string, string> };
+export type SaveResult = { ok: true; saved: number; created: Record<string, { id: string; ref: string | null }> } | { ok: false; error: string; rowErrors?: Record<string, string> };
 
 const day = (s: string | null | undefined) => (s == null ? s : new Date(s + "T00:00:00Z"));
 const show = (k: string, v: unknown) =>
@@ -55,15 +55,19 @@ export async function saveGrid(input: SavePayload): Promise<SaveResult> {
   });
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const modules = new Map((await db.module.findMany({ where: { stream: { programId: program.id } }, select: { id: true, streamId: true } })).map((m) => [m.id, m]));
-  const milestones = await db.milestone.findMany({ where: { programId: program.id }, select: { id: true, code: true, streamId: true } });
-  const msFor = (streamId: string, code: string) => milestones.find((m) => m.code.toUpperCase() === code && m.streamId === streamId) ?? milestones.find((m) => m.code.toUpperCase() === code && !m.streamId);
+  const milestones = await db.milestone.findMany({ where: { programId: program.id }, select: { id: true, code: true, streamId: true, moduleId: true } });
+  // the module's own milestone first, then the stream's, then a program-wide one
+  const msFor = (moduleId: string, streamId: string, code: string) => {
+    const same = milestones.filter((m) => m.code.toUpperCase() === code);
+    return same.find((m) => m.moduleId === moduleId) ?? same.find((m) => !m.moduleId && m.streamId === streamId) ?? same.find((m) => !m.moduleId && !m.streamId);
+  };
   const users = await db.user.findMany({ where: { active: true }, select: { id: true, name: true } });
   const fields = new Map((await db.customField.findMany({ where: { programId: program.id } })).map((f) => [`cf${f.slot}`, f]));
   const userByName = new Map(users.map((u) => [u.name.toLowerCase(), u.id]));
 
   const errs: Record<string, string> = {};
   const assign = new Map<string, string[]>(); // task id (or temp id) -> assignee user ids, from owner cells
-  const toData = (streamId: string, patch: z.infer<typeof PatchZ>, key: string, custom?: Prisma.JsonValue) => {
+  const toData = (moduleId: string, streamId: string, patch: z.infer<typeof PatchZ>, key: string, custom?: Prisma.JsonValue) => {
     const data: Prisma.TaskUncheckedUpdateInput = {};
     // Custom fields (cf1..cf10) merge into Task.custom, keyed by slot.
     const cf = Object.entries(patch).filter(([k]) => isCf(k));
@@ -87,7 +91,7 @@ export async function saveGrid(input: SavePayload): Promise<SaveResult> {
     }
     if (patch.milestone !== undefined) {
       if (!patch.milestone) data.milestoneId = null;
-      else { const m = msFor(streamId, patch.milestone.toUpperCase()); if (m) data.milestoneId = m.id; else errs[key] = `No milestone ${patch.milestone} in this stream.`; }
+      else { const m = msFor(moduleId, streamId, patch.milestone.toUpperCase()); if (m) data.milestoneId = m.id; else errs[key] = `No milestone ${patch.milestone} for this module or stream.`; }
     }
     for (const k of ["plannedStart", "plannedEnd", "actualStart", "actualEnd"] as const) if (patch[k] !== undefined) data[k] = day(patch[k]);
     if (patch.pct !== undefined) data.pctComplete = patch.pct;
@@ -105,7 +109,7 @@ export async function saveGrid(input: SavePayload): Promise<SaveResult> {
     const owns = isOnTask(t, user.id);
     if (!canEditItem(role, "PLAN", owns)) { errs[u.id] = `You can edit only your own tasks (${t.ref ?? t.title}).`; continue; }
     const patch = t.kind === "SECTION" ? { title: u.patch.title } : u.patch;
-    const data = toData(t.module.streamId, patch, u.id, t.custom);
+    const data = toData(t.moduleId, t.module.streamId, patch, u.id, t.custom);
     const merged = {
       plannedStart: patch.plannedStart !== undefined ? patch.plannedStart : t.plannedStart?.toISOString().slice(0, 10) ?? null,
       plannedEnd: patch.plannedEnd !== undefined ? patch.plannedEnd : t.plannedEnd?.toISOString().slice(0, 10) ?? null,
@@ -137,6 +141,7 @@ export async function saveGrid(input: SavePayload): Promise<SaveResult> {
   }
   if (Object.keys(errs).length) return { ok: false, error: `${Object.keys(errs).length} row(s) could not be saved. Nothing was saved.`, rowErrors: errs };
 
+  const created: Record<string, { id: string; ref: string | null }> = {};
   try {
     await db.$transaction(async (tx) => {
       for (const u of updates) await tx.task.update({ where: { id: u.id }, data: u.data });
@@ -153,7 +158,8 @@ export async function saveGrid(input: SavePayload): Promise<SaveResult> {
           if (parent && newIds.has(c.parentId!) && pending.some((x) => x.tempId === c.parentId)) continue;
           const id = newIds.get(c.tempId)!;
           const ref = c.kind === "TASK" ? formatRef(program.number, "TSK", n++) : null;
-          const data = toData(modules.get(c.moduleId)!.streamId, c.patch, c.tempId) as Prisma.TaskUncheckedCreateInput;
+          const data = toData(c.moduleId, modules.get(c.moduleId)!.streamId, c.patch, c.tempId) as Prisma.TaskUncheckedCreateInput;
+          created[c.tempId] = { id, ref };
           await tx.task.create({ data: { ...data, id, ref, kind: c.kind, title: c.patch.title ?? "New section", moduleId: c.moduleId, parentId: parent, depth: c.kind === "SECTION" ? 0 : c.depth } });
           logs.push({ kind: "CREATE", ref, entityId: id, summary: `added ${c.kind === "SECTION" ? "section" : "task"} ${ref ?? ""} "${(c.patch.title ?? "").slice(0, 60)}"` });
           pending.splice(pending.indexOf(c), 1);
@@ -193,7 +199,7 @@ export async function saveGrid(input: SavePayload): Promise<SaveResult> {
     return { ok: false, error: "Saving failed. Nothing was saved." };
   }
   revalidatePath(`/programs/${program.code}/grid`);
-  return { ok: true, saved: logs.length };
+  return { ok: true, saved: logs.length, created };
 }
 
 // ---------------------------------------------------------------- saved views

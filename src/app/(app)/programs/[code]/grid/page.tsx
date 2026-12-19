@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { canEdit, canManageProgram, canView, ownOnly, roleIn } from "@/lib/permissions";
+import { canEdit, canImportPlan, canManageProgram, canView, ownOnly, roleIn } from "@/lib/permissions";
 import { isoDate } from "@/lib/dates";
 import { getSetting } from "@/lib/settings";
 import { gridData } from "@/server/grid/data";
@@ -38,7 +38,7 @@ export default async function GridPage({ params, searchParams }: { params: Promi
         views={views.map((v) => ({ id: v.id, name: v.name, shared: v.shared, mine: v.ownerId === user.id, config: v.config as ViewConfig }))}
         defaultViewId={mod || sp.stream ? null : defView?.id ?? null} initial={initial}
         userName={user.name} userId={user.id}
-        canStructure={canEdit(role, "PLAN")} canEditAll={canEdit(role, "PLAN") && !ownOnly(role, "PLAN")} canPublish={canManageProgram(role)}
+        canStructure={canEdit(role, "PLAN")} canEditAll={canEdit(role, "PLAN") && !ownOnly(role, "PLAN")} canPublish={canManageProgram(role)} canImport={canImportPlan(role)}
         asOf={isoDate(program.reportDate ?? new Date())} autoDefault={autoDefault} customFields={data.customFields}
       />
     </>

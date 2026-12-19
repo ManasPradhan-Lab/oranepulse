@@ -200,3 +200,22 @@ export function viewRows(rows: GridRow[], cfg: ViewFilter, asOf: string, userNam
   }
   return out;
 }
+
+// ---- picking from lists in the grid (Manas 19 Dec: dropdowns you can type into)
+export type GridMilestone = { id: string; code: string; name: string; due: string | null; streamId: string | null; moduleId?: string | null };
+/** Milestones a task row may use: program-wide ones, its stream's, and its module's own. */
+export const milestonesFor = (all: GridMilestone[], r: Pick<GridRow, "streamId" | "moduleId">) =>
+  all.filter((m) => (!m.streamId || m.streamId === r.streamId) && (!m.moduleId || m.moduleId === r.moduleId));
+/** "M1 · Blueprint" or "m1" -> "M1": the code before the " · " a pick list shows. */
+export const codeOf = (text: string) => text.split("·")[0].trim().toUpperCase();
+/** A row added in the grid that nothing has been typed into yet (dropped at save instead of failing it). */
+export const isBlankRow = (r: GridRow) =>
+  r.kind === "TASK" && !r.title.trim() && !r.owner && !r.milestone && !r.plannedStart && !r.plannedEnd && !r.actualStart && !r.actualEnd && !r.pct;
+/** Filters pick-list items by what was typed (any part of the label, case ignored); starts-with matches first. */
+export function filterPicks<T extends { label: string }>(items: T[], typed: string): T[] {
+  const q = typed.trim().toLowerCase();
+  if (!q) return items;
+  const hit = items.filter((x) => x.label.toLowerCase().includes(q));
+  const rank = (x: T) => { const l = x.label.toLowerCase(); return l === q || codeOf(l).toLowerCase() === q ? 0 : l.startsWith(q) ? 1 : 2; };
+  return hit.map((x, i) => [x, i] as const).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([x]) => x);
+}

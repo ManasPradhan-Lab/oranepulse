@@ -1,11 +1,15 @@
 "use client";
 // The program's master task sheet (Manas 18 Dec): Excel-like keys, paste from Excel, fill down, add rows, indent,
-// header sort, module/stream views and saved views. Edits stay local until Save (Ctrl/Cmd+S) and go in one batch.
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+// header sort, module/stream views and saved views. Edits are saved in one batch: on Save (Ctrl/Cmd+S), and by
+// auto-save a moment after typing stops (Manas 19 Dec). The sheet ends with blank rows you can type straight into;
+// Owner, MS, Status and (on new rows) Module are type-to-filter pick lists. A save merges the new ids into the rows
+// in place, so typing goes on while it runs (never reset the rows from props while anything is unsaved).
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  cellText, COLS, customCols, viewRows, DATE_COLS, MAX_DEPTH, normalize, parseCell, parseTsv, rowErrors, STATUS_LABEL, toTsv,
-  type ColKey, type GridRow, type GridStatus, type Patch,
+  cellText, codeOf, COLS, customCols, filterPicks, isBlankRow, milestonesFor, viewRows, DATE_COLS, MAX_DEPTH, normalize, parseCell, parseTsv, rowErrors, STATUS_LABEL, toTsv,
+  type Col, type ColKey, type GridMilestone, type GridRow, type GridStatus, type Patch,
 } from "@/lib/grid";
 import { expectedPct } from "@/lib/progress";
 import { isoDate } from "@/lib/dates";
@@ -14,15 +18,20 @@ import { RelationDialog, type Mode, type Place } from "@/components/tasks/Relati
 import { deleteView, saveGrid, saveView, setDefaultView, type SavePayload, type ViewConfig } from "@/server/grid/actions";
 
 type Stream = { id: string; name: string; modules: { id: string; code: string; name: string }[] };
-type Milestone = { id: string; code: string; name: string; due: string | null; streamId: string | null };
+type Milestone = GridMilestone;
 type View = { id: string; name: string; shared: boolean; mine: boolean; config: ViewConfig };
 type Props = {
   code: string; rows: GridRow[]; streams: Stream[]; milestones: Milestone[]; people: string[];
   views: View[]; defaultViewId: string | null; initial: ViewConfig; userName: string; userId: string;
-  canStructure: boolean; canEditAll: boolean; canPublish: boolean; asOf: string; autoDefault: boolean;
+  canStructure: boolean; canEditAll: boolean; canPublish: boolean; canImport?: boolean; asOf: string; autoDefault: boolean;
   customFields: { slot: number; label: string; type: string }[];
 };
 type Pos = { r: number; c: number };
+/** A patch from the grid; moduleId moves a not-yet-saved row to another module. */
+type LPatch = Patch & { moduleId?: string };
+type Pick = { value: string; label: string };
+const BLANK = "blank:";
+const AUTOSAVE_MS = 1500;
 
 const ROW_H = 30;
 const OVERSCAN = 12;
@@ -51,11 +60,25 @@ export function TaskGrid(p: Props) {
   const [menu, setMenu] = useState<{ x: number; y: number; row: GridRow } | null>(null);
   const [rel, setRel] = useState<{ mode: Mode; row: GridRow } | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  // Enter/Tab/Esc/a pick close the editor; the blur that follows must not commit the old text again
+  const closing = useRef(false);
+  const tg = useRef<HTMLDivElement>(null);
+  const [chg, setChg] = useState(0); // bumps on every local change; auto-save waits for it to settle
+  const bump = () => setChg((c) => c + 1);
+  const ver = useRef(new Map<string, number>()); // per-row edit count, to keep edits made while a save runs
+  const structVer = useRef(0);
+  const [failedChg, setFailedChg] = useState(-1); // a failed save is not retried until something changes
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+  const [focusId, setFocusId] = useState<string | null>(null); // a row just added: select it and start typing its name
+  const [pick, setPick] = useState<{ hi: number; all: boolean; moved: boolean }>({ hi: 0, all: true, moved: false });
+  const [comboAt, setComboAt] = useState<{ top: number; left: number; width: number } | null>(null);
+  const [boxH, setBoxH] = useState<number | null>(null);
 
+  // New rows nothing was typed into are not changes: they are dropped at save.
+  const pending = [...dirty.keys()].filter((id) => !created.has(id)).length + rows.filter((r) => created.has(r.id) && !isBlankRow(r)).length + moved.size + deleted.length;
   // Server data replaced after a save (router.refresh) -> take it when nothing is pending
-  const pending = dirty.size + created.size + moved.size + deleted.length + reordered.size;
   const [srcRows, setSrcRows] = useState(p.rows);
-  if (p.rows !== srcRows && !pending) { setSrcRows(p.rows); setRows(p.rows); } // adjust state during render (React docs pattern)
+  if (p.rows !== srcRows && !pending) { setSrcRows(p.rows); setRows(p.rows); setCreated(new Set()); setDirty(new Map()); setReordered(new Set()); } // adjust state during render (React docs pattern)
 
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => { if (pending) { e.preventDefault(); } };
@@ -76,38 +99,97 @@ export function TaskGrid(p: Props) {
   const sorted = !!cfg.sort;
 
   // ---- the view: filter + optional sort (structure edits are off while sorted)
-  const view = useMemo(() => viewRows(rows, cfg, p.asOf, p.userName), [rows, cfg, p.asOf, p.userName]);
+  const real = useMemo(() => viewRows(rows, cfg, p.asOf, p.userName), [rows, cfg, p.asOf, p.userName]);
 
-  const canEditRow = useCallback((r: GridRow) => p.canEditAll || created.has(r.id) || mine(r.owner, p.userName), [p.canEditAll, p.userName, created]);
+  const canEditRow = useCallback((r: GridRow) => p.canEditAll || created.has(r.id) || isBlank(r) || mine(r.owner, p.userName), [p.canEditAll, p.userName, created]);
   const editable = (r: GridRow, k: ColKey) => {
+    // a row not saved yet can still be moved to another module by typing or picking its code
+    if (k === "module") return p.canStructure && r.kind === "TASK" && (isBlank(r) || created.has(r.id));
     const col = allCols.find((c) => c.key === k);
     if (!col || !col.edit || !canEditRow(r)) return false;
     return r.kind === "TASK" || !!col.sectionEdit;
   };
 
+  // ---- blank rows at the bottom of the sheet (Manas 19 Dec): type into one and it becomes a new task
+  const lastReal = real[real.length - 1];
+  const sectionOf = (r: GridRow | undefined): string | null => {
+    let x = r; for (let g = 0; x && g < 5; g++) { if (x.kind === "SECTION") return x.id; const pid: string | null = x.parentId; x = pid ? rows.find((y) => y.id === pid) : undefined; }
+    return null;
+  };
+  const blankModule = cfg.moduleId ?? (cfg.streamId ? (lastReal?.streamId === cfg.streamId ? lastReal.moduleId : p.streams.find((s) => s.id === cfg.streamId)?.modules[0]?.id) : undefined) ?? lastReal?.moduleId ?? p.streams[0]?.modules[0]?.id;
+  const showBlanks = p.canStructure && !sorted && !cfg.status && !cfg.owner && !cfg.q && !!blankModule && moduleOf.has(blankModule);
+  const blankAt = (i: number): GridRow => {
+    const m = moduleOf.get(blankModule!)!;
+    return {
+      id: `${BLANK}${i}`, ref: null, kind: "TASK", parentId: lastReal?.moduleId === m.id ? sectionOf(lastReal) : null, depth: 0,
+      streamId: m.streamId, moduleId: m.id, moduleCode: m.code, title: "", owner: null, ownerId: null, milestone: null,
+      plannedStart: null, plannedEnd: null, actualStart: null, actualEnd: null, pct: 0, status: "NOT_STARTED", gaps: "", sortOrder: 0,
+    };
+  };
+  const nBlank = showBlanks ? Math.max(10, Math.ceil(height / ROW_H) - real.length + 2) : 0;
+  const view = [...real, ...Array.from({ length: nBlank }, (_, i) => blankAt(i))];
+  /** The row at a view index; past the end, a blank row (a paste from Excel may be longer than the blanks shown). */
+  const rowAt = (i: number) => view[i] ?? (showBlanks && i >= real.length ? blankAt(i - real.length) : undefined);
+
+  /** What typed or pasted text does to a cell: module and milestone are checked against this program's lists. */
+  const cellPatch = (r: GridRow, k: ColKey, text: string, cfType?: Col["type"]): { patch: LPatch } | { error: string } => {
+    if (k === "module") {
+      const t = codeOf(text); const m = [...moduleOf.values()].find((x) => x.code.toUpperCase() === t || x.name.toUpperCase() === text.trim().toUpperCase());
+      return m ? { patch: { moduleId: m.id } } : { error: t ? `No module "${text.trim()}" in this program. Pick one from the list.` : "A task needs a module." };
+    }
+    if (k === "milestone") {
+      const t = codeOf(text); if (!t) return { patch: { milestone: null } };
+      const ok = milestonesFor(p.milestones, r).some((m) => m.code.toUpperCase() === t);
+      return ok ? { patch: { milestone: t } } : { error: `No milestone ${t} for ${r.moduleCode}. Pick one from the list (milestones are set up in Program Setup › Milestones).` };
+    }
+    return parseCell(k, text, undefined, cfType);
+  };
+  /** Pick-list choices for a cell, or null for a plain text cell. */
+  const picksFor = (r: GridRow, k: ColKey): Pick[] | null => {
+    switch (k) {
+      case "owner": return p.people.map((n) => ({ value: n, label: n }));
+      case "status": return Object.values(STATUS_LABEL).map((l) => ({ value: l, label: l }));
+      case "milestone": return milestonesFor(p.milestones, r).map((m) => ({ value: m.code, label: `${m.code} · ${m.name}` }));
+      case "module": return [...moduleOf.values()].map((m) => ({ value: m.code, label: `${m.code} · ${m.name}` }));
+      default: return null;
+    }
+  };
+
   // ---- mutations
   const markDirty = (id: string, keys: ColKey[]) => setDirty((d) => { const n = new Map(d); const s = new Set(n.get(id)); keys.forEach((k) => s.add(k)); n.set(id, s); return n; });
 
-  const applyPatches = useCallback((patches: { id: string; patch: Patch }[]) => {
+  const applyPatches = (patches: { id: string; patch: LPatch }[]) => {
     if (!patches.length) return;
+    // Typing into a blank row makes it a new row, with the blank rows above it, so rows keep their place.
+    const blanks = patches.filter((x) => isBlank(x)).map((x) => Number(x.id.slice(BLANK.length)));
+    const ids = new Map<string, string>(); const add: GridRow[] = [];
+    if (blanks.length) {
+      for (let i = 0; i <= Math.max(...blanks); i++) { const id = `new-${++tempSeq}`; ids.set(`${BLANK}${i}`, id); add.push({ ...blankAt(i), id }); }
+      setCreated((s) => { const n = new Set(s); add.forEach((r) => n.add(r.id)); return n; });
+    }
+    const byId = new Map(patches.map((x) => [ids.get(x.id) ?? x.id, x.patch]));
+    const modMoves = [...add.map((r) => r.moduleId), ...patches.map((x) => x.patch.moduleId).filter((m): m is string => !!m)];
+    if (modMoves.length) { setReordered((s) => new Set([...s, ...modMoves])); structVer.current++; }
     const today = isoDate(new Date());
-    setRows((rs) => {
-      const byId = new Map(patches.map((x) => [x.id, x.patch]));
-      return rs.map((r) => {
-        const raw = byId.get(r.id); if (!raw) return r;
-        const patch = r.kind === "TASK" ? normalize(r, raw, today) : { title: raw.title ?? r.title };
-        markDirty(r.id, Object.keys(patch) as ColKey[]);
-        return { ...r, ...patch };
-      });
-    });
-  }, []);
+    for (const id of byId.keys()) ver.current.set(id, (ver.current.get(id) ?? 0) + 1);
+    setRows((rs) => [...rs, ...add].map((r) => {
+      const raw = byId.get(r.id); if (!raw) return r;
+      const { moduleId, ...rest } = raw; let base = r;
+      const m = moduleId && moduleId !== r.moduleId ? moduleOf.get(moduleId) : undefined;
+      if (m) base = { ...r, moduleId: m.id, moduleCode: m.code, streamId: m.streamId, parentId: null, depth: 0 };
+      const patch = r.kind === "TASK" ? normalize(base, rest, today) : { title: rest.title ?? r.title };
+      markDirty(r.id, Object.keys(patch) as ColKey[]);
+      return { ...base, ...patch };
+    }));
+    bump();
+  };
 
   const commitText = (pos: Pos, text: string): boolean => {
     const r = view[pos.r]; const col = cols[pos.c];
     if (!r || !col || !editable(r, col.key)) return true;
-    const res = parseCell(col.key, text, undefined, col.type);
+    if (cellText(r, col.key) === text.trim()) return true; // nothing changed (also leaves an empty new row alone)
+    const res = cellPatch(r, col.key, text, col.type);
     if ("error" in res) { setMsg({ text: res.error, bad: true }); return false; }
-    if (cellText(r, col.key) === text.trim() && col.key !== "title") return true;
     applyPatches([{ id: r.id, patch: res.patch }]);
     setMsg(null);
     return true;
@@ -121,40 +203,44 @@ export function TaskGrid(p: Props) {
   const clearSel = () => {
     const { r0, r1, c0, c1 } = range(); const patches: { id: string; patch: Patch }[] = []; let skipped = 0;
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
-      const row = view[r], col = cols[c]; if (!row || !col) continue;
-      if (!editable(row, col.key) || col.key === "title") { skipped++; continue; }
-      const res = parseCell(col.key, "", undefined, col.type); if ("patch" in res) patches.push({ id: row.id, patch: res.patch });
+      const row = view[r], col = cols[c]; if (!row || !col || isBlank(row)) continue;
+      if (!editable(row, col.key) || col.key === "title" || col.key === "module") { skipped++; continue; }
+      const res = cellPatch(row, col.key, "", col.type); if ("patch" in res) patches.push({ id: row.id, patch: res.patch });
     }
     applyPatches(merge(patches));
     if (skipped) setMsg({ text: `${skipped} cell(s) could not be cleared (read-only or task names).` });
   };
 
   const paste = (text: string) => {
-    const grid = parseTsv(text); const patches: { id: string; patch: Patch }[] = []; const bad: string[] = [];
+    const grid = parseTsv(text); const patches: { id: string; patch: LPatch }[] = []; const bad: string[] = [];
+    const movedTo = new Map<string, string>(); // a Module cell earlier in the pasted row decides which milestones fit
     const { r0, r1, c0, c1 } = range();
     // one value pasted into a range fills the range (Excel behaviour)
     const fill = grid.length === 1 && grid[0].length === 1 && (r1 > r0 || c1 > c0);
     const rowsN = fill ? r1 - r0 + 1 : grid.length, colsN = fill ? c1 - c0 + 1 : Math.max(...grid.map((g) => g.length));
     for (let i = 0; i < rowsN; i++) for (let j = 0; j < colsN; j++) {
-      const row = view[r0 + i], col = cols[c0 + j]; const val = fill ? grid[0][0] : grid[i]?.[j];
+      const row = fill ? view[r0 + i] : rowAt(r0 + i), col = cols[c0 + j]; const val = fill ? grid[0][0] : grid[i]?.[j];
       if (!row || !col || val === undefined) continue;
-      if (!editable(row, col.key)) { bad.push(`${row.ref ?? "row"} ${col.label}: read-only`); continue; }
-      const res = parseCell(col.key, val, undefined, col.type);
-      if ("error" in res) bad.push(`${row.ref ?? "row"} ${col.label}: ${res.error}`); else patches.push({ id: row.id, patch: res.patch });
+      if (isBlank(row) && !val.trim()) continue; // empty cells pasted into blank rows stay empty
+      if (!editable(row, col.key)) { if (!isBlank(row)) bad.push(`${row.ref ?? "row"} ${col.label}: read-only`); continue; }
+      const mid = movedTo.get(row.id); const m = mid ? moduleOf.get(mid) : undefined;
+      const res = cellPatch(m ? { ...row, moduleId: m.id, streamId: m.streamId, moduleCode: m.code } : row, col.key, val, col.type);
+      if ("error" in res) bad.push(`${row.ref ?? `row ${r0 + i + 1}`} ${col.label}: ${res.error}`);
+      else { patches.push({ id: row.id, patch: res.patch }); if (res.patch.moduleId) movedTo.set(row.id, res.patch.moduleId); }
     }
     applyPatches(merge(patches));
-    setAnchor({ r: r0, c: c0 }); setSel({ r: Math.min(view.length - 1, r0 + rowsN - 1), c: Math.min(cols.length - 1, c0 + colsN - 1) });
-    setMsg(bad.length ? { text: `Pasted ${patches.length} cell(s); ${bad.length} skipped. ${bad.slice(0, 3).join("; ")}${bad.length > 3 ? "…" : ""}`, bad: true } : { text: `Pasted ${patches.length} cell(s). Save to keep them.` });
+    setAnchor({ r: r0, c: c0 }); setSel({ r: Math.max(r0, Math.min(Math.max(view.length, real.length + rowsN) - 1, r0 + rowsN - 1)), c: Math.min(cols.length - 1, c0 + colsN - 1) });
+    setMsg(bad.length ? { text: `Pasted ${patches.length} cell(s); ${bad.length} skipped. ${bad.slice(0, 3).join("; ")}${bad.length > 3 ? "…" : ""}`, bad: true } : { text: `Pasted ${patches.length} cell(s). They save on their own in a moment.` });
   };
 
   const fillDown = () => {
     const { r0, r1, c0, c1 } = range(); if (r1 === r0) return;
-    const patches: { id: string; patch: Patch }[] = [];
+    const patches: { id: string; patch: LPatch }[] = [];
     for (let c = c0; c <= c1; c++) {
       const src = view[r0], col = cols[c]; const text = cellText(src, col.key);
       for (let r = r0 + 1; r <= r1; r++) {
-        const row = view[r]; if (!editable(row, col.key)) continue;
-        const res = parseCell(col.key, text, undefined, col.type); if ("patch" in res) patches.push({ id: row.id, patch: res.patch });
+        const row = view[r]; if (!editable(row, col.key) || (col.key === "title" && !text)) continue;
+        const res = cellPatch(row, col.key, text, col.type); if ("patch" in res) patches.push({ id: row.id, patch: res.patch });
       }
     }
     applyPatches(merge(patches));
@@ -163,16 +249,16 @@ export function TaskGrid(p: Props) {
   // Excel-style fill handle (Manas 19 Dec): drag the small square at the bottom-right of the selection up or down to
   // copy the selected cells into the rows dragged over; double-click it to fill down to the last row of the sheet.
   const fillRows = (src: number, from: number, to: number, c0: number, c1: number) => {
-    const patches: { id: string; patch: Patch }[] = [];
+    const patches: { id: string; patch: LPatch }[] = [];
     for (let c = c0; c <= c1; c++) {
       const col = cols[c]; const text = cellText(view[src], col.key);
       for (let r = from; r <= to; r++) {
         const row = view[r]; if (!row || r === src || !editable(row, col.key) || col.key === "title") continue;
-        const res = parseCell(col.key, text, undefined, col.type); if ("patch" in res) patches.push({ id: row.id, patch: res.patch });
+        const res = cellPatch(row, col.key, text, col.type); if ("patch" in res) patches.push({ id: row.id, patch: res.patch });
       }
     }
     applyPatches(merge(patches));
-    if (patches.length) setMsg({ text: `Filled ${patches.length} cell(s). Save to keep them.` });
+    if (patches.length) setMsg({ text: `Filled ${patches.length} cell(s).` });
   };
   const startFill = (e: React.MouseEvent) => {
     e.preventDefault(); e.stopPropagation();
@@ -189,11 +275,12 @@ export function TaskGrid(p: Props) {
     };
     document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);
   };
-  const fillToEnd = () => { const { r1, c0, c1 } = range(); fillRows(r1, r1 + 1, view.length - 1, c0, c1); setSel({ r: view.length - 1, c: c1 }); };
+  // double-click fills down to the last task, not into the blank rows
+  const fillToEnd = () => { const { r1, c0, c1 } = range(); const end = Math.max(r1, real.length - 1); fillRows(r1, r1 + 1, end, c0, c1); setSel({ r: end, c: c1 }); };
 
   const copy = () => {
     const { r0, r1, c0, c1 } = range(); const out: string[][] = [];
-    for (let r = r0; r <= r1; r++) { const row = view[r]; if (!row) continue; out.push(cols.slice(c0, c1 + 1).map((c) => cellText(row, c.key))); }
+    for (let r = r0; r <= r1; r++) { const row = view[r]; if (!row || isBlank(row)) continue; out.push(cols.slice(c0, c1 + 1).map((c) => cellText(row, c.key))); }
     return toTsv(out);
   };
 
@@ -204,41 +291,51 @@ export function TaskGrid(p: Props) {
     return false;
   };
 
-  const addRow = (section = false) => {
+  /** Adds a row under the selected one (same level), or, with `ms`, a task for that milestone at the end of its tasks. */
+  const addRow = (section = false, ms?: Milestone) => {
     if (structureBlocked()) return;
-    const cur = view[sel.r];
-    const moduleId = cur?.moduleId ?? cfg.moduleId ?? p.streams[0]?.modules[0]?.id;
-    if (!moduleId) return;
+    const sr = view[sel.r]; const cur = sr && !isBlank(sr) ? sr : lastReal;
+    let moduleId: string | undefined = cur?.moduleId ?? blankModule;
+    if (ms) {
+      const inStream = (m?: string) => !!m && (!ms.streamId || moduleOf.get(m)?.streamId === ms.streamId);
+      moduleId = ms.moduleId ?? (inStream(cfg.moduleId) ? cfg.moduleId : inStream(cur?.moduleId) ? cur!.moduleId : ms.streamId ? p.streams.find((s) => s.id === ms.streamId)?.modules[0]?.id : moduleId);
+    }
+    if (!moduleId || !moduleOf.has(moduleId)) { setMsg({ text: ms ? `Milestone ${ms.code} has no module to put tasks in. Add modules in Program Setup first.` : "Add streams and modules in Program Setup first.", bad: true }); return; }
     const m = moduleOf.get(moduleId)!;
+    // where it goes: after the milestone's last task in that module, else the module's last row; or after the current row
+    const anchorRow = ms
+      ? [...rows].reverse().find((r) => r.moduleId === moduleId && r.milestone === ms.code) ?? [...rows].reverse().find((r) => r.moduleId === moduleId) ?? null
+      : cur ?? null;
+    const sameModule = anchorRow?.moduleId === moduleId;
     // a new task goes under the current row's parent (same level); it inherits owner, milestone and dates (Manas: subtasks inherit)
     // section rows do not count as a level: tasks under a section start at depth 0 (as imported)
-    const parent = cur?.kind === "SECTION" ? cur : cur?.parentId ? rows.find((r) => r.id === cur.parentId) ?? null : null;
-    const depth = section || !cur ? 0 : cur.kind === "SECTION" ? 0 : cur.depth;
+    const parent = ms ? null : cur?.kind === "SECTION" ? cur : cur?.parentId ? rows.find((r) => r.id === cur.parentId) ?? null : null;
     const id = `new-${++tempSeq}`;
-    const nr: GridRow = {
-      id, ref: null, kind: section ? "SECTION" : "TASK", parentId: section ? null : parent?.id ?? null, depth,
-      streamId: m.streamId, moduleId, moduleCode: m.code, title: section ? "New Section" : "",
-      owner: section ? null : (cur?.kind === "TASK" ? cur.owner : parent?.owner) ?? null, ownerId: null,
-      milestone: section ? null : cur?.milestone ?? null, plannedStart: section ? null : cur?.plannedStart ?? null, plannedEnd: section ? null : cur?.plannedEnd ?? null,
-      actualStart: null, actualEnd: null, pct: 0, status: "NOT_STARTED", gaps: "", sortOrder: 0,
-    };
+    const nr: GridRow = ms
+      ? { ...blankAt(0), id, streamId: m.streamId, moduleId, moduleCode: m.code, parentId: sameModule ? sectionOf(anchorRow!) : null, milestone: ms.code }
+      : {
+        id, ref: null, kind: section ? "SECTION" : "TASK", parentId: section ? null : parent?.id ?? null, depth: section || !cur || cur.kind === "SECTION" ? 0 : cur.depth,
+        streamId: m.streamId, moduleId, moduleCode: m.code, title: section ? "New Section" : "",
+        owner: section ? null : (cur?.kind === "TASK" ? cur.owner : parent?.owner) ?? null, ownerId: null,
+        milestone: section ? null : cur?.milestone ?? null, plannedStart: section ? null : cur?.plannedStart ?? null, plannedEnd: section ? null : cur?.plannedEnd ?? null,
+        actualStart: null, actualEnd: null, pct: 0, status: "NOT_STARTED", gaps: "", sortOrder: 0,
+      };
     setRows((rs) => {
-      // insert after the current row and its subtree
-      const at = cur ? rs.indexOf(cur) : rs.length - 1;
+      // insert after the anchor row and its subtree
+      const at = anchorRow ? rs.findIndex((r) => r.id === anchorRow.id) : rs.length - 1;
       let end = at;
-      if (cur) { const d = cur.depth; while (end + 1 < rs.length && rs[end + 1].moduleId === cur.moduleId && rs[end + 1].depth > d && cur.kind === "TASK") end++; }
+      if (anchorRow && at >= 0 && anchorRow.kind === "TASK") { const d = anchorRow.depth; while (end + 1 < rs.length && rs[end + 1].moduleId === anchorRow.moduleId && rs[end + 1].depth > d) end++; }
       const n = [...rs]; n.splice(end + 1, 0, nr); return n;
     });
     setCreated((s) => new Set(s).add(id));
     setReordered((s) => new Set(s).add(moduleId));
-    setSel({ r: Math.min(sel.r + 1, view.length), c: cols.findIndex((c) => c.key === "title") });
-    setAnchor(null);
-    setTimeout(() => setEdit({ pos: { r: sel.r + 1, c: cols.findIndex((c) => c.key === "title") }, text: nr.title }), 0);
+    structVer.current++; bump();
+    setFocusId(id);
   };
 
   const indent = (dir: 1 | -1) => {
     if (structureBlocked()) return;
-    const r = view[sel.r]; if (!r || r.kind === "SECTION") return;
+    const r = view[sel.r]; if (!r || r.kind === "SECTION" || isBlank(r)) return;
     const idx = rows.indexOf(r);
     if (dir === 1) {
       // new parent = nearest row above in the same module at the same depth
@@ -252,11 +349,12 @@ export function TaskGrid(p: Props) {
       setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, parentId: parent.parentId, depth: Math.max(0, x.depth - 1) } : x)));
     }
     setMoved((s) => new Set(s).add(r.id));
+    structVer.current++; bump();
   };
 
   const deleteRows = () => {
     if (structureBlocked()) return;
-    const { r0, r1 } = range(); const sel_ = view.slice(r0, r1 + 1);
+    const { r0, r1 } = range(); const sel_ = view.slice(r0, r1 + 1).filter((r) => !isBlank(r));
     if (!sel_.length) return;
     if (!window.confirm(`Delete ${sel_.length} row(s)? ${sel_.slice(0, 3).map((r) => r.ref ?? r.title).join(", ")}${sel_.length > 3 ? "…" : ""}\nSubtasks move up a level. This is saved when you press Save.`)) return;
     const ids = new Set(sel_.map((r) => r.id));
@@ -264,36 +362,77 @@ export function TaskGrid(p: Props) {
     setDeleted((d) => [...d, ...sel_.filter((r) => !created.has(r.id))]);
     setCreated((s) => { const n = new Set(s); ids.forEach((i) => n.delete(i)); return n; });
     setAnchor(null);
+    structVer.current++; bump();
   };
 
-  // ---- save
-  const save = () => {
-    if (!pending) return;
+  // ---- save: on Save / Ctrl+S, and by itself a moment after the last change (auto = true)
+  const save = (auto = false) => {
+    if (!pending || saving) return;
+    const isNew = (r: GridRow) => created.has(r.id) && !isBlankRow(r);
     const rowErr: Record<string, string> = {};
-    for (const r of rows) if (dirty.has(r.id) || created.has(r.id)) { const e = rowErrors(r); if (e.length) rowErr[r.id] = e.join(" "); if (r.kind === "TASK" && !r.title.trim()) rowErr[r.id] = "Task name is empty."; }
-    if (Object.keys(rowErr).length) { setErrors(rowErr); setMsg({ text: `${Object.keys(rowErr).length} row(s) need fixing before saving (marked red).`, bad: true }); return; }
+    for (const r of rows) if ((dirty.has(r.id) && !created.has(r.id)) || isNew(r)) { const e = rowErrors(r); if (e.length) rowErr[r.id] = e.join(" "); if (r.kind === "TASK" && !r.title.trim()) rowErr[r.id] = "Give the new task a name."; }
+    if (Object.keys(rowErr).length) {
+      setErrors(rowErr); setFailedChg(chg);
+      const first = Object.values(rowErr)[0];
+      setMsg({ text: `${auto ? "Not saved yet" : "Nothing was saved"}: ${Object.keys(rowErr).length} row(s) need fixing (marked red). ${first}`, bad: true }); return;
+    }
+    const sent = new Set(rows.filter(isNew).map((r) => r.id));
+    const keep = (id: string | null) => (id && created.has(id) && !sent.has(id) ? null : id); // a parent that is still an empty new row
     const pick = (r: GridRow, keys: Iterable<ColKey>) => { const o: Record<string, unknown> = {}; for (const k of keys) if (k in r && k !== "module" && k !== "ref" && k !== "gaps") o[k] = r[k as keyof GridRow]; return o as Patch; };
     const payload: SavePayload = {
       program: p.code,
       updates: [...dirty].filter(([id]) => !created.has(id) && rows.some((r) => r.id === id)).map(([id, keys]) => ({ id, patch: pick(rows.find((r) => r.id === id)!, keys) })),
-      creates: rows.filter((r) => created.has(r.id)).map((r) => ({ tempId: r.id, moduleId: r.moduleId, parentId: r.parentId, kind: r.kind, depth: r.depth, patch: pick(r, ["title", "owner", "milestone", "plannedStart", "plannedEnd", "actualStart", "actualEnd", "pct", "status", ...p.customFields.map((f) => `cf${f.slot}` as ColKey)]) })),
+      creates: rows.filter((r) => sent.has(r.id)).map((r) => ({ tempId: r.id, moduleId: r.moduleId, parentId: keep(r.parentId), kind: r.kind, depth: keep(r.parentId) ? r.depth : 0, patch: pick(r, ["title", "owner", "milestone", "plannedStart", "plannedEnd", "actualStart", "actualEnd", "pct", "status", ...p.customFields.map((f) => `cf${f.slot}` as ColKey)]) })),
       moves: rows.filter((r) => moved.has(r.id) && !created.has(r.id)).map((r) => ({ id: r.id, parentId: r.parentId, depth: r.depth })),
-      order: Object.fromEntries([...reordered].map((m) => [m, rows.filter((r) => r.moduleId === m).map((r) => r.id)])),
+      order: Object.fromEntries([...reordered].map((m) => [m, rows.filter((r) => r.moduleId === m && (!created.has(r.id) || sent.has(r.id))).map((r) => r.id)])),
       deletes: deleted.map((r) => r.id),
     };
+    const snapVer = new Map(ver.current), snapStruct = structVer.current, at = chg;
+    const sentUpd = new Set(payload.updates.map((u) => u.id)), sentDel = new Set(payload.deletes);
     startSave(async () => {
       const res = await saveGrid(payload);
-      if (!res.ok) { setErrors(res.rowErrors ?? {}); setMsg({ text: res.error, bad: true }); return; }
-      setDirty(new Map()); setCreated(new Set()); setMoved(new Set()); setDeleted([]); setReordered(new Set()); setErrors({});
-      setMsg({ text: `Saved. ${res.saved} change(s) written to the Project Log.` });
+      if (!res.ok) { setErrors(res.rowErrors ?? {}); setFailedChg(at); setMsg({ text: res.error, bad: true }); return; }
+      // Merge in place: new rows take their real ids and refs; anything edited while the save ran stays unsaved.
+      const map = res.created; const to = (id: string) => map[id]?.id ?? id;
+      const changed = (id: string) => (ver.current.get(id) ?? 0) !== (snapVer.get(id) ?? 0);
+      for (const [tmp, n] of Object.entries(map)) { const v = ver.current.get(tmp); if (v != null) { ver.current.set(n.id, v); snapVer.set(n.id, snapVer.get(tmp) ?? 0); ver.current.delete(tmp); } }
+      setRows((rs) => rs.map((r) => {
+        const n = map[r.id]; const pid = r.parentId ? to(r.parentId) : null;
+        return n ? { ...r, id: n.id, ref: n.ref, parentId: pid } : pid !== r.parentId ? { ...r, parentId: pid } : r;
+      }));
+      setDirty((d) => {
+        const n = new Map<string, Set<ColKey>>();
+        for (const [id, keys] of d) {
+          if (map[id]) { if (changed(map[id].id)) n.set(map[id].id, keys); continue; }
+          if (sentUpd.has(id) && !changed(id)) continue;
+          n.set(id, keys);
+        }
+        return n;
+      });
+      setCreated((c) => new Set([...c].filter((id) => !map[id])));
+      if (structVer.current === snapStruct) { setMoved(new Set()); setReordered(new Set()); }
+      else { setMoved((m) => new Set([...m].map(to))); }
+      setDeleted((d) => d.filter((r) => !sentDel.has(r.id)));
+      setFocusId((f) => (f ? to(f) : f));
+      setErrors({}); setFailedChg(-1);
+      setSavedAt(new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }));
+      setMsg(auto ? null : { text: `Saved. ${res.saved} change(s) written to the Project Log.` });
       router.refresh();
     });
   };
+  const saveRef = useRef(save);
+  useEffect(() => { saveRef.current = save; });
+  useEffect(() => {
+    if (!pending || edit || saving || failedChg === chg) return;
+    const t = setTimeout(() => saveRef.current(true), AUTOSAVE_MS);
+    return () => clearTimeout(t);
+  }, [chg, edit, saving, pending, failedChg]);
 
   const discard = () => {
     if (pending && !window.confirm("Discard all unsaved changes?")) return;
     setRows(p.rows); setDirty(new Map()); setCreated(new Set()); setMoved(new Set()); setDeleted([]); setReordered(new Set()); setErrors({}); setMsg(null);
   };
+
 
   // ---- keyboard
   const move = (dr: number, dc: number, extend: boolean) => {
@@ -301,22 +440,26 @@ export function TaskGrid(p: Props) {
     if (extend) setAnchor((a) => a ?? sel); else setAnchor(null);
     setSel(n); ensureVisible(n.r);
   };
-  const ensureVisible = (r: number) => {
+  function ensureVisible(r: number) {
     const el = box.current; if (!el) return;
     const top = r * ROW_H, head = ROW_H;
     if (top < el.scrollTop) el.scrollTop = top;
     else if (top + ROW_H + head > el.scrollTop + el.clientHeight) el.scrollTop = top + ROW_H + head - el.clientHeight;
-  };
+  }
   const startEdit = (text?: string) => {
     const r = view[sel.r], c = cols[sel.c]; if (!r || !c) return;
     if (!editable(r, c.key)) { setMsg({ text: canEditRow(r) ? `${c.label} cannot be edited here.` : "You can edit only your own tasks.", bad: true }); return; }
-    setEdit({ pos: sel, text: text ?? cellText(r, c.key) });
+    const cur = cellText(r, c.key); const picks = picksFor(r, c.key);
+    setPick({ hi: text === undefined && picks ? Math.max(0, picks.findIndex((x) => x.value === cur || x.value === codeOf(cur))) : 0, all: text === undefined, moved: false });
+    closing.current = false;
+    setEdit({ pos: sel, text: text ?? cur });
   };
 
   const onKey = (e: React.KeyboardEvent) => {
     if (edit) return;
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); save(); return; }
+    if (e.altKey && e.key === "ArrowDown") { e.preventDefault(); startEdit(); return; }
     if (mod && e.key.toLowerCase() === "d") { e.preventDefault(); fillDown(); return; }
     if (mod && e.key === "Enter") { e.preventDefault(); addRow(); return; }
     if (e.altKey && e.shiftKey && (e.key === "ArrowRight" || e.key === "ArrowLeft")) { e.preventDefault(); indent(e.key === "ArrowRight" ? 1 : -1); return; }
@@ -338,7 +481,7 @@ export function TaskGrid(p: Props) {
       case "End": e.preventDefault(); move(0, cols.length, e.shiftKey); return;
       case "Enter":
         e.preventDefault();
-        if (e.shiftKey) { const r = view[sel.r]; if (r && !created.has(r.id)) router.push(`/tasks/${encodeURIComponent(r.id)}`); }
+        if (e.shiftKey) { const r = view[sel.r]; if (r && !created.has(r.id) && !isBlank(r)) router.push(`/tasks/${encodeURIComponent(r.id)}`); }
         else startEdit();
         return;
       case "F2": e.preventDefault(); startEdit(); return;
@@ -351,18 +494,55 @@ export function TaskGrid(p: Props) {
     if (e.key.length === 1 && !e.altKey) { e.preventDefault(); startEdit(e.key); }
   };
 
+  // the pick list under the cell being edited (Owner, MS, Status, and Module on new rows)
+  const editRow = edit ? view[edit.pos.r] : undefined; const editCol = edit ? cols[edit.pos.c] : undefined;
+  const allPicks = editRow && editCol ? picksFor(editRow, editCol.key) : null;
+  const shown = allPicks && edit ? (pick.all ? allPicks : filterPicks(allPicks, edit.text)).slice(0, 200) : null;
+  const comboKey = edit && allPicks ? `${edit.pos.r}:${edit.pos.c}` : "";
+  useLayoutEffect(() => {
+    const f = requestAnimationFrame(() => {
+      const b = comboKey ? input.current?.getBoundingClientRect() : undefined;
+      setComboAt(b ? { top: b.bottom + 2, left: b.left, width: Math.max(b.width, 240) } : null);
+    });
+    return () => cancelAnimationFrame(f);
+  }, [comboKey]);
+  const choose = (value: string) => {
+    if (!edit) return;
+    if (!commitText(edit.pos, value)) return;
+    closing.current = true; setEdit(null); box.current?.focus();
+  };
+
   const onEditKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (!edit) return;
-    if (e.key === "Escape") { e.preventDefault(); setEdit(null); box.current?.focus(); return; }
+    if (e.key === "Escape") { e.preventDefault(); closing.current = true; setEdit(null); box.current?.focus(); return; }
+    if (shown?.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      e.preventDefault(); const n = shown.length;
+      setPick((x) => ({ ...x, moved: true, hi: (Math.min(x.hi, n - 1) + (e.key === "ArrowDown" ? 1 : n - 1)) % n })); return;
+    }
     if (e.key === "Enter" || e.key === "Tab") {
       e.preventDefault();
-      if (!commitText(edit.pos, edit.text)) return;
-      setEdit(null); box.current?.focus();
+      // typed or arrowed in the list: take the highlighted choice; otherwise the text as it is
+      const chosen = shown?.length && (pick.moved || (!pick.all && edit.text.trim())) ? shown[Math.min(pick.hi, shown.length - 1)].value : edit.text;
+      if (!commitText(edit.pos, chosen)) return;
+      closing.current = true; setEdit(null); box.current?.focus();
       if (e.key === "Enter") move(e.shiftKey ? -1 : 1, 0, false); else move(0, e.shiftKey ? -1 : 1, false);
     }
   };
 
   useEffect(() => { if (edit) { input.current?.focus(); const l = input.current?.value.length ?? 0; input.current?.setSelectionRange(l, l); } }, [edit]);
+
+  // a row just added: select it and start typing its name (it may be hidden by a filter)
+  useEffect(() => {
+    if (!focusId) return;
+    const i = view.findIndex((r) => r.id === focusId);
+    const f = requestAnimationFrame(() => {
+      setFocusId(null);
+      if (i < 0) { setMsg({ text: "Row added. The current filter hides it: clear the filter to see it." }); return; }
+      const c = cols.findIndex((x) => x.key === "title");
+      setSel({ r: i, c }); setAnchor(null); ensureVisible(i); closing.current = false; setEdit({ pos: { r: i, c }, text: "" }); setPick({ hi: 0, all: true, moved: false });
+    });
+    return () => cancelAnimationFrame(f);
+  }, [focusId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // clipboard: events fire on the focused grid
   useEffect(() => {
@@ -437,13 +617,34 @@ export function TaskGrid(p: Props) {
   const widths = cols.map((c) => c.width);
   const tmpl = `36px ${widths.map((w) => `${w}px`).join(" ")}`;
   const modules = cfg.streamId ? p.streams.find((s) => s.id === cfg.streamId)?.modules ?? [] : p.streams.flatMap((s) => s.modules);
+  const noModules = moduleOf.size === 0; const hasMsg = !!msg;
+  // "+ Task for milestone": the milestones of the stream or module in view (all of them in All Tasks)
+  const msChoices = p.milestones.filter((m) => cfg.moduleId ? milestonesFor([m], { moduleId: cfg.moduleId, streamId: moduleOf.get(cfg.moduleId)?.streamId ?? "" }).length > 0 : !cfg.streamId || !m.streamId || m.streamId === cfg.streamId);
+  const msLabel = (m: Milestone) => `${m.code} · ${m.name}${m.moduleId ? ` (${moduleOf.get(m.moduleId)?.code ?? ""})` : m.streamId ? ` (${p.streams.find((s) => s.id === m.streamId)?.name ?? ""})` : ""}`;
+  const status = saving ? "Saving…" : pending ? (failedChg === chg ? "Not saved: fix the rows marked red." : `${pending} unsaved change(s), saving in a moment…`) : savedAt ? `All changes saved (${savedAt}).` : "";
+  const importLinks = p.canImport && (<>
+    <Link className="btn sm" href={`/programs/${p.code}/import`} title="Upload the Pulse task template (Excel) to add tasks; download the template there">Import</Link>
+    <Link className="btn sm" href={`/programs/${p.code}/update`} title="Download the whole plan to Excel, change it and upload it again">Update Plan</Link>
+  </>);
+
+  // the sheet fills the screen down to the buttons under it (Manas 19 Dec)
+  useLayoutEffect(() => {
+    const fit = () => {
+      const el = box.current, wrap = tg.current; if (!el || !wrap) return;
+      const top = el.getBoundingClientRect().top, tail = wrap.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom;
+      setBoxH(Math.max(320, Math.floor(window.innerHeight - top - tail - 20)));
+    };
+    fit(); window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [hasMsg, strip.length, noModules]);
+
   const sortBy = (k: ColKey) => {
     if (pending && !cfg.sort) setMsg({ text: "Sorted view: adding, indenting and deleting rows is off until the sort is cleared." });
     setCfg((c) => ({ ...c, sort: c.sort?.col !== k ? { col: k, dir: "asc" } : c.sort.dir === "asc" ? { col: k, dir: "desc" } : null }));
   };
 
   return (
-    <div className="tg">
+    <div className="tg" ref={tg}>
       <div className="tg-views" role="tablist" aria-label="Views">
         <button role="tab" aria-selected={!viewId} className={!viewId ? "on" : ""} onClick={() => applyView(null)}>All Tasks</button>
         {p.views.map((v) => (
@@ -468,6 +669,7 @@ export function TaskGrid(p: Props) {
               <span className="bar"><i style={{ width: `${Math.min(100, actual * 100)}%` }} /><em style={{ left: `${Math.min(100, expected * 100)}%` }} /></span>
               <span className="small">{Math.round(actual * 100)}% · {done}/{count}{m.due ? ` · due ${m.due.slice(8, 10)}/${m.due.slice(5, 7)}` : ""}</span>
               <span className={`ball ${actual - expected >= -0.05 ? "G" : actual - expected >= -0.15 ? "A" : "R"}`} />
+              {p.canStructure && <button className="tg-ms-add" onClick={() => addRow(false, m)} title={`Add a task for ${m.code}`} aria-label={`Add a task for ${m.code}`}>+</button>}
             </div>
           ))}
         </div>
@@ -499,17 +701,26 @@ export function TaskGrid(p: Props) {
           </div>
         </details>
         <span className="grow" />
-        <span className="small muted">{total.toLocaleString()} rows</span>
+        <span className="small muted">{real.length.toLocaleString()} rows</span>
         <a className="btn sm" href={`/api/grid/export?program=${encodeURIComponent(p.code)}&cfg=${encodeURIComponent(JSON.stringify(cfg))}`}
           title={pending ? "Exports the saved data. Save first to include your edits." : "Download the rows in this view as an Excel file"}>Export to Excel</a>
+        {importLinks}
+        {p.canStructure && msChoices.length > 0 && (
+          <select value="" aria-label="Add a task for a milestone" className="tg-addms" onChange={(e) => { const m = p.milestones.find((x) => x.id === e.target.value); if (m) addRow(false, m); }}>
+            <option value="">+ Task for Milestone…</option>{msChoices.map((m) => <option key={m.id} value={m.id}>{msLabel(m)}</option>)}
+          </select>)}
         {p.canStructure && <><button className="btn sm" onClick={() => addRow()} title="Ctrl/Cmd+Enter">+ Row</button><button className="btn sm" onClick={() => addRow(true)}>+ Section</button>
           <button className="btn sm" onClick={() => indent(-1)} title="Alt+Shift+←">⇤</button><button className="btn sm" onClick={() => indent(1)} title="Alt+Shift+→">⇥</button></>}
         <button className="btn sm" onClick={discard} disabled={!pending || saving}>Discard</button>
-        <button className="btn primary sm" onClick={save} disabled={!pending || saving} title="Ctrl/Cmd+S">{saving ? "Saving…" : `Save${pending ? ` (${pending})` : ""}`}</button>
+        <button className="btn primary sm" onClick={() => save()} disabled={!pending || saving} title="Ctrl/Cmd+S. Changes also save on their own a moment after you stop typing.">{saving ? "Saving…" : `Save${pending ? ` (${pending})` : ""}`}</button>
       </div>
       {msg && <div className={`tg-msg ${msg.bad ? "bad" : ""}`} role="status">{msg.text}</div>}
+      {noModules && (
+        <div className="notice">This program has no streams or modules yet, so there is nowhere to put tasks.{" "}
+          <Link href={`/programs/${p.code}/setup?mode=wizard&step=streams`}>Add streams, modules and milestones in Program Setup</Link>, then come back to type tasks here{p.canImport ? <>, or <Link href={`/programs/${p.code}/import`}>import the task template</Link></> : null}.
+        </div>)}
 
-      <div className="tg-box" ref={box} tabIndex={0} onKeyDown={onKey} onScroll={(e) => setScroll(e.currentTarget.scrollTop)}
+      <div className="tg-box" ref={box} tabIndex={0} style={boxH ? { height: boxH } : undefined} onKeyDown={onKey} onScroll={(e) => setScroll(e.currentTarget.scrollTop)}
         role="grid" aria-rowcount={total} aria-colcount={cols.length} aria-label="Task sheet">
         <div className="tg-head" style={{ gridTemplateColumns: tmpl }} role="row">
           <div className="tg-num" />
@@ -521,9 +732,9 @@ export function TaskGrid(p: Props) {
         </div>
         <div style={{ height: total * ROW_H, position: "relative" }}>
           {view.slice(first, last).map((r, i) => {
-            const ri = first + i; const dk = dirty.get(r.id); const isNew = created.has(r.id);
+            const ri = first + i; const dk = dirty.get(r.id); const isNew = created.has(r.id); const blank = isBlank(r);
             return (
-              <div key={r.id} role="row" aria-rowindex={ri + 1} className={`tg-row ${r.kind === "SECTION" ? "sec" : ""} ${errors[r.id] ? "err" : ""} ${isNew ? "new" : ""}`}
+              <div key={r.id} role="row" aria-rowindex={ri + 1} className={`tg-row ${r.kind === "SECTION" ? "sec" : ""} ${errors[r.id] ? "err" : ""} ${isNew ? "new" : ""} ${blank ? "blank" : ""}`}
                 style={{ top: ri * ROW_H, gridTemplateColumns: tmpl }} title={errors[r.id]}>
                 <div className="tg-num" onContextMenu={(e) => openMenu(e, ri, r)}>{ri + 1}</div>
                 {cols.map((c, ci) => {
@@ -534,15 +745,17 @@ export function TaskGrid(p: Props) {
                     <div key={c.key} role="gridcell" aria-selected={on}
                       className={`tg-cell ${c.key} ${on ? "sel" : ""} ${active ? "act" : ""} ${dk?.has(c.key) ? "dirty" : ""} ${ro ? "ro" : ""} ${c.key === "status" ? `st-${r.status}` : ""}`}
                       style={c.key === "title" ? { paddingLeft: 8 + r.depth * 18 } : undefined}
-                      onMouseDown={(e) => { if (edit) { if (!commitText(edit.pos, edit.text)) return; setEdit(null); } if (e.shiftKey) setAnchor((a) => a ?? sel); else setAnchor(null); setSel({ r: ri, c: ci }); box.current?.focus(); }}
+                      onMouseDown={(e) => { if (edit) { if (!commitText(edit.pos, edit.text)) return; closing.current = true; setEdit(null); } if (e.shiftKey) setAnchor((a) => a ?? sel); else setAnchor(null); setSel({ r: ri, c: ci }); box.current?.focus(); }}
                       onDoubleClick={() => startEdit()} onContextMenu={(e) => { if (!isEdit) { setSel({ r: ri, c: ci }); openMenu(e, ri, r); } }}>
                       {!isEdit && !edit && ri === r1 && ci === c1 && !ro && (
                         <span className="tg-fill" title="Drag up or down to copy; double-click to fill down" onMouseDown={startFill} onDoubleClick={(e) => { e.stopPropagation(); fillToEnd(); }} />)}
                       {isEdit ? (
-                        <input ref={input} className="tg-input" value={edit.text} list={c.key === "owner" ? "tg-people" : c.key === "status" ? "tg-status" : undefined}
-                          placeholder={DATE_COLS.includes(c.key) ? "DDMM" : undefined}
-                          onChange={(e) => setEdit({ ...edit, text: e.target.value })} onKeyDown={onEditKey}
-                          onBlur={() => { if (edit && commitText(edit.pos, edit.text)) setEdit(null); }} />
+                        <input ref={input} className="tg-input" value={edit.text} role={shown ? "combobox" : undefined} aria-expanded={shown ? true : undefined}
+                          placeholder={DATE_COLS.includes(c.key) ? "DDMM" : shown ? "Type to search…" : undefined}
+                          onChange={(e) => { setEdit({ ...edit, text: e.target.value }); setPick({ hi: 0, all: false, moved: false }); }} onKeyDown={onEditKey}
+                          onBlur={() => { if (closing.current) { closing.current = false; return; } if (edit && commitText(edit.pos, edit.text)) setEdit(null); }} />
+                      ) : blank ? (
+                        c.key === "title" && ri === real.length ? <em className="muted">Type a new task here…</em> : c.key === "module" ? <span className="muted">{r.moduleCode}</span> : ""
                       ) : c.key === "status" && r.kind === "TASK" ? (
                         <span className={`loz ${r.status === "COMPLETE" ? "done" : r.status === "IN_PROGRESS" ? (r.plannedEnd && r.plannedEnd < p.asOf ? "late" : "prog") : r.status === "ON_HOLD" ? "risk" : r.plannedStart && r.plannedStart < p.asOf ? "late" : "todo"}`}>{STATUS_LABEL[r.status]}</span>
                       ) : c.key === "pct" && r.kind === "TASK" ? (
@@ -578,11 +791,11 @@ export function TaskGrid(p: Props) {
             }
           }}>
           {(() => {
-            const r = menu.row; const unsaved = created.has(r.id); const isTask = r.kind === "TASK";
+            const r = menu.row; const unsaved = created.has(r.id) || isBlank(r); const isTask = r.kind === "TASK";
             const go = (mode: Mode) => { setMenu(null); setRel({ mode, row: r }); };
             const why = unsaved ? "Save the new row first" : !isTask ? "Sections have no dependencies" : undefined;
             return (<>
-              <button role="menuitem" autoFocus disabled={unsaved} title={why} onClick={() => { setMenu(null); router.push(`/tasks/${encodeURIComponent(r.id)}`); }}>Open Task <span className="muted small">Shift+Enter</span></button>
+              <button role="menuitem" autoFocus disabled={unsaved} title={unsaved ? "Save the new row first" : undefined} onClick={() => { setMenu(null); router.push(`/tasks/${encodeURIComponent(r.id)}`); }}>Open Task <span className="muted small">Shift+Enter</span></button>
               <hr />
               <button role="menuitem" disabled={!!why} title={why} onClick={() => go("blocker")}>Add Dependency (Waiting On)…</button>
               <button role="menuitem" disabled={!!why} title={why} onClick={() => go("blocks")}>Holds Up Another Task…</button>
@@ -596,21 +809,37 @@ export function TaskGrid(p: Props) {
           places={placesFor(rel.row)} onClose={() => { setRel(null); box.current?.focus(); }}
           onDone={(n) => setMsg({ text: n ?? (rel.mode === "link" ? "Linked. The task now also shows in that place." : "Dependency added.") })} />
       )}
-      <datalist id="tg-people">{p.people.map((n) => <option key={n} value={n} />)}</datalist>
-      <datalist id="tg-status">{Object.values(STATUS_LABEL).map((s) => <option key={s} value={s} />)}</datalist>
+      {shown && comboAt && (
+        <ul className="sg-combo" role="listbox" style={{ top: comboAt.top, left: comboAt.left, minWidth: comboAt.width }}>
+          {shown.length ? shown.map((x, k) => (
+            <li key={x.value} role="option" aria-selected={k === pick.hi} className={k === pick.hi ? "on" : undefined}
+              onMouseDown={(e) => { e.preventDefault(); choose(x.value); }} onMouseEnter={() => setPick((q) => ({ ...q, hi: k, moved: true }))}>{x.label}</li>
+          )) : <li className="muted">{editCol?.key === "milestone" && !allPicks?.length ? "No milestones for this module yet (Program Setup › Milestones)." : "No match. Enter keeps what you typed."}</li>}
+        </ul>)}
+      <div className="tg-bar tg-foot">
+        <Link className="btn sm" href={`/programs/${p.code}`}>← Back to Program</Link>
+        <span className="small muted" role="status">{status}</span>
+        <span className="grow" />
+        {importLinks}
+        <button className="btn sm" onClick={discard} disabled={!pending || saving}>Discard</button>
+        <button className="btn primary sm" onClick={() => save()} disabled={!pending || saving}>{saving ? "Saving…" : `Save${pending ? ` (${pending})` : ""}`}</button>
+        <Link className="btn sm" href={`/programs/${p.code}/timeline`}>Next: Timeline →</Link>
+      </div>
       <p className="small muted tg-help">
-        Type to edit · Enter edit/next · Shift+Enter open task · Tab next cell · Shift+arrows select · Ctrl/Cmd+C/V copy and paste with Excel · Ctrl/Cmd+D fill down ·
-        Delete clears · Shift+Delete deletes rows · Right-click (or Shift+F10) for dependencies and links · Ctrl/Cmd+Enter new row · Alt+Shift+→/← indent · Ctrl/Cmd+S save · Dates: DDMM.
+        Type in the blank rows at the bottom to add tasks · Owner, MS and Status are pick lists: type to filter, ↑/↓ and Enter to choose · Changes save on their own ·
+        Enter edit/next · Shift+Enter open task · Tab next cell · Shift+arrows select · Ctrl/Cmd+C/V copy and paste with Excel · Drag the corner square or Ctrl/Cmd+D to fill down ·
+        Delete clears · Shift+Delete deletes rows · Right-click for dependencies and links · Ctrl/Cmd+Enter new row · Alt+Shift+→/← indent · Dates: DDMM.
       </p>
     </div>
   );
 }
 
+const isBlank = (r: { id: string }) => r.id.startsWith(BLANK);
 /** Owner cells may name several people ("Umar / Sugandha"): any of them counts. */
 const mine = (owner: string | null, me: string) => splitOwners(owner).some((n) => n.toLowerCase() === me.toLowerCase());
 const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
-function merge(ps: { id: string; patch: Patch }[]) {
-  const m = new Map<string, Patch>();
+function merge(ps: { id: string; patch: LPatch }[]) {
+  const m = new Map<string, LPatch>();
   for (const x of ps) m.set(x.id, { ...m.get(x.id), ...x.patch });
   return [...m].map(([id, patch]) => ({ id, patch }));
 }
