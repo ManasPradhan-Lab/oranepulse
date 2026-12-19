@@ -1,5 +1,5 @@
 "use server";
-// Program setup (/programs/X/setup, tabs or wizard): streams, modules, milestones, team and roles.
+// Program setup (/programs/X/setup, tabs or wizard): team and roles.
 // Everything here also arrives through Import Plan; the wizard is for programs built by hand or topped up after import.
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -9,9 +9,7 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { ALL_ROLES, canGrant, canManageProgram, isCustomer, roleIn, ROLE_LABEL } from "@/lib/permissions";
-import { milestoneRef } from "@/lib/refs";
-import { parseDateInput } from "@/lib/dates";
-import { streamKey } from "@/lib/setup";
+import { checkUpload, ensureFolder, saveDocument } from "@/server/delivery/docstore";
 
 async function managed(form: FormData) {
   const code = String(form.get("program") ?? "");
@@ -30,90 +28,7 @@ async function managed(form: FormData) {
 }
 const txt = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 
-export async function addStream(form: FormData) {
-  const { user, program, back, fail } = await managed(form);
-  const name = txt(form, "name");
-  if (name.length < 2 || name.length > 80) fail("master", "Stream name: 2 to 80 characters.");
-  const id = `${program.id}.ST-${streamKey(name)}`;
-  if (await db.stream.findFirst({ where: { programId: program.id, OR: [{ id }, { name: { equals: name, mode: "insensitive" } }] } })) fail("master", `Stream "${name}" already exists.`);
-  await db.stream.create({ data: { id, programId: program.id, name } });
-  await audit("STREAM_ADDED", { userId: user.id, entity: "Stream", entityId: id, programId: program.id, ref: name, summary: `added stream ${name}` });
-  back("master");
-}
-
-export async function addModule(form: FormData) {
-  const { user, program, back, fail } = await managed(form);
-  const streamId = txt(form, "streamId"), name = txt(form, "name");
-  const code = txt(form, "code").toUpperCase();
-  if (!/^[A-Z0-9][A-Z0-9-]{0,11}$/.test(code)) fail("master", "Module code: 1 to 12 letters, digits or dashes, e.g. MM or EWM.");
-  if (name.length < 2) fail("master", "Enter the module name.");
-  const stream = await db.stream.findFirst({ where: { id: streamId, programId: program.id } });
-  if (!stream) fail("master", "Choose a stream.");
-  if (await db.module.findFirst({ where: { code, stream: { programId: program.id } } })) fail("master", `Module ${code} already exists in this program.`);
-  const lead = txt(form, "leadId") || null;
-  const id = `${program.id}.MOD-${code}`;
-  await db.module.create({ data: { id, streamId, code, name, leadId: lead } });
-  await audit("MODULE_ADDED", { userId: user.id, entity: "Module", entityId: id, programId: program.id, ref: code, summary: `added module ${code} ${name} to ${stream!.name}` });
-  back("master");
-}
-
-/** Removes an empty module or stream only; anything with tasks, FRDs or tickets stays. */
-export async function removeStructure(form: FormData) {
-  const { user, program, back, fail } = await managed(form);
-  const kind = txt(form, "kind"), id = txt(form, "id");
-  if (kind === "module") {
-    const m = await db.module.findFirst({ where: { id, stream: { programId: program.id } }, include: { _count: { select: { tasks: true, frds: true, tickets: true, scopeItems: true } } } });
-    if (!m) fail("master", "Module not found.");
-    const c = m!._count;
-    if (c.tasks + c.frds + c.tickets + c.scopeItems > 0) fail("master", `${m!.code} has tasks or records, so it can't be removed.`);
-    await db.module.delete({ where: { id } });
-    await audit("MODULE_REMOVED", { userId: user.id, entity: "Module", entityId: id, programId: program.id, ref: m!.code, summary: `removed empty module ${m!.code} ${m!.name}` });
-  } else {
-    const s = await db.stream.findFirst({ where: { id, programId: program.id }, include: { _count: { select: { modules: true, milestones: true, deliverables: true } } } });
-    if (!s) fail("master", "Stream not found.");
-    const c = s!._count;
-    if (c.modules + c.milestones + c.deliverables > 0) fail("master", `${s!.name} still has modules or milestones, so it can't be removed.`);
-    await db.stream.delete({ where: { id } });
-    await audit("STREAM_REMOVED", { userId: user.id, entity: "Stream", entityId: id, programId: program.id, ref: s!.name, summary: `removed empty stream ${s!.name}` });
-  }
-  back("master");
-}
-
-export async function addMilestone(form: FormData) {
-  const { user, program, back, fail } = await managed(form);
-  const code = txt(form, "code").toUpperCase(), name = txt(form, "name"), dueRaw = txt(form, "due");
-  const streamId = txt(form, "streamId") || null;
-  if (!/^[A-Z0-9][A-Z0-9.-]{0,9}$/.test(code)) fail("financial", "Milestone code: up to 10 letters or digits, e.g. M1.");
-  if (name.length < 2) fail("financial", "Enter the milestone name.");
-  const due = dueRaw ? parseDateInput(dueRaw) : null;
-  if (dueRaw && !due) fail("financial", "Due date not understood. Try DDMM, e.g. 3103.");
-  let key: string | null = null;
-  if (streamId) {
-    const s = await db.stream.findFirst({ where: { id: streamId, programId: program.id } });
-    if (!s) fail("financial", "Choose a stream.");
-    key = s!.id.split(".ST-")[1] ?? streamKey(s!.name);
-  }
-  const id = `${program.id}.MS-${key ?? "ALL"}-${code}`;
-  if (await db.milestone.findFirst({ where: { programId: program.id, code, streamId } })) fail("financial", `Milestone ${code} already exists${key ? ` in this stream` : ""}.`);
-  const valueRaw = txt(form, "value");
-  const value = valueRaw ? Number(valueRaw.replace(/,/g, "")) : null;
-  if (value != null && (!Number.isFinite(value) || value < 0)) fail("financial", "Value must be a positive number.");
-  const ref = milestoneRef(program.number, key, code);
-  await db.milestone.create({ data: { id, ref, programId: program.id, streamId, code, name, due, value } });
-  await audit("MILESTONE_ADDED", { userId: user.id, entity: "Milestone", entityId: id, programId: program.id, ref, summary: `added milestone ${ref} ${name}` });
-  back("financial");
-}
-
-export async function removeMilestone(form: FormData) {
-  const { user, program, back, fail } = await managed(form);
-  const id = txt(form, "id");
-  const m = await db.milestone.findFirst({ where: { id, programId: program.id }, include: { _count: { select: { tasks: true, gaps: true, deliverables: true } } } });
-  if (!m) fail("financial", "Milestone not found.");
-  if (m!._count.tasks + m!._count.gaps + m!._count.deliverables > 0) fail("financial", `${m!.code} has tasks or deliverables, so it can't be removed.`);
-  await db.milestone.delete({ where: { id } });
-  await audit("MILESTONE_REMOVED", { userId: user.id, entity: "Milestone", entityId: id, programId: program.id, ref: m!.ref ?? m!.code, summary: `removed empty milestone ${m!.ref ?? m!.code}` });
-  back("financial");
-}
+// Streams, modules and milestones are saved from the setup grids (src/server/programs/setupGrid.ts).
 
 const roleZ = z.enum(ALL_ROLES as [Role, ...Role[]]);
 
@@ -181,4 +96,18 @@ export async function setModuleLeads(form: FormData) {
   await db.$transaction(changes.map((c) => db.module.update({ where: { id: c.id }, data: { leadId: c.leadId } })));
   for (const c of changes) await audit("MODULE_UPDATED", { userId: user.id, entity: "Module", entityId: c.id, programId: program.id, ref: c.code, summary: `changed module lead: ${c.text}` });
   back("roles", `saved=${changes.length}`);
+}
+
+/** Documents tab: upload the contract, SOW or plan straight into the program's vault (Setup folder). */
+export async function uploadSetupDocument(form: FormData) {
+  const { user, program, back, fail } = await managed(form);
+  const file = form.get("file");
+  const err = checkUpload(file);
+  if (err) fail("documents", err);
+  const vault = txt(form, "vault") === "FINANCIAL" ? "FINANCIAL" : "PROJECT";
+  const kind = ["CONTRACT", "SOLUTION", "SIGNOFF", "TRAINING", "MINUTES", "OTHER"].includes(txt(form, "kind")) ? txt(form, "kind") : "OTHER";
+  const folderId = await ensureFolder(program.id, vault, ["Program Setup"]);
+  const r = await saveDocument({ programId: program.id, userId: user.id, file: file as File, vault, folderId, title: txt(form, "title") || null, kind });
+  await audit("DOCUMENT_UPLOADED", { userId: user.id, entity: "Document", entityId: r.documentId, programId: program.id, detail: { version: r.version, vault, from: "setup" } });
+  back("documents", "uploaded=1");
 }

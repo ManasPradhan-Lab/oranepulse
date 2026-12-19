@@ -12,6 +12,7 @@ import { purgeProjectLog } from "@/lib/projectLog";
 import { nextProjectNumber } from "@/lib/refs";
 import { formatDate, parseDateInput } from "@/lib/dates";
 import { codeFormatError, freshProgramId, normCode } from "@/lib/programCode";
+import { startImport } from "@/server/import/startImport";
 
 const Input = z.object({
   name: z.string().trim().min(2, "Enter a program name.").max(120),
@@ -77,6 +78,13 @@ export async function createProgram(form: FormData) {
   }
   await audit("PROGRAM_CREATED", { userId: user.id, entity: "Program", entityId: created.id, ref: String(created.number), summary: `created program ${created.number} ${created.code}`, detail: { number: created.number, code: created.code } });
   revalidatePath("/programs");
+  // Created from the master template: read it now and open the preview to approve (nothing is saved until then).
+  const master = form.get("master");
+  if (master instanceof File && master.size) {
+    const r = await startImport(created, user.id, master, "TASK_TEMPLATE");
+    if ("jobId" in r) redirect(`/programs/${encodeURIComponent(created.code)}/import/${r.jobId}`);
+    redirect(`/programs/${encodeURIComponent(created.code)}/setup?new=1&e=${encodeURIComponent(`Program created, but the master template could not be read: ${r.error}`)}`);
+  }
   redirect(`/programs/${encodeURIComponent(created.code)}/setup?new=1`);
 }
 

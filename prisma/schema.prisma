@@ -186,7 +186,12 @@ model Module {
   name        String
   weightPct   Float        @default(0)
   leadId      String?
+  /// Sub-module: the module this one sits under (Manas 19 Dec: "within a module there could be some modules"). Same stream.
+  parentId    String?
   stream      Stream       @relation(fields: [streamId], references: [id], onDelete: Cascade)
+  parent      Module?      @relation("SubModules", fields: [parentId], references: [id], onDelete: SetNull)
+  children    Module[]     @relation("SubModules")
+  milestones  Milestone[]
   tasks       Task[]
   frds        Frd[]
   scopeItems  ScopeItem[]
@@ -198,8 +203,12 @@ model Milestone {
   id           String        @id
   programId    String
   streamId     String?
+  /// Milestone of one module (or a module deliverable's milestone); null = stream or whole program.
+  moduleId     String?
   code         String
   name         String
+  /// Planned start; due = planned end.
+  start        DateTime?
   due          DateTime?
   value        Decimal?      @db.Decimal(14, 2)
   weightPct    Float?
@@ -207,6 +216,7 @@ model Milestone {
   ref          String?       @unique // e.g. 2001-MS-SAP-M1
   program      Program       @relation(fields: [programId], references: [id], onDelete: Cascade)
   stream       Stream?       @relation(fields: [streamId], references: [id])
+  module       Module?       @relation(fields: [moduleId], references: [id], onDelete: SetNull)
   tasks        Task[]
   gaps         Gap[]
   deliverables Deliverable[]

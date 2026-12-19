@@ -8,6 +8,8 @@ import { cancelImport, commitImport } from "@/server/import/actions";
 import type { ParsedProgram } from "@/server/import/eepWorkbook";
 import { SubmitButton } from "@/components/SubmitButton";
 import type { ChangePreview } from "@/server/import/diff";
+import { programChanges } from "@/server/import/applyMaster";
+import type { WriteResult } from "@/server/import/writeProgram";
 
 export const metadata = { title: "Import Preview · Orane Pulse" };
 
@@ -28,19 +30,33 @@ export default async function ImportJobPage({ params }: { params: Promise<{ code
   const issues = Object.entries(job.issues as Record<string, number>).sort((a, b) => b[1] - a[1]);
   const parsed = job.status === "PREVIEW" ? (job.parsed as unknown as ParsedProgram) : null;
   const sample = parsed?.tasks.filter((t) => t.kind === "TASK").slice(0, 12) ?? [];
-  const result = job.result as { created: Record<string, number>; updated: Record<string, number>; notInWorkbook: number; ms: number; team?: { added: number; skipped: string[] } } | null;
+  const result = job.result as WriteResult | null;
   const existingTasks = job.status === "PREVIEW" ? await db.task.count({ where: { module: { stream: { programId: p.id } } } }) : 0;
+  const programRows = parsed?.programInfo ? await programChanges(p.id, parsed.programInfo, role === "CEO" ? "ADMIN" : role) : [];
+  const knownPeople = parsed?.resourceRows?.length
+    ? await db.resource.findMany({ where: { OR: parsed.resourceRows.flatMap((r) => [{ name: { equals: r.name, mode: "insensitive" as const } }, ...(r.email ? [{ email: { equals: r.email, mode: "insensitive" as const } }] : []), ...(r.employeeId ? [{ employeeId: r.employeeId }] : [])]) }, select: { name: true, email: true, employeeId: true } })
+    : [];
+  const isKnown = (r: NonNullable<ParsedProgram["resourceRows"]>[number]) => knownPeople.some((k) => k.name.toLowerCase() === r.name.toLowerCase() || (r.email && k.email?.toLowerCase() === r.email) || (r.employeeId && k.employeeId === r.employeeId));
+  const approve = parsed && (
+    <div className="dlg-actions">
+      <form action={commitImport}><input type="hidden" name="id" value={job.id} /><SubmitButton pending="Saving… this can take a minute">Approve and Import into {p.code}</SubmitButton></form>
+      <form action={cancelImport}><input type="hidden" name="id" value={job.id} /><button className="btn">Cancel</button></form>
+    </div>
+  );
 
-  return (
+  const page = (
     <>
       <div className="crumbs"><Link href="/programs">Programs</Link> › <Link href={`/programs/${p.code}`}>{p.code}</Link> › <Link href={`/programs/${p.code}/import`}>Import Plan</Link> › {job.fileName}</div>
       <h1>{job.status === "PREVIEW" ? "2. Check and Confirm" : job.status === "COMMITTED" ? "Import Done" : job.status === "FAILED" ? "Import Failed" : "Import"}</h1>
-      <p className="muted">{job.fileName} · {job.kind === "EEP_WORKBOOK" ? "Programme Workbook" : "Pulse Task Template"} · uploaded by {job.createdBy.name} on {formatDate(job.createdAt)}{parsed?.reportDate ? ` · report date in file ${formatDate(parsed.reportDate)}` : ""}</p>
+      <p className="muted">{job.fileName} · {job.kind === "EEP_WORKBOOK" ? "Programme Workbook" : "Master Template"} · uploaded by {job.createdBy.name} on {formatDate(job.createdAt)}{parsed?.reportDate ? ` · report date in file ${formatDate(parsed.reportDate)}` : ""}</p>
+      {parsed && <p className="small muted">Nothing is saved yet. Check what the file will do below, then Approve at the top.</p>}
 
       {job.status === "COMMITTED" && result && (
         <div className="notice good">
           Saved into {p.number} · {p.name} in {Math.round(result.ms / 1000)} s. <Link href={`/programs/${p.code}`}>Open the Program</Link> · <Link href={`/programs/${p.code}/grid`}>Open the Plan Grid</Link>
           {result.team && <><br />Team: {result.team.added} added to the program.{result.team.skipped.length > 0 && <> Not added: {result.team.skipped.join("; ")}.</>}</>}
+          {result.program && <><br />Program sheet: {result.program.changed} field{result.program.changed === 1 ? "" : "s"} changed.{result.program.skipped.length > 0 && <> {result.program.skipped.join("; ")}.</>} <Link href={`/programs/${p.code}/setup?step=financial`}>Check Financial setup</Link></>}
+          {result.people && <><br />Resources: {result.people.added} people added, {result.people.allocated} allocated to {p.code}.{result.people.skipped.length > 0 && <> Not done: {result.people.skipped.join("; ")}.</>}</>}
           {result.notInWorkbook > 0 && <><br />{result.notInWorkbook} plan rows already in Pulse are not in this file; they were left as they are.</>}
         </div>
       )}
@@ -64,7 +80,22 @@ export default async function ImportJobPage({ params }: { params: Promise<{ code
         </section>
       )}
 
+      {programRows.length > 0 && (
+        <section className="widget">
+          <header>Program Sheet <span className="muted">({programRows.length} field{programRows.length === 1 ? "" : "s"} change)</span></header>
+          <table><thead><tr><th>Field</th><th>Now</th><th>In the File</th></tr></thead>
+            <tbody>{programRows.map(([f, a, b]) => <tr key={f}><td>{f}</td><td className="small muted">{a}</td><td className="small"><b>{b}</b></td></tr>)}</tbody></table>
+        </section>)}
       {parsed?.preview && <ChangesPreview pv={parsed.preview} />}
+      {parsed?.resourceRows && parsed.resourceRows.length > 0 && (
+        <section className="widget">
+          <header>Resources <span className="muted">({parsed.resourceRows.filter((r) => !isKnown(r)).length} new people, {parsed.resourceRows.filter(isKnown).length} already in Pulse; all get this program&apos;s allocation)</span></header>
+          <table><thead><tr><th /><th>Name</th><th>Email</th><th>Employee ID</th><th>Designation</th><th>Module</th><th className="num">Allocation</th></tr></thead>
+            <tbody>{parsed.resourceRows.slice(0, 60).map((r, i) => (
+              <tr key={i}><td><span className={`loz ${isKnown(r) ? "prog" : "done"}`}>{isKnown(r) ? "Existing" : "New"}</span></td><td>{r.name}</td><td className="small">{r.email ?? "–"}</td><td className="small">{r.employeeId ?? "–"}</td><td className="small">{r.designation ?? "–"}</td><td>{r.moduleCode ?? "–"}</td><td className="num">{r.pct}%</td></tr>))}
+            </tbody></table>
+          {parsed.resourceRows.length > 60 && <p className="small muted">…and {parsed.resourceRows.length - 60} more.</p>}
+        </section>)}
 
       {parsed && (
         <>
@@ -98,14 +129,24 @@ export default async function ImportJobPage({ params }: { params: Promise<{ code
           <section className="widget">
             <header>Confirm</header>
             {existingTasks > 0 && <p className="notice">{p.code} already has {existingTasks} plan rows. Rows this file imported before are updated with the file&apos;s values; everything else stays.</p>}
-            <div className="form-row">
-              <form action={commitImport}><input type="hidden" name="id" value={job.id} /><SubmitButton pending="Saving… this can take a minute">Import into {p.code}</SubmitButton></form>
-              <form action={cancelImport}><input type="hidden" name="id" value={job.id} /><button className="btn">Cancel</button></form>
-            </div>
+            {approve}
           </section>
         </>
       )}
     </>
+  );
+  if (!parsed) return page;
+  // Preview: a dialog over the page, Approve at the top (Manas 19 Dec).
+  return (
+    <div className="dlg-backdrop">
+      <section className="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-title">
+        <header className="dlg-head">
+          <div><b id="dlg-title">Review Import into {p.number} · {p.name}</b><div className="small muted">{job.fileName}</div></div>
+          {approve}
+        </header>
+        <div className="dlg-body">{page}</div>
+      </section>
+    </div>
   );
 }
 
