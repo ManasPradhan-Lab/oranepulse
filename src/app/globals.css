@@ -541,3 +541,27 @@ html[data-theme="paper"] .tg-cell.st-COMPLETE .loz { background: var(--clay) !im
 .setup-nav { display: flex; gap: 8px; margin-top: 18px; border-top: 1px solid var(--border); padding-top: 12px; }
 .setup-links { padding-left: 18px; line-height: 2; }
 @media (max-width: 800px) { .setup { grid-template-columns: 1fr; } }
+
+/* Resource profile (tabs): header card, allocation meter, profile cards. Theme tokens only. */
+.rp-head { display: flex; gap: 16px; align-items: center; overflow: visible; }
+.rp-avatar { width: 56px; height: 56px; font-size: 20px; flex: none; }
+.rp-who { flex: 1; min-width: 0; } .rp-who h1 { margin: 0 0 2px; }
+.rp-chips { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; color: var(--text); }
+.rp-chips b { color: var(--muted); font-weight: 600; margin-right: 4px; }
+.rp-alloc { flex: none; width: 220px; display: flex; flex-direction: column; gap: 2px; color: inherit; border-left: 1px solid var(--border); padding-left: 16px; }
+.rp-alloc:hover { text-decoration: none; } .rp-alloc b { font-size: 24px; font-weight: 600; } .rp-alloc .rp-over { color: var(--r); }
+.rp-meter { margin: 4px 0; } .rp-meter.big { height: 14px; margin: 4px 0 14px; }
+.rp-count { font-size: 11px; background: var(--row); color: var(--text2); border-radius: 8px; padding: 0 6px; margin-left: 4px; }
+.rp-msg { margin: 10px 0 0; }
+.rp-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-top: 12px; }
+.rp-cards .widget { margin: 0; } .rp-cards .kv { grid-template-columns: 130px 1fr; }
+.rp-form h3, .widget h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 18px 0 8px; border-bottom: 1px solid var(--row); padding-bottom: 4px; }
+.rp-form h3:first-of-type { margin-top: 2px; }
+.rp-form .grid2 { max-width: 1000px; gap: 14px 16px; }
+.rp-mod { width: 100%; max-width: 340px; }
+.rp-actions { margin-top: 16px; }
+.rp-pct { width: 72px; }
+.rp-dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; vertical-align: middle; }
+.rp-details { margin-top: 16px; border-top: 1px solid var(--row); padding-top: 10px; } .rp-details .stack { margin-top: 8px; max-width: 420px; }
+.rp-log { list-style: none; margin: 0; padding: 0; } .rp-log li { padding: 6px 0; border-bottom: 1px solid var(--row); }
+@media (max-width: 900px) { .rp-head { flex-wrap: wrap; } .rp-alloc { width: 100%; border-left: 0; padding-left: 0; } }
