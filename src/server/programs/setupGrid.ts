@@ -8,7 +8,7 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { canManageProgram, roleIn } from "@/lib/permissions";
-import { formatDate, parseDateInput } from "@/lib/dates";
+import { formatDate, parseDateInput, shortDate } from "@/lib/dates";
 import { milestoneRef } from "@/lib/refs";
 import { streamKey } from "@/lib/setup";
 import { rowsFromMatrix, SETUP_COLUMNS, SETUP_SHEET, type SetupKind, type SetupRow } from "@/lib/setupColumns";
@@ -33,7 +33,7 @@ const num = (s: string | undefined) => {
   return Number.isFinite(n) ? n : NaN;
 };
 const pctOf = (s: string | undefined) => { const n = num(s); return n == null || isNaN(n) ? n : n > 0 && n <= 1 && /\./.test(s!) ? n * 100 : n; };
-const cell = (v: unknown) => (v instanceof Date ? formatDate(v) : v == null ? "" : String(v));
+const cell = (v: unknown) => (v instanceof Date ? shortDate(v) : v == null ? "" : String(v));
 
 /** Reads the grid's sheet (Streams, Modules or Milestones; else the first sheet) of an .xlsx into rows for review. */
 export async function readSetupSheet(form: FormData): Promise<GridResult> {
@@ -256,6 +256,6 @@ export async function currentRows(programId: string, kind: SetupKind): Promise<G
   const ms = await db.milestone.findMany({ where: { programId }, include: { stream: true, module: { select: { code: true } } }, orderBy: [{ code: "asc" }, { streamId: "asc" }] });
   return ms.map((m) => ({
     id: m.id, code: m.code, name: m.name, stream: m.stream?.name ?? "", module: m.module?.code ?? "",
-    start: m.start ? formatDate(m.start) : "", end: m.due ? formatDate(m.due) : "", value: m.value != null ? String(Number(m.value)) : "", weight: m.weightPct != null ? String(m.weightPct) : "",
+    start: shortDate(m.start), end: shortDate(m.due), value: m.value != null ? String(Number(m.value)) : "", weight: m.weightPct != null ? String(m.weightPct) : "",
   }));
 }

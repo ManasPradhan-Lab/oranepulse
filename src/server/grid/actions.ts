@@ -19,6 +19,7 @@ const PatchZ = z.object({
   title: z.string().trim().min(1).max(500), owner: z.string().trim().max(120).nullable(), milestone: z.string().trim().max(20).nullable(),
   plannedStart: iso, plannedEnd: iso, actualStart: iso, actualEnd: iso,
   pct: z.number().min(0).max(1), status: z.enum(["NOT_STARTED", "IN_PROGRESS", "ON_HOLD", "COMPLETE"]),
+  frd: z.string().trim().max(200).nullable(), gaps: z.string().trim().max(2000).nullable(),
   ...Object.fromEntries(Array.from({ length: CF_SLOTS }, (_, i) => [`cf${i + 1}`, z.string().max(500).nullable()])),
 }).partial();
 const SaveZ = z.object({
@@ -35,7 +36,7 @@ export type SaveResult = { ok: true; saved: number; created: Record<string, { id
 const day = (s: string | null | undefined) => (s == null ? s : new Date(s + "T00:00:00Z"));
 const show = (k: string, v: unknown) =>
   v == null || v === "" ? "blank" : k === "pct" ? `${Math.round(Number(v) * 100)}%` : k === "status" ? STATUS_LABEL[v as GridStatus] : v instanceof Date ? formatDate(v) : /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? formatDate(new Date(String(v) + "T00:00:00Z")) : String(v);
-const FIELD: Record<string, string> = { title: "name", owner: "owner", milestone: "milestone", plannedStart: "planned start", plannedEnd: "planned end", actualStart: "actual start", actualEnd: "actual end", pct: "%", status: "status" };
+const FIELD: Record<string, string> = { title: "name", owner: "owner", milestone: "milestone", plannedStart: "planned start", plannedEnd: "planned end", actualStart: "actual start", actualEnd: "actual end", pct: "%", status: "status", frd: "FRD", gaps: "Gap IDs" };
 
 export async function saveGrid(input: SavePayload): Promise<SaveResult> {
   const user = await requireUser();
@@ -51,7 +52,7 @@ export async function saveGrid(input: SavePayload): Promise<SaveResult> {
 
   const tasks = await db.task.findMany({
     where: { module: { stream: { programId: program.id } } },
-    select: { id: true, ref: true, kind: true, title: true, ownerId: true, ownerName: true, coOwnerId: true, moduleId: true, parentId: true, depth: true, milestoneId: true, plannedStart: true, plannedEnd: true, actualStart: true, actualEnd: true, pctComplete: true, status: true, custom: true, assignees: { select: { userId: true } }, module: { select: { streamId: true } }, owner: { select: { name: true } }, milestone: { select: { code: true } } },
+    select: { id: true, ref: true, kind: true, title: true, ownerId: true, ownerName: true, coOwnerId: true, moduleId: true, parentId: true, depth: true, milestoneId: true, plannedStart: true, plannedEnd: true, actualStart: true, actualEnd: true, pctComplete: true, status: true, custom: true, assignees: { select: { userId: true } }, module: { select: { streamId: true } }, owner: { select: { name: true } }, milestone: { select: { code: true } }, frdId: true, frd: { select: { ref: true, title: true } }, gaps: { select: { gap: { select: { gapCode: true } } } } },
   });
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const modules = new Map((await db.module.findMany({ where: { stream: { programId: program.id } }, select: { id: true, streamId: true } })).map((m) => [m.id, m]));
@@ -67,7 +68,12 @@ export async function saveGrid(input: SavePayload): Promise<SaveResult> {
 
   const errs: Record<string, string> = {};
   const assign = new Map<string, string[]>(); // task id (or temp id) -> assignee user ids, from owner cells
-  const toData = (moduleId: string, streamId: string, patch: z.infer<typeof PatchZ>, key: string, custom?: Prisma.JsonValue) => {
+  // FRD and Gap ID cells (Manas 19 Dec): FRD by reference (or title); Gap IDs from that FRD, else anywhere in the program
+  const frds = await db.frd.findMany({ where: { module: { stream: { programId: program.id } } }, select: { id: true, ref: true, title: true, gaps: { select: { id: true, gapCode: true } } } });
+  const frdKey = (f: { ref: string | null; title: string }) => (f.ref ?? f.title).slice(0, 60).toUpperCase();
+  const frdFor = (code: string) => frds.find((f) => frdKey(f) === code.trim().toUpperCase()) ?? frds.find((f) => f.title.trim().toUpperCase() === code.trim().toUpperCase());
+  const gapLinks = new Map<string, string[]>(); // task id (or temp id) -> gap ids
+  const toData = (moduleId: string, streamId: string, patch: z.infer<typeof PatchZ>, key: string, custom?: Prisma.JsonValue, currentFrd?: string | null) => {
     const data: Prisma.TaskUncheckedUpdateInput = {};
     // Custom fields (cf1..cf10) merge into Task.custom, keyed by slot.
     const cf = Object.entries(patch).filter(([k]) => isCf(k));
@@ -83,6 +89,27 @@ export async function saveGrid(input: SavePayload): Promise<SaveResult> {
       data.custom = Object.keys(next).length ? (next as Prisma.InputJsonValue) : Prisma.JsonNull;
     }
     if (patch.title !== undefined) data.title = patch.title;
+    let frdId: string | null | undefined = undefined;
+    if (patch.frd !== undefined) {
+      const f = patch.frd ? frdFor(patch.frd) : null;
+      if (patch.frd && !f) errs[key] = `No FRD "${patch.frd}" in this program.`;
+      else { frdId = f?.id ?? null; data.frdId = frdId; }
+    }
+    if (patch.gaps !== undefined) {
+      const codes = [...new Set((patch.gaps ?? "").split(/[,;]/).map((x) => x.split("·")[0].trim().toUpperCase()).filter(Boolean))];
+      const inFrd = frdId ? frds.find((f) => f.id === frdId) : frdId === undefined && currentFrd ? frds.find((f) => f.id === currentFrd) : undefined;
+      const ids: string[] = []; const bad: string[] = [];
+      for (const c of codes) {
+        const g = inFrd?.gaps.find((x) => x.gapCode.toUpperCase() === c) ?? (inFrd ? undefined : frds.flatMap((f) => f.gaps).find((x) => x.gapCode.toUpperCase() === c));
+        if (g) ids.push(g.id); else bad.push(c);
+      }
+      if (bad.length) errs[key] = `Gap ID ${bad.join(", ")} not found${inFrd ? ` in ${inFrd.ref ?? inFrd.title}` : ""}.`;
+      else {
+        gapLinks.set(key, ids);
+        // a Gap picked without an FRD sets the FRD
+        if (ids.length && !inFrd && data.frdId === undefined) data.frdId = frds.find((f) => f.gaps.some((x) => x.id === ids[0]))?.id ?? null;
+      }
+    }
     if (patch.owner !== undefined) {
       // "A / B" assigns both (Manas, 18 Dec): the first known person leads, everyone known is an assignee.
       const ids = splitOwners(patch.owner).map((n) => userByName.get(n.toLowerCase())).filter((x): x is string => !!x);
@@ -109,7 +136,7 @@ export async function saveGrid(input: SavePayload): Promise<SaveResult> {
     const owns = isOnTask(t, user.id);
     if (!canEditItem(role, "PLAN", owns)) { errs[u.id] = `You can edit only your own tasks (${t.ref ?? t.title}).`; continue; }
     const patch = t.kind === "SECTION" ? { title: u.patch.title } : u.patch;
-    const data = toData(t.moduleId, t.module.streamId, patch, u.id, t.custom);
+    const data = toData(t.moduleId, t.module.streamId, patch, u.id, t.custom, t.frdId);
     const merged = {
       plannedStart: patch.plannedStart !== undefined ? patch.plannedStart : t.plannedStart?.toISOString().slice(0, 10) ?? null,
       plannedEnd: patch.plannedEnd !== undefined ? patch.plannedEnd : t.plannedEnd?.toISOString().slice(0, 10) ?? null,
@@ -119,7 +146,7 @@ export async function saveGrid(input: SavePayload): Promise<SaveResult> {
     const re = rowErrors(merged);
     if (re.length) { errs[u.id] = `${t.ref ?? t.title}: ${re.join(" ")}`; continue; }
     const cur = (t.custom && typeof t.custom === "object" ? t.custom : {}) as Record<string, unknown>;
-    const before: Record<string, unknown> = { ...Object.fromEntries([...fields].map(([k, f]) => [k, cur[String(f.slot)] ?? null])), title: t.title, owner: t.owner?.name ?? t.ownerName, milestone: t.milestone?.code ?? null, plannedStart: t.plannedStart, plannedEnd: t.plannedEnd, actualStart: t.actualStart, actualEnd: t.actualEnd, pct: t.pctComplete, status: t.status };
+    const before: Record<string, unknown> = { ...Object.fromEntries([...fields].map(([k, f]) => [k, cur[String(f.slot)] ?? null])), title: t.title, frd: t.frd ? (t.frd.ref ?? t.frd.title) : null, gaps: t.gaps.map((g) => g.gap.gapCode).join(", ") || null, owner: t.owner?.name ?? t.ownerName, milestone: t.milestone?.code ?? null, plannedStart: t.plannedStart, plannedEnd: t.plannedEnd, actualStart: t.actualStart, actualEnd: t.actualEnd, pct: t.pctComplete, status: t.status };
     const diffs = Object.entries(patch).filter(([k, val]) => show(k, before[k]) !== show(k, val)).map(([k, val]) => `${FIELD[k] ?? fields.get(k)?.label ?? k} ${show(k, before[k])} → ${show(k, val)}`);
     if (!diffs.length) continue;
     updates.push({ id: t.id, data });
@@ -164,6 +191,11 @@ export async function saveGrid(input: SavePayload): Promise<SaveResult> {
           logs.push({ kind: "CREATE", ref, entityId: id, summary: `added ${c.kind === "SECTION" ? "section" : "task"} ${ref ?? ""} "${(c.patch.title ?? "").slice(0, 60)}"` });
           pending.splice(pending.indexOf(c), 1);
         }
+      }
+      for (const [k, ids] of gapLinks) {
+        const id = resolve(k)!;
+        await tx.taskGap.deleteMany({ where: { taskId: id } });
+        if (ids.length) await tx.taskGap.createMany({ data: ids.map((gapId) => ({ taskId: id, gapId })), skipDuplicates: true });
       }
       for (const [k, ids] of assign) {
         const id = resolve(k)!;

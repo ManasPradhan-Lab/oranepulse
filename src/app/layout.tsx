@@ -1,13 +1,15 @@
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import { THEME_COOKIE } from "@/lib/prefs";
-import { Literata } from "next/font/google";
+import { IBM_Plex_Sans_Condensed, Literata } from "next/font/google";
 import "./globals.css";
 import { SearchableSelects } from "@/components/SearchableSelects";
 
 // Paper White (Manas, 18 Dec): Nivi's paper look with Kindle-style reading type. Literata is self-hosted by next/font
 // at build time; only Paper White uses it (Default keeps the system font).
 const literata = Literata({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-literata", display: "swap" });
+// Grids (Manas, 19 Dec): a narrower face, one point smaller, so more text fits in each cell. Used only by the grid CSS.
+const gridFont = IBM_Plex_Sans_Condensed({ subsets: ["latin"], weight: ["400", "500", "600", "700"], style: ["normal", "italic"], variable: "--font-grid", display: "swap" });
 
 export const metadata: Metadata = {
   title: "Orane Pulse",
@@ -22,7 +24,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const theme = (await cookies()).get(THEME_COOKIE)?.value;
   const paper = theme === "paper";
   return (
-    <html lang="en" data-theme={paper ? "paper" : undefined} className={literata.variable}>
+    <html lang="en" data-theme={paper ? "paper" : undefined} className={`${literata.variable} ${gridFont.variable}`}>
       <body>
         {children}
         <SearchableSelects />

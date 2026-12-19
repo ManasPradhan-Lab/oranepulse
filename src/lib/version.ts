@@ -7,6 +7,9 @@ export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
     changes: [
+      "Plan Grid FRD and Gap ID (Manas): an FRD column with a type-to-search pick list, then a Gap ID list limited to that FRD (several gaps allowed, comma separated); the description shows as a tooltip. FRD Document Title and Gap ID Title are columns you can show or hide under Columns (hidden by default). New Task.frdId (additive migration).",
+      "Plan Grid header is one line (Programs / code / number · Plan Grid), and sections, tasks and subtasks look more distinct (section band, bold task, smaller italic subtask).",
+      "Grids show dates as DD-MM-YY and use a narrower font one point smaller, so more text fits (Manas): Plan Grid, setup grids, Team grid and list tables; /tasks due dates too. Typing dates is unchanged (DDMM, DD-MM-YY).",
       "Program page tidied (Manas): Plan Grid, Timeline and Milestones stay as buttons; everything else is under More ▾, grouped as Plan in Excel (Download Whole Programme, Update Plan, Import Plan, each in a dialog on the page), Program (Setup, Settings, Custom Fields, Clone Program) and History (Project Log). Each item shows only to the roles allowed to use it.",
       "Program Settings has a Programme Excel box (Manas): Download Whole Programme and Update Plan, for Program, Delivery or Portfolio Managers and Admin only. The program page's Download Plan button is now called Download Whole Programme.",
       "Download Whole Programme is always on the Import screen, even before a programme has tasks, and is now a button on the Plan Grid toolbar too (Manas could not find it).",

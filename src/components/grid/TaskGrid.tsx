@@ -8,11 +8,11 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  cellText, codeOf, COLS, relevel, removeRows, sectionRollup, customCols, filterPicks, isBlankRow, milestonesFor, viewRows, DATE_COLS, normalize, parseCell, parseTsv, rowErrors, STATUS_LABEL, toTsv,
+  cellText, codeOf, COLS, DEFAULT_HIDDEN, gapCodes, relevel, removeRows, sectionRollup, customCols, filterPicks, isBlankRow, milestonesFor, viewRows, DATE_COLS, normalize, parseCell, parseTsv, rowErrors, STATUS_LABEL, toTsv,
   type Col, type ColKey, type GridMilestone, type GridRow, type GridStatus, type Patch,
 } from "@/lib/grid";
 import { expectedPct } from "@/lib/progress";
-import { formatDate, isoDate } from "@/lib/dates";
+import { isoDate, shortDate } from "@/lib/dates";
 import { splitOwners } from "@/lib/assignees";
 import { RelationDialog, type Mode, type Place } from "@/components/tasks/Relations";
 import { deleteView, saveGrid, saveView, setDefaultView, type SavePayload, type ViewConfig } from "@/server/grid/actions";
@@ -25,11 +25,13 @@ type Props = {
   views: View[]; defaultViewId: string | null; initial: ViewConfig; userName: string; userId: string;
   canStructure: boolean; canEditAll: boolean; canPublish: boolean; canImport?: boolean; asOf: string; autoDefault: boolean;
   customFields: { slot: number; label: string; type: string }[];
+  frds?: { id: string; code: string; title: string; moduleId: string }[];
+  gaps?: { id: string; code: string; title: string; detail: string | null; frd: string }[];
 };
 type Pos = { r: number; c: number };
 /** A patch from the grid; moduleId moves a not-yet-saved row to another module. */
 type LPatch = Patch & { moduleId?: string };
-type Pick = { value: string; label: string };
+type Pick = { value: string; label: string; tip?: string };
 const BLANK = "blank:";
 const AUTOSAVE_MS = 1500;
 
@@ -95,7 +97,8 @@ export function TaskGrid(p: Props) {
 
   const roll = useMemo(() => sectionRollup(rows), [rows]); // section dates and % from its tasks
   const allCols = useMemo(() => [...COLS, ...customCols(p.customFields)], [p.customFields]);
-  const cols = useMemo(() => allCols.filter((c) => !cfg.hidden?.includes(c.key)), [allCols, cfg.hidden]);
+  const hiddenCols = cfg.hidden ?? DEFAULT_HIDDEN;
+  const cols = useMemo(() => allCols.filter((c) => !hiddenCols.includes(c.key)), [allCols, hiddenCols]);
   const moduleOf = useMemo(() => new Map(p.streams.flatMap((s) => s.modules.map((m) => [m.id, { ...m, streamId: s.id }]))), [p.streams]);
   const sorted = !!cfg.sort;
 
@@ -143,7 +146,32 @@ export function TaskGrid(p: Props) {
       const ok = milestonesFor(p.milestones, r).some((m) => m.code.toUpperCase() === t);
       return ok ? { patch: { milestone: t } } : { error: `No milestone ${t} for ${r.moduleCode}. Pick one from the list (milestones are set up in Program Setup › Milestones).` };
     }
+    if (k === "frd") {
+      const t = codeOf(text); if (!t) return { patch: { frd: null, frdTitle: null } };
+      const f = (p.frds ?? []).find((x) => x.code.toUpperCase() === t || x.title.toUpperCase() === text.trim().toUpperCase());
+      if (!f) return { error: `No FRD "${text.trim()}" in this program. Pick one from the list.` };
+      // Gap IDs from another FRD do not stay
+      const keep = gapCodes(r.gaps ?? "").filter((c) => (p.gaps ?? []).some((g) => g.frd === f.code && g.code.toUpperCase() === c));
+      const kept = keep.map((c) => (p.gaps ?? []).find((g) => g.frd === f.code && g.code.toUpperCase() === c)!);
+      return { patch: { frd: f.code, frdTitle: f.title, ...(keep.length !== gapCodes(r.gaps ?? "").length ? { gaps: kept.map((g) => g.code).join(", "), gapTitle: kept.map((g) => g.title).join("; ") || null } : {}) } };
+    }
+    if (k === "gaps") {
+      const codes = gapCodes(text); if (!codes.length) return { patch: { gaps: "", gapTitle: null } };
+      const pool = (p.gaps ?? []).filter((g) => !r.frd || g.frd === r.frd);
+      const found = codes.map((c) => pool.find((g) => g.code.toUpperCase() === c));
+      const bad = codes.filter((_, i) => !found[i]);
+      if (bad.length) return { error: `Gap ID ${bad.join(", ")} not found${r.frd ? ` in ${r.frd}` : ""}. Pick from the list.` };
+      const gs = found as NonNullable<(typeof found)[number]>[];
+      const f = !r.frd ? (p.frds ?? []).find((x) => x.code === gs[0].frd) : undefined;
+      return { patch: { gaps: gs.map((g) => g.code).join(", "), gapTitle: gs.map((g) => g.title).join("; "), ...(f ? { frd: f.code, frdTitle: f.title } : {}) } };
+    }
     return parseCell(k, text, undefined, cfType);
+  };
+  /** Hover text of FRD and Gap cells: the FRD title, each Gap's title and description. */
+  const tipFor = (r: GridRow, k: ColKey): string | undefined => {
+    if ((k === "frd" || k === "frdTitle") && r.frdTitle) return r.frdTitle;
+    if ((k === "gaps" || k === "gapTitle") && r.gaps) return gapCodes(r.gaps).map((c) => { const g = (p.gaps ?? []).find((x) => x.code.toUpperCase() === c && (!r.frd || x.frd === r.frd)); return g ? `${g.code}: ${g.title}${g.detail ? `\n${g.detail.slice(0, 300)}` : ""}` : c; }).join("\n\n");
+    return undefined;
   };
   /** Pick-list choices for a cell, or null for a plain text cell. */
   const picksFor = (r: GridRow, k: ColKey): Pick[] | null => {
@@ -152,6 +180,8 @@ export function TaskGrid(p: Props) {
       case "status": return Object.values(STATUS_LABEL).map((l) => ({ value: l, label: l }));
       case "milestone": return milestonesFor(p.milestones, r).map((m) => ({ value: m.code, label: `${m.code} · ${m.name}` }));
       case "module": return [...moduleOf.values()].map((m) => ({ value: m.code, label: `${m.code} · ${m.name}` }));
+      case "frd": return [...(p.frds ?? [])].sort((a, b) => Number(b.moduleId === r.moduleId) - Number(a.moduleId === r.moduleId)).map((f) => ({ value: f.code, label: `${f.code} · ${f.title}`, tip: f.title }));
+      case "gaps": return (p.gaps ?? []).filter((g) => !r.frd || g.frd === r.frd).map((g) => ({ value: g.code, label: `${g.code} · ${g.title}`, tip: g.detail || g.title }));
       default: return null;
     }
   };
@@ -395,11 +425,11 @@ export function TaskGrid(p: Props) {
     }
     const sent = new Set(rows.filter(isNew).map((r) => r.id));
     const keep = (id: string | null) => (id && created.has(id) && !sent.has(id) ? null : id); // a parent that is still an empty new row
-    const pick = (r: GridRow, keys: Iterable<ColKey>) => { const o: Record<string, unknown> = {}; for (const k of keys) if (k in r && k !== "module" && k !== "ref" && k !== "gaps") o[k] = r[k as keyof GridRow]; return o as Patch; };
+    const pick = (r: GridRow, keys: Iterable<ColKey>) => { const o: Record<string, unknown> = {}; for (const k of keys) if (k in r && k !== "module" && k !== "ref" && k !== "frdTitle" && k !== "gapTitle") o[k] = r[k as keyof GridRow]; return o as Patch; };
     const payload: SavePayload = {
       program: p.code,
       updates: [...dirty].filter(([id]) => !created.has(id) && rows.some((r) => r.id === id)).map(([id, keys]) => ({ id, patch: pick(rows.find((r) => r.id === id)!, keys) })),
-      creates: rows.filter((r) => sent.has(r.id)).map((r) => ({ tempId: r.id, moduleId: r.moduleId, parentId: keep(r.parentId), kind: r.kind, depth: keep(r.parentId) ? r.depth : 0, patch: pick(r, ["title", "owner", "milestone", "plannedStart", "plannedEnd", "actualStart", "actualEnd", "pct", "status", ...p.customFields.map((f) => `cf${f.slot}` as ColKey)]) })),
+      creates: rows.filter((r) => sent.has(r.id)).map((r) => ({ tempId: r.id, moduleId: r.moduleId, parentId: keep(r.parentId), kind: r.kind, depth: keep(r.parentId) ? r.depth : 0, patch: pick(r, ["title", "owner", "milestone", "plannedStart", "plannedEnd", "actualStart", "actualEnd", "pct", "status", "frd", "gaps", ...p.customFields.map((f) => `cf${f.slot}` as ColKey)]) })),
       moves: rows.filter((r) => moved.has(r.id) && !created.has(r.id)).map((r) => ({ id: r.id, parentId: keep(r.parentId), depth: r.depth, kind: r.kind })),
       order: Object.fromEntries([...reordered].map((m) => [m, rows.filter((r) => r.moduleId === m && (!created.has(r.id) || sent.has(r.id))).map((r) => r.id)])),
       deletes: deleted.map((r) => r.id),
@@ -519,7 +549,11 @@ export function TaskGrid(p: Props) {
   // the pick list under the cell being edited (Owner, MS, Status, and Module on new rows)
   const editRow = edit ? view[edit.pos.r] : undefined; const editCol = edit ? cols[edit.pos.c] : undefined;
   const allPicks = editRow && editCol ? picksFor(editRow, editCol.key) : null;
-  const shown = allPicks && edit ? (pick.all ? allPicks : filterPicks(allPicks, edit.text)).slice(0, 200) : null;
+  // Gap ID holds several codes: the list searches and fills the part after the last comma
+  const multi = editCol?.key === "gaps";
+  const lastPart = edit ? (multi ? edit.text.split(/[,;]/).pop() ?? "" : edit.text) : "";
+  const withPrefix = (v: string) => { if (!multi || !edit) return v; const i = Math.max(edit.text.lastIndexOf(","), edit.text.lastIndexOf(";")); return i < 0 ? v : `${edit.text.slice(0, i + 1)} ${v}`; };
+  const shown = allPicks && edit ? (pick.all ? allPicks : filterPicks(allPicks, lastPart)).slice(0, 200) : null;
   const comboKey = edit && allPicks ? `${edit.pos.r}:${edit.pos.c}` : "";
   useLayoutEffect(() => {
     const f = requestAnimationFrame(() => {
@@ -544,7 +578,7 @@ export function TaskGrid(p: Props) {
     if (e.key === "Enter" || e.key === "Tab") {
       e.preventDefault();
       // typed or arrowed in the list: take the highlighted choice; otherwise the text as it is
-      const chosen = shown?.length && (pick.moved || (!pick.all && edit.text.trim())) ? shown[Math.min(pick.hi, shown.length - 1)].value : edit.text;
+      const chosen = shown?.length && (pick.moved || (!pick.all && lastPart.trim())) ? withPrefix(shown[Math.min(pick.hi, shown.length - 1)].value) : edit.text;
       if (!commitText(edit.pos, chosen)) return;
       closing.current = true; setEdit(null); box.current?.focus();
       if (e.key === "Enter") move(e.shiftKey ? -1 : 1, 0, false); else move(0, e.shiftKey ? -1 : 1, false);
@@ -717,8 +751,8 @@ export function TaskGrid(p: Props) {
           <summary className="btn sm">Columns</summary>
           <div className="pop" role="group" aria-label="Show columns">
             {allCols.filter((c) => c.key !== "title").map((c) => (
-              <label key={c.key} className="pop-row"><input type="checkbox" checked={!cfg.hidden?.includes(c.key)}
-                onChange={(e) => setCfg((x) => ({ ...x, hidden: e.target.checked ? (x.hidden ?? []).filter((k) => k !== c.key) : [...(x.hidden ?? []), c.key] }))} /> {c.label}</label>
+              <label key={c.key} className="pop-row"><input type="checkbox" checked={!hiddenCols.includes(c.key)}
+                onChange={(e) => setCfg((x) => { const h = x.hidden ?? DEFAULT_HIDDEN; return { ...x, hidden: e.target.checked ? h.filter((k) => k !== c.key) : [...h, c.key] }; })} /> {c.label}</label>
             ))}
             {!p.customFields.length && <p className="small muted">No custom fields yet. Add them in Program Settings › Custom Fields.</p>}
           </div>
@@ -768,7 +802,7 @@ export function TaskGrid(p: Props) {
                   const isEdit = edit && edit.pos.r === ri && edit.pos.c === ci;
                   const ro = !editable(r, c.key);
                   return (
-                    <div key={c.key} role="gridcell" aria-selected={on}
+                    <div key={c.key} role="gridcell" aria-selected={on} title={tipFor(r, c.key)}
                       className={`tg-cell ${c.key} ${on ? "sel" : ""} ${active ? "act" : ""} ${dk?.has(c.key) ? "dirty" : ""} ${ro ? "ro" : ""} ${c.key === "status" ? `st-${r.status}` : ""}`}
                       style={c.key === "title" ? { paddingLeft: 8 + r.depth * 18 } : undefined}
                       onMouseEnter={() => { if (dragging.current) { setSel({ r: ri, c: dragging.current === "rows" ? cols.length - 1 : ci }); } }}
@@ -785,7 +819,7 @@ export function TaskGrid(p: Props) {
                       ) : blank ? (
                         c.key === "title" && ri === real.length ? <em className="muted">Type a new task here…</em> : c.key === "module" ? <span className="muted">{r.moduleCode}</span> : ""
                       ) : r.kind === "SECTION" && roll.has(r.id) && (DATE_COLS.includes(c.key) || c.key === "pct") ? (
-                        <span className="tg-roll" title="From the tasks in this section">{c.key === "pct" ? `${Math.round(roll.get(r.id)!.pct * 100)}%` : (() => { const v = roll.get(r.id)![c.key as "plannedStart"]; return v ? formatDate(new Date(v + "T00:00:00Z")) : ""; })()}</span>
+                        <span className="tg-roll" title="From the tasks in this section">{c.key === "pct" ? `${Math.round(roll.get(r.id)!.pct * 100)}%` : (() => { const v = roll.get(r.id)![c.key as "plannedStart"]; return v ? shortDate(v) : ""; })()}</span>
                       ) : c.key === "status" && r.kind === "TASK" ? (
                         <span className={`loz ${r.status === "COMPLETE" ? "done" : r.status === "IN_PROGRESS" ? (r.plannedEnd && r.plannedEnd < p.asOf ? "late" : "prog") : r.status === "ON_HOLD" ? "risk" : r.plannedStart && r.plannedStart < p.asOf ? "late" : "todo"}`}>{STATUS_LABEL[r.status]}</span>
                       ) : c.key === "pct" && r.kind === "TASK" ? (
@@ -847,7 +881,7 @@ export function TaskGrid(p: Props) {
         <ul className="sg-combo" role="listbox" style={{ top: comboAt.top, left: comboAt.left, minWidth: comboAt.width }}>
           {shown.length ? shown.map((x, k) => (
             <li key={x.value} role="option" aria-selected={k === pick.hi} className={k === pick.hi ? "on" : undefined}
-              onMouseDown={(e) => { e.preventDefault(); choose(x.value); }} onMouseEnter={() => setPick((q) => ({ ...q, hi: k, moved: true }))}>{x.label}</li>
+              title={x.tip} onMouseDown={(e) => { e.preventDefault(); choose(withPrefix(x.value)); }} onMouseEnter={() => setPick((q) => ({ ...q, hi: k, moved: true }))}>{x.label}</li>
           )) : <li className="muted">{editCol?.key === "milestone" && !allPicks?.length ? "No milestones for this module yet (Program Setup › Milestones)." : "No match. Enter keeps what you typed."}</li>}
         </ul>)}
       <div className="tg-bar tg-foot">
