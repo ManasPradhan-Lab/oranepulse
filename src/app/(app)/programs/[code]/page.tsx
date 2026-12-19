@@ -44,7 +44,7 @@ export default async function ProgramPage({ params, searchParams }: { params: Pr
           <Link className="btn" href={`/programs/${p.code}/grid`}>Plan Grid</Link>
           <Link className="btn" href={`/programs/${p.code}/timeline`}>Timeline</Link>
           <Link className="btn" href={`/programs/${p.code}/milestones`}>Milestones</Link>
-          {canImport && <a className="btn" href={`/api/import/export?program=${encodeURIComponent(p.code)}`} download title="Excel of the whole plan with dropdowns, to edit and upload with Update Plan">Download Plan</a>}
+          {canImport && <a className="btn" href={`/api/import/export?program=${encodeURIComponent(p.code)}`} download title="Excel of the whole plan with dropdowns, to edit and upload with Update Plan">Download Whole Programme</a>}
           {canImport && <Link className="btn" href={`/programs/${p.code}/update`} title="Upload the edited plan: it is checked and you approve the changes before saving">Update Plan</Link>}
           {canImport && <Link className="btn" href={`/programs/${p.code}/import`}>Import Plan</Link>}
           {canLog && <Link className="btn" href={`/programs/${p.code}/log`}>Project Log</Link>}
