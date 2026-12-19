@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { canView, isCustomer } from "@/lib/permissions";
-import { emailOf, canSeePay, STAFF_STATUS, monthlyCost, type StaffStatus } from "@/lib/people";
+import { emailOf, canSeePay, projectCount, STAFF_STATUS, monthlyCost, type StaffStatus } from "@/lib/people";
 import { filterOptions, loadViewer, scopedPeople } from "@/server/people/context";
 import { importResources } from "@/server/people/import";
 import { AutoSubmit } from "@/components/people/AutoSubmit";
@@ -71,7 +71,7 @@ export default async function ResourcesPage({ searchParams }: { searchParams: Pr
         </AutoSubmit>
         {bulk && <BulkBar o={bulk} />}
         <table>
-          <thead><tr>{bulk && <th className="bulk-col"><BulkSelectAll /></th>}<th>Name</th><th>Email</th><th>Designation</th><th>Type</th><th>Location</th><th>Allocation (Project Role)</th><th>Total</th><th>People Manager</th><th>Status</th>{money && <th>Monthly Cost</th>}</tr></thead>
+          <thead><tr>{bulk && <th className="bulk-col"><BulkSelectAll /></th>}<th>Name</th><th>Email</th><th>Designation</th><th>Type</th><th>Location</th><th>Allocation (Project Role)</th><th>No. of Projects</th><th>Total</th><th>People Manager</th><th>Status</th>{money && <th>Monthly Cost</th>}</tr></thead>
           <tbody>
             {rows.map((r) => {
               const tot = r.allocations.reduce((a, x) => a + x.pct, 0);
@@ -83,6 +83,7 @@ export default async function ResourcesPage({ searchParams }: { searchParams: Pr
                   <td className="small">{emailOf(r) ? <a href={`mailto:${emailOf(r)}`}>{emailOf(r)}</a> : <span className="muted">–</span>}</td>
                   <td>{r.designation}</td><td>{r.resourceType}</td><td>{r.location}</td>
                   <td className="small">{r.allocations.map((a) => `${a.program.code}${a.module ? " " + a.module.code : ""} ${a.pct}%${a.projectRole ? ` (${a.projectRole})` : ""}`).join(" · ")}</td>
+                  <td className="num" data-sort={projectCount(r.allocations)}>{projectCount(r.allocations)}</td>
                   <td><span className={`loz ${tot > 100 ? "late" : tot === 0 ? "risk" : tot < 100 ? "prog" : "done"}`}>{tot}%</span></td>
                   <td>{r.manager?.name}</td>
                   <td><span className={`loz ${st.loz}`}>{st.label}</span></td>
@@ -90,7 +91,7 @@ export default async function ResourcesPage({ searchParams }: { searchParams: Pr
                 </tr>
               );
             })}
-            {!rows.length && <tr><td colSpan={11} className="muted">Nobody matches.</td></tr>}
+            {!rows.length && <tr><td colSpan={12} className="muted">Nobody matches.</td></tr>}
           </tbody>
         </table>
       </section>

@@ -143,6 +143,13 @@ export function allocationError(current: { programId: string; pct: number }[], p
   return others + pct > 100 ? `Over-allocated: already ${others}% elsewhere, so at most ${100 - others}% is free.` : null;
 }
 
+/** No. of Projects (Manas, 19 Dec): distinct programs where the person's allocations add up to 1% or more. */
+export function projectCount(allocations: { programId: string; pct: number }[]): number {
+  const by = new Map<string, number>();
+  for (const a of allocations) by.set(a.programId, (by.get(a.programId) ?? 0) + a.pct);
+  return [...by.values()].filter((v) => v >= 1).length;
+}
+
 export const STAFF_STATUS = {
   ACTIVE: { label: "Active", loz: "done" },
   BENCH: { label: "On Bench", loz: "risk" },
