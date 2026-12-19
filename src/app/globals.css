@@ -821,7 +821,25 @@ html[data-theme="paper"] .xp-tile { text-decoration: none; } html[data-theme="pa
 .xp-menu { position: fixed; z-index: 50; min-width: 190px; list-style: none; margin: 0; padding: 4px 0; background: var(--surface); border: 1px solid var(--border); border-radius: 3px; box-shadow: 0 4px 14px rgba(9,30,66,.2); }
 .xp-menu button { all: unset; display: block; width: 100%; box-sizing: border-box; padding: 6px 14px; cursor: pointer; font-size: 13px; }
 .xp-menu button:hover, .xp-menu button:focus-visible { background: var(--sel); }
-@media (max-width: 1100px) { .xp-body.with-pane { grid-template-columns: 1fr; } .xp-pane { border-left: 0; padding-left: 0; border-top: 1px solid var(--border); padding-top: 8px; } }
+/* Fit narrower windows (Mac deploy 19 Dec): nothing may push the page wider than the window. The tree column shrinks,
+   the toolbar wraps, the preview pane drops below the list when the explorer is narrow, and the less important list
+   columns hide as the list narrows (Name, Type and Size always stay). */
+.xp-split { grid-template-columns: minmax(170px, 240px) minmax(0, 1fr); }
+.xp-split > * { min-width: 0; }
+.xp { container: xp / inline-size; min-width: 0; }
+.xp-table td.xp-name { white-space: normal; min-width: 140px; } .xp-table td.xp-name a { display: inline; } .xp-table td.xp-name .ft { margin-right: 6px; }
+.xp-list { container: xplist / inline-size; }
+@container xp (max-width: 860px) {
+  .xp-body.with-pane { grid-template-columns: minmax(0, 1fr); }
+  .xp-pane { border-left: 0; padding-left: 0; border-top: 1px solid var(--border); padding-top: 8px; }
+  .xp-list { max-height: 50vh; min-height: 220px; } .xp-body { min-height: 0; }
+  .xp-frame { height: 70vh; min-height: 360px; }
+  .xp-hint { display: none; }
+}
+@container xplist (max-width: 640px) { .xp-table .c-by, .xp-table .c-ref { display: none; } }
+@container xplist (max-width: 500px) { .xp-table .c-ver, .xp-table .c-loc { display: none; } }
+@container xplist (max-width: 400px) { .xp-table .c-mod { display: none; } }
+@media (max-width: 900px) { .xp-split { grid-template-columns: minmax(0, 1fr); } }
 .arn small.arn-mail { color: var(--text2); }
 /* Resources bulk update */
 .bulk-col { width: 28px; }
