@@ -50,8 +50,8 @@ export async function replacementCandidates(exclude: Person | null) {
 }
 
 async function programLabels() {
-  const ps = await db.program.findMany({ select: { id: true, number: true, code: true } });
-  return Object.fromEntries(ps.map((p) => [p.id, `${p.number} · ${p.code}`]));
+  const ps = await db.program.findMany({ select: { id: true, number: true, code: true, closedAt: true } });
+  return { labels: Object.fromEntries(ps.map((p) => [p.id, `${p.number} · ${p.code}`])), closed: new Set(ps.filter((p) => p.closedAt).map((p) => p.id)) };
 }
 
 /**
@@ -59,7 +59,7 @@ async function programLabels() {
  * People they manage belong to no program, so they move only in an all-programs handover by Admin or Portfolio Manager.
  */
 export async function planHandover(from: Person, to: Person & { userId: string }, rights: HandoverRights, programId?: string | null): Promise<HandoverPlan> {
-  const programs = await programLabels();
+  const { labels: programs, closed } = await programLabels();
   const inScope = (pid: string | null) => mayHandOverIn(rights, pid) && (!programId || pid === programId);
   const uid = from.userId;
   const name = from.name;
@@ -67,7 +67,8 @@ export async function planHandover(from: Person, to: Person & { userId: string }
   const items: HandoverItem[] = [];
   const outside = new Map<string, number>();
   const add = (kind: HandoverKind, id: string, label: string, parts: HandoverPart[], pid: string | null, status?: string) => {
-    if (!parts.length) return;
+    // A closed program's work is finished with the program (Manas 19 Dec): it never moves and never needs a replacement.
+    if (!parts.length || (pid && closed.has(pid))) return;
     if (inScope(pid)) items.push({ kind, id, label, parts, programId: pid, status });
     else if (pid && (!programId || pid === programId)) outside.set(pid, (outside.get(pid) ?? 0) + 1);
   };
