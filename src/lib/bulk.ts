@@ -6,6 +6,8 @@ export type BulkAlloc = { programId: string; moduleId?: string | null; pct?: num
 export type BulkSet = {
   designation?: string | null; resourceType?: string | null; contractorCompany?: string | null; location?: string | null;
   managerId?: string | null; status?: string; attendanceApplicable?: boolean; alloc?: BulkAlloc;
+  /** Resigned / Exited: who takes over their open work (resource id; Responsibility Handover). */
+  replacementId?: string | null;
 };
 export type BulkPerson = {
   id: string; name: string; designation: string | null; resourceType: string | null; contractorCompany: string | null; location: string | null;

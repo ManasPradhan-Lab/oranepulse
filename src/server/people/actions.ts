@@ -15,6 +15,8 @@ import { asPerson, loadViewer, todayIso } from "./context";
 import { getOptions } from "@/server/masters/options";
 import { getSetting, setSetting, settingDef, type SettingKey } from "@/lib/settings";
 import { syncFromResource } from "@/lib/personSync";
+import { needsReplacement } from "@/lib/handover";
+import { handoverBeforeLeaving } from "@/server/handover/core";
 
 const iso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const loadPerson = (id: string) => db.resource.findUnique({ where: { id }, include: { allocations: true } });
@@ -221,7 +223,7 @@ export async function releaseFromProgram(form: FormData) {
 const StatusIn = z.object({
   resourceId: z.string(), status: z.enum(Object.keys(STAFF_STATUS) as [string, ...string[]]),
   lastDay: z.string().optional(), leaveFrom: z.string().optional(), leaveTo: z.string().optional(), note: z.string().max(300).optional(),
-  request: z.string().optional(),
+  request: z.string().optional(), replacementId: z.string().optional(),
 });
 /** Notice period, resigned, long leave, exited. Notice / resigned / long leave can raise a Replacement or Backfill request. */
 export async function setStaffStatus(form: FormData) {
@@ -231,6 +233,13 @@ export async function setStaffStatus(form: FormData) {
   if (!["ADMIN", "PORTFOLIO_MGR", "HR_HEAD"].includes(user.orgRole) && !r.allocations.some((a) => mayStaffProgram(user, a.programId)))
     throw new Error("Not allowed");
   const d = (s?: string) => (s && iso.safeParse(s).success ? utcDate(s) : null);
+  // Resigned / Exited (Manas 19 Dec): their open work goes to the replacement first; required while they hold any.
+  let handNote = "";
+  if (needsReplacement(r.status, x.status)) {
+    const h = await handoverBeforeLeaving(user, { resourceId: r.id, userId: r.userId, name: r.name }, x.replacementId, `marked ${STAFF_STATUS[x.status as keyof typeof STAFF_STATUS].label}`);
+    if (h.error) toTab(r.id, "staffing", "e=" + encodeURIComponent(h.error));
+    handNote = h.note;
+  }
   await db.resource.update({
     where: { id: r.id },
     data: { status: x.status, lastDay: d(x.lastDay), leaveFrom: d(x.leaveFrom), leaveTo: d(x.leaveTo), statusNote: x.note || null, benchFrom: x.status === "BENCH" ? new Date() : null },
@@ -252,7 +261,7 @@ export async function setStaffStatus(form: FormData) {
   }
   await slog(r.id, `Status: ${STAFF_STATUS[x.status as keyof typeof STAFF_STATUS].label}${x.note ? " (" + x.note + ")" : ""}${reqRef ? `. Request ${reqRef} raised.` : ""}`, user.id);
   await audit("RESOURCE_STATUS", { userId: user.id, entity: "Resource", entityId: r.id, detail: { status: x.status } });
-  toTab(r.id, "staffing", "ok=" + encodeURIComponent("Status saved." + (reqRef ? ` ${reqRef} raised for HR.` : "")));
+  toTab(r.id, "staffing", "ok=" + encodeURIComponent("Status saved." + handNote + (reqRef ? ` ${reqRef} raised for HR.` : "")));
 }
 
 /** People Manager (reporting manager). Admin, HR and staffing roles set it. */

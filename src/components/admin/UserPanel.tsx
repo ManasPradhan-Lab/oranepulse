@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { PasswordPanel } from "./ContactsGrid";
 import { deleteUser, saveUserProfile, userDeleteImpact } from "@/server/admin/userPanel";
 import type { ContactRow } from "@/lib/contacts";
+import { ReplacementDialog } from "@/components/handover/ReplacementDialog";
 
 type U = { id: string; name: string; email: string; location: string; phone: string; orgRole: string; title: string; active: boolean; globalAccess: boolean; customerId: string | null; hasPassword: boolean; isSelf: boolean };
 type Opt = { value: string; label: string; customer: boolean };
@@ -16,16 +17,19 @@ export function UserPanel({ user, roles, customers, editor, backHref }: { user: 
   const [f, setF] = useState(user);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pw, setPw] = useState<"set" | "reset" | null>(null);
-  const [del, setDel] = useState<Impact | null>(null);
+  const [del, setDel] = useState<(Impact & { repl: { id: string | null } }) | null>(null);
+  /** "Who is the replacement resource?" before Inactive or delete (Manas 19 Dec). */
+  const [ask, setAsk] = useState<"inactive" | "delete" | null>(null);
   const [busy, start] = useTransition();
   const cust = roles.find((r) => r.value === user.orgRole)?.customer ?? false;
   const set = <K extends keyof U>(k: K, v: U[K]) => { setF((x) => ({ ...x, [k]: v })); setMsg(null); };
   const dirty = (["name", "email", "location", "phone", "orgRole", "title", "active", "globalAccess", "customerId"] as const).some((k) => f[k] !== user[k]);
 
-  function save() {
+  function save(replacementResourceId?: string | null) {
+    if (user.active && !f.active && replacementResourceId === undefined) { setAsk("inactive"); return; }
     start(async () => {
       try {
-        const r = await saveUserProfile({ id: f.id, name: f.name, email: f.email, location: f.location, phone: f.phone, orgRole: f.orgRole, title: f.title, active: f.active, globalAccess: f.globalAccess, customerId: f.customerId ?? undefined });
+        const r = await saveUserProfile({ id: f.id, name: f.name, email: f.email, location: f.location, phone: f.phone, orgRole: f.orgRole, title: f.title, active: f.active, globalAccess: f.globalAccess, customerId: f.customerId ?? undefined, replacementResourceId });
         setMsg({ ok: r.ok, text: r.message });
         if (r.ok) router.refresh();
       } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : "Could not save." }); }
@@ -74,15 +78,25 @@ export function UserPanel({ user, roles, customers, editor, backHref }: { user: 
       )}
       {editor && !user.isSelf && (
         <div className="up-danger">
-          <button type="button" className="btn sm danger" disabled={busy} onClick={() => start(async () => setDel(await userDeleteImpact(user.id)))}>Delete User Permanently</button>
+          <button type="button" className="btn sm danger" disabled={busy} onClick={() => setAsk("delete")}>Delete User Permanently</button>
         </div>
+      )}
+      {ask && (
+        <ReplacementDialog from={{ userId: user.id }} what={ask === "delete" ? "deleted" : "set to Inactive"} confirmLabel={ask === "delete" ? "Next: Confirm Delete" : "Hand Over and Save"}
+          busy={busy} onCancel={() => setAsk(null)}
+          onConfirm={(id) => {
+            const mode = ask;
+            setAsk(null);
+            if (mode === "inactive") save(id);
+            else start(async () => setDel({ ...(await userDeleteImpact(user.id)), repl: { id } }));
+          }} />
       )}
       {del && <DeleteDialog user={user} impact={del} backHref={backHref} onClose={() => setDel(null)} />}
     </section>
   );
 }
 
-function DeleteDialog({ user, impact, backHref, onClose }: { user: U; impact: Impact; backHref: string; onClose: () => void }) {
+function DeleteDialog({ user, impact, backHref, onClose }: { user: U; impact: Impact & { repl: { id: string | null } }; backHref: string; onClose: () => void }) {
   const router = useRouter();
   const [typed, setTyped] = useState("");
   const [err, setErr] = useState<string | null>(null);
@@ -93,6 +107,7 @@ function DeleteDialog({ user, impact, backHref, onClose }: { user: U; impact: Im
     <div className="cg-overlay" role="dialog" aria-modal="true" aria-label="Delete user" onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
       <div className="widget cg-panel" style={{ width: "min(560px, 94vw)" }}>
         <header>Delete {user.name} Permanently?</header>
+        {impact.repl.id && <p className="small" style={{ marginTop: 0 }}><b>First, their open work moves to the replacement you picked.</b> Completed tasks keep {user.name}&apos;s name. The counts below are from before the handover.</p>}
         {assigned ? (
           <>
             <p className="err" style={{ marginTop: 0 }}>{user.name} is assigned to {impact.programs.length ? `${impact.programs.join(", ")}` : "records in Pulse"}. Their records stay, but every place that names them goes blank:</p>
@@ -113,7 +128,7 @@ function DeleteDialog({ user, impact, backHref, onClose }: { user: U; impact: Im
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
           <button type="button" className="btn danger" disabled={busy || typed.trim().toLowerCase() !== user.email} onClick={() => start(async () => {
             try {
-              const r = await deleteUser({ id: user.id, confirmEmail: typed });
+              const r = await deleteUser({ id: user.id, confirmEmail: typed, replacementResourceId: impact.repl.id });
               if (!r.ok) { setErr(r.message); return; }
               router.push(backHref + "&deleted=" + encodeURIComponent(user.name));
             } catch (e) { setErr(e instanceof Error ? e.message : "Could not delete."); }

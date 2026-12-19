@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  allocationError, band, canChangeAttendance, canEditResource, freeFor, suggestAccessRole, canDecideLeave, canMarkSelf, canSeeAttendance, canSeePerformance, canTsAction, cellCode,
+  allocationError, band, projectCount, canChangeAttendance, canEditResource, freeFor, suggestAccessRole, canDecideLeave, canMarkSelf, canSeeAttendance, canSeePerformance, canTsAction, cellCode,
   disciplineScore, mainProgram, monthDays, nextCode, parseCsv, productivityScore, sheetHours, billableHours, toCsv, totals, tsWarnings, weekStart, workingDays,
   type Person, type Viewer,
 } from "@/lib/people";
@@ -159,5 +159,12 @@ describe("project role suggests an access role", () => {
     expect(suggestAccessRole("Solution Architect")).toBe("MODULE_LEAD");
     expect(suggestAccessRole("Senior Consultant")).toBe("ENGINEER");
     expect(suggestAccessRole("")).toBeNull();
+  });
+});
+
+describe("projectCount", () => {
+  it("counts distinct programs at 1% or more, adding module rows of one program", () => {
+    expect(projectCount([])).toBe(0);
+    expect(projectCount([{ programId: "A", pct: 50 }, { programId: "A", pct: 20 }, { programId: "B", pct: 1 }, { programId: "C", pct: 0 }])).toBe(2);
   });
 });
