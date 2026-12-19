@@ -972,3 +972,6 @@ html[data-theme="paper"] .tp-bar { background: var(--bg); }
 .page-head + .ptabs, .slim-head + .notice + .ptabs { margin-top: 0; }
 .crumbs + h1, .crumbs + .page-head h1, .crumbs + .bar-head h1 { margin-top: 0; }
 .page-head .actions .btn, .slim-head .btn { padding: 4px 11px; }
+.tp-subs li input[type=checkbox] { margin: 0 2px 0 0; }
+.tp-addsub { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; padding: 5px 8px; margin-top: 6px; border: 1px dashed var(--border); border-radius: 3px; background: transparent; color: var(--text); }
+.tp-addsub:focus { border-style: solid; background: var(--surface); }

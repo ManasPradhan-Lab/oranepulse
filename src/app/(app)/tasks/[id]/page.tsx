@@ -9,6 +9,8 @@ import { getSetting } from "@/lib/settings";
 import { customValue } from "@/server/grid/data";
 import { DateInput } from "@/components/DateInput";
 import { updateTask } from "@/server/tasks/actions";
+import { addSubtask } from "@/server/tasks/attach";
+import { MAX_DEPTH } from "@/lib/grid";
 import { pct } from "@/lib/progress";
 import { Lozenge } from "@/components/Shell";
 import { RelationsPanel, type CustDep, type DepRow, type LinkRow, type Place } from "@/components/tasks/Relations";
@@ -156,6 +158,12 @@ export default async function TaskPage({ params, searchParams }: { params: Promi
         <h6>Subtasks</h6>
         <ul>{t.children.map((c) => <li key={c.id}><Link href={`/tasks/${c.id}`}>{c.ref ?? ""} {c.title}</Link> · {pct(c.pctComplete)}</li>)}</ul>
         {!t.children.length && <p className="muted">No subtasks.</p>}
+        {editable && t.depth < MAX_DEPTH && (
+          <form action={addSubtask} className="form-row">
+            <input type="hidden" name="taskId" value={t.id} />
+            <input name="title" placeholder="Add a subtask…" aria-label="New subtask name" maxLength={500} style={{ flex: 1, minWidth: 220 }} required />
+            <button className="btn sm">+ Subtask</button>
+          </form>)}
       </details>
     </>
   );
