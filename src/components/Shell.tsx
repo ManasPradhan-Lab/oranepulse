@@ -14,6 +14,9 @@ import { SideToggle } from "./ShellPrefs";
 import { SIDE_COOKIE, THEME_COOKIE } from "@/lib/prefs";
 import { StatusBar } from "./StatusBar";
 import { APP_VERSION } from "@/lib/version";
+import { ProgramSwitcher } from "./ProgramSwitcher";
+import { accessScope } from "@/lib/permissions";
+import { Suspense } from "react";
 
 const initials = (n: string) => n.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
 
@@ -23,6 +26,11 @@ export async function Shell({ user, children }: { user: CurrentUser; children: R
   const jar = await cookies();
   const folded = jar.get(SIDE_COOKIE)?.value === "folded"; // open by default
   const theme = jar.get(THEME_COOKIE)?.value ?? "default";
+  const access = accessScope(user);
+  const switchable = await db.program.findMany({
+    where: access === "ALL" ? {} : { id: { in: access } }, orderBy: { number: "asc" },
+    select: { code: true, number: true, name: true, closedAt: true },
+  });
   return (
     <div className={folded ? "app folded" : "app"}>
       <header className="top">
@@ -31,6 +39,11 @@ export async function Shell({ user, children }: { user: CurrentUser; children: R
           <span className="brand-sep" />
           <b>Pulse</b>
         </Link>
+        {switchable.length > 1 && (
+          <Suspense fallback={null}>
+            <ProgramSwitcher current={user.focusProgramCode} programs={switchable.map((p) => ({ code: p.code, number: p.number, name: p.name, closed: !!p.closedAt }))} />
+          </Suspense>
+        )}
         <InsightTools user={user} readyHrefs={nav.filter((n) => n.ready).map((n) => n.href)} />
         <div className="top-right">
           <Link href="/notifications" className="bell" title="Notifications" aria-label={`Notifications, ${unread} unread`}>🔔{unread > 0 && <b>{unread > 99 ? "99+" : unread}</b>}</Link>

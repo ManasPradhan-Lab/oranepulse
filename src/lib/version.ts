@@ -7,6 +7,7 @@ export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
     changes: [
+      "Program switcher in the top bar, before the search box: pick one program and every screen (MyPulse, dashboards, P&L, reports, tasks, requirements, risks, tickets, meetings, people, timesheets, search and the status-bar log feed) shows that program's data only. All Programs shows everything as before. Remembered on the device; on a program's own page, switching moves to the same screen of the chosen program.",
       "Clone Program (Admin): from the program page, copy a program into a new one with the next free project number. Setup always comes along (streams, modules, milestones, settings, custom fields, lifecycles, escalation rules, shared views); the plan, team, owners and dates are choices, with dates moved to a new start, kept or cleared, and progress reset by default. Logged in the new program's Project Log.",
       "Task template: required columns are marked * (in red), and new optional master setup sheets (Streams, Modules, Milestones, Team) set up a program in one upload, even with no tasks. Downloaded from a program, they come filled with its current setup to edit and re-import.",
       "Test logins only work when Pulse is opened as localhost, even if the setting is left on.",
