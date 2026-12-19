@@ -56,6 +56,8 @@ td.indent { padding-left: 24px; } td.indent2 { padding-left: 44px; }
 .login-card h1 { font-size: 18px; }
 .login-card label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: 12px; color: var(--text2); }
 .login-card input { font: inherit; border: 1px solid var(--border); border-radius: 3px; padding: 8px; }
+.login-card label.check { flex-direction: row; align-items: center; gap: 8px; font-weight: 400; font-size: 13px; cursor: pointer; }
+.login-card label.check input { width: 16px; height: 16px; padding: 0; margin: 0; }
 .err { color: var(--r); margin: 0; }
 
 @media (max-width: 760px) {
