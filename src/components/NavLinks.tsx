@@ -7,7 +7,7 @@ import {
   PieChart, Scale, Settings, ShieldCheck, Ticket, UserCog, Users,
 } from "lucide-react";
 
-export type NavLinkItem = { id: string; label: string; href: string; ready: boolean; owner?: string };
+export type NavLinkItem = { id: string; label: string; href: string; ready: boolean; owner?: string; count?: number };
 
 // One icon per sidebar entry, shown alone when the sidebar is folded. Unknown ids fall back to a dot.
 const ICON: Record<string, LucideIcon> = {
@@ -29,10 +29,11 @@ export function NavLinks({ items }: { items: NavLinkItem[] }) {
           <>
             {Icon ? <Icon className="nav-ico" size={16} strokeWidth={1.75} aria-hidden /> : <span className="nav-ico dot" aria-hidden />}
             <span className="nav-label">{n.label}</span>
+            {n.count != null && <span className="nav-count" aria-label={`${n.count} in this program`}>{n.count.toLocaleString()}</span>}
           </>
         );
         return n.ready ? (
-          <Link key={n.id} href={n.href} className={on(n.href) ? "on" : ""} title={n.label}>{inner}</Link>
+          <Link key={n.id} href={n.href} className={on(n.href) ? "on" : ""} title={n.count != null ? `${n.label} (${n.count})` : n.label}>{inner}</Link>
         ) : (
           <span key={n.id} className="soon" title={`${n.label} (coming soon)`}>{inner}</span>
         );

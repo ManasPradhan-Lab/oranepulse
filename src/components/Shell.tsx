@@ -15,6 +15,7 @@ import { SIDE_COOKIE, THEME_COOKIE } from "@/lib/prefs";
 import { StatusBar } from "./StatusBar";
 import { APP_VERSION } from "@/lib/version";
 import { ProgramSwitcher } from "./ProgramSwitcher";
+import { navCounts } from "@/server/programs/navCounts";
 import { accessScope } from "@/lib/permissions";
 import { Suspense } from "react";
 
@@ -26,6 +27,7 @@ export async function Shell({ user, children }: { user: CurrentUser; children: R
   const jar = await cookies();
   const folded = jar.get(SIDE_COOKIE)?.value === "folded"; // open by default
   const theme = jar.get(THEME_COOKIE)?.value ?? "default";
+  const counts = user.focusProgramId ? await navCounts(user.focusProgramId) : null; // sidebar counts for the picked program
   const access = accessScope(user);
   const switchable = await db.program.findMany({
     where: access === "ALL" ? {} : { id: { in: access } }, orderBy: { number: "asc" },
@@ -62,7 +64,7 @@ export async function Shell({ user, children }: { user: CurrentUser; children: R
       </header>
       <nav className="side">
         <SideToggle initialFolded={folded} />
-        <NavLinks items={nav} />
+        <NavLinks items={nav.map((n) => ({ ...n, count: counts?.[n.id] }))} />
       </nav>
       <main className="page">{children}</main>
       <StatusBar version={APP_VERSION} theme={theme} />

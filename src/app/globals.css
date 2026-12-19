@@ -366,7 +366,9 @@ details.widget > summary { cursor: pointer; }
 .side-toggle { align-self: flex-end; border: 1px solid var(--border); background: var(--surface); color: var(--muted); border-radius: 3px; width: 24px; height: 22px; line-height: 1; cursor: pointer; margin: -4px 2px 6px 0; font: inherit; font-size: 13px; }
 .side-toggle:hover { color: var(--link); border-color: var(--link); }
 .app.folded .side { padding: 12px 6px; }
-.app.folded .side .nav-label { display: none; }
+.app.folded .side .nav-label, .app.folded .side .nav-count { display: none; }
+.side .nav-count { margin-left: auto; min-width: 22px; padding: 0 6px; border-radius: 9px; background: var(--bg); border: 1px solid var(--border); color: var(--text2); font-size: 11px; line-height: 17px; text-align: center; font-variant-numeric: tabular-nums; }
+.side a.on .nav-count { border-color: var(--link); color: var(--link); }
 .app.folded .side a, .app.folded .side .soon { justify-content: center; padding: 8px 0; }
 .app.folded .side-toggle { align-self: center; margin-right: 0; }
 .statusbar { grid-column: 1 / -1; position: sticky; bottom: 0; z-index: 6; display: flex; align-items: center; gap: 14px; height: 28px; padding: 0 12px; background: var(--surface); border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); }
