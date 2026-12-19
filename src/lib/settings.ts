@@ -110,6 +110,23 @@ export const SETTINGS = [
     help: "On (default): when you add \"waiting on\", the Auto box starts ticked, so the task completes itself once everything it waits on is complete. Each dependency can still be switched.",
   },
   { key: "finance.forecastWindowDays", module: "Finance", type: "number", default: 90, min: 14, max: 365, unit: "days", label: "Forecast Finish Uses The Last" },
+  // Program setup › Financial (how the customer pays). The billing schedule is built from these by src/lib/billingPlan.ts.
+  {
+    key: "finance.paymentModel", module: "Finance", type: "select", default: "MILESTONE", label: "Payment Model",
+    help: "How the customer pays. Program Setup › Financial builds the billing schedule from it.",
+    options: [
+      { value: "MILESTONE", label: "Milestone-Wise" }, { value: "ONE_TIME", label: "One-Time Payment" },
+      { value: "MONTHLY", label: "Monthly Fixed Fee" }, { value: "TM", label: "Time and Material" }, { value: "CUSTOM", label: "Custom Schedule" },
+    ],
+  },
+  { key: "finance.advancePct", module: "Finance", type: "number", default: 0, min: 0, max: 100, unit: "%", label: "Advance (Mobilisation) Payment", help: "Paid at the start; taken pro rata off every later payment. 0 = none." },
+  { key: "finance.retentionPct", module: "Finance", type: "number", default: 0, min: 0, max: 100, unit: "%", label: "Retention Held Back", help: "Kept from every payment and released at the end. 0 = none." },
+  { key: "finance.paymentTermsDays", module: "Finance", type: "number", default: 30, min: 0, max: 365, unit: "days", label: "Payment Terms", help: "Payment is due this many days after the milestone, month end or date." },
+  {
+    key: "finance.oneTimeOn", module: "Finance", type: "select", default: "END", label: "One-Time Payment Falls On",
+    options: [{ value: "START", label: "Program Start" }, { value: "END", label: "Program End (Go-Live)" }, { value: "DATE", label: "A Date" }],
+  },
+  { key: "finance.oneTimeDate", module: "Finance", type: "text", default: "", label: "One-Time Payment Date", help: "Used when the one-time payment falls on a date (YYYY-MM-DD)." },
 ] as const satisfies readonly SettingDef[];
 
 export type SettingKey = (typeof SETTINGS)[number]["key"];
