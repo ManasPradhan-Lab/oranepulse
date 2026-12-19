@@ -69,3 +69,35 @@ describe("grid pick lists", () => {
     expect(isBlankRow(row({ title: "", owner: "Umar", plannedStart: null, plannedEnd: null }))).toBe(false);
   });
 });
+
+import { relevel, removeRows } from "../src/lib/grid";
+describe("grid levels", () => {
+  const R = (id: string, kind: "SECTION" | "TASK", parentId: string | null, depth: number) => ({ id, kind, parentId, depth, moduleId: "m", title: id });
+  const base = [R("S", "SECTION", null, 0), R("A", "TASK", "S", 0), R("A1", "TASK", "A", 1), R("B", "TASK", "S", 0)];
+  it("indents a task under the one above and outdents a subtask", () => {
+    const r = relevel(base, "B", 1); if ("error" in r) throw new Error(r.error);
+    expect(r.rows.find((x) => x.id === "B")).toMatchObject({ parentId: "A", depth: 1 });
+    const o = relevel(base, "A1", -1); if ("error" in o) throw new Error(o.error);
+    expect(o.rows.find((x) => x.id === "A1")).toMatchObject({ parentId: "S", depth: 0 });
+  });
+  it("outdents a top task into a section that takes the tasks after it", () => {
+    const r = relevel(base, "A", -1); if ("error" in r) throw new Error(r.error);
+    expect(r.rows.find((x) => x.id === "A")).toMatchObject({ kind: "SECTION", parentId: null, depth: 0 });
+    expect(r.rows.find((x) => x.id === "A1")).toMatchObject({ parentId: "A", depth: 0 });
+    expect(r.rows.find((x) => x.id === "B")).toMatchObject({ parentId: "A", depth: 0 });
+  });
+  it("indents a section into a task whose tasks become subtasks", () => {
+    const rows = [R("S0", "SECTION", null, 0), ...base];
+    const r = relevel(rows, "S", 1); if ("error" in r) throw new Error(r.error);
+    expect(r.rows.find((x) => x.id === "S")).toMatchObject({ kind: "TASK", parentId: "S0", depth: 0 });
+    expect(r.rows.find((x) => x.id === "A")).toMatchObject({ depth: 1 });
+    expect(r.rows.find((x) => x.id === "A1")).toMatchObject({ depth: 2 });
+  });
+  it("deleting a parent lifts its rows a level", () => {
+    const r = removeRows(base, new Set(["A"]));
+    expect(r.rows.find((x) => x.id === "A1")).toMatchObject({ parentId: "S", depth: 0 });
+    expect([...r.changed]).toEqual(["A1"]);
+    const s = removeRows(base, new Set(["S"]));
+    expect(s.rows.find((x) => x.id === "A")).toMatchObject({ parentId: null, depth: 0 });
+  });
+});

@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  cellText, codeOf, COLS, customCols, filterPicks, isBlankRow, milestonesFor, viewRows, DATE_COLS, MAX_DEPTH, normalize, parseCell, parseTsv, rowErrors, STATUS_LABEL, toTsv,
+  cellText, codeOf, COLS, relevel, removeRows, customCols, filterPicks, isBlankRow, milestonesFor, viewRows, DATE_COLS, normalize, parseCell, parseTsv, rowErrors, STATUS_LABEL, toTsv,
   type Col, type ColKey, type GridMilestone, type GridRow, type GridStatus, type Patch,
 } from "@/lib/grid";
 import { expectedPct } from "@/lib/progress";
@@ -333,22 +333,16 @@ export function TaskGrid(p: Props) {
     setFocusId(id);
   };
 
+  // Indent/outdent (Manas 19 Dec): Section ⇄ Task ⇄ Subtask; the rows under it move with it.
   const indent = (dir: 1 | -1) => {
     if (structureBlocked()) return;
-    const r = view[sel.r]; if (!r || r.kind === "SECTION" || isBlank(r)) return;
-    const idx = rows.indexOf(r);
-    if (dir === 1) {
-      // new parent = nearest row above in the same module at the same depth
-      let i = idx - 1; while (i >= 0 && rows[i].moduleId === r.moduleId && rows[i].kind === "TASK" && rows[i].depth > r.depth) i--;
-      const parent = rows[i];
-      if (!parent || parent.kind !== "TASK" || parent.moduleId !== r.moduleId || parent.depth !== r.depth || r.depth >= MAX_DEPTH) { setMsg({ text: r.depth >= MAX_DEPTH ? "Tasks nest at most three levels." : "There is no task above at the same level to indent under.", bad: true }); return; }
-      setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, parentId: parent.id, depth: x.depth + 1 } : x)));
-    } else {
-      const parent = rows.find((x) => x.id === r.parentId);
-      if (!parent || parent.kind === "SECTION") { setMsg({ text: "This row is already at the top level of its section.", bad: true }); return; }
-      setRows((rs) => rs.map((x) => (x.id === r.id ? { ...x, parentId: parent.parentId, depth: Math.max(0, x.depth - 1) } : x)));
-    }
-    setMoved((s) => new Set(s).add(r.id));
+    const r = view[sel.r]; if (!r || isBlank(r)) return;
+    const res = relevel(rows, r.id, dir);
+    if ("error" in res) { setMsg({ text: res.error, bad: true }); return; }
+    const was = r.kind; const now = res.rows.find((x) => x.id === r.id)!;
+    setRows(res.rows);
+    setMoved((s) => new Set([...s, ...[...res.changed].filter((id) => !created.has(id))]));
+    if (was !== now.kind) setMsg({ text: now.kind === "SECTION" ? `"${r.title.slice(0, 40)}" is now a section.` : `"${r.title.slice(0, 40)}" is now a task.` });
     structVer.current++; bump();
   };
 
@@ -361,7 +355,10 @@ export function TaskGrid(p: Props) {
     const saved = sel_.filter((r) => !created.has(r.id));
     if (saved.length && !window.confirm(`Delete ${sel_.length} row(s)? ${sel_.slice(0, 3).map((r) => r.ref ?? (r.title || "new row")).join(", ")}${sel_.length > 3 ? "…" : ""}\nTheir subtasks move up a level.`)) return;
     const ids = new Set(sel_.map((r) => r.id));
-    setRows((rs) => rs.filter((r) => !ids.has(r.id)).map((r) => (r.parentId && ids.has(r.parentId) ? { ...r, parentId: rs.find((x) => x.id === r.parentId)?.parentId ?? null, depth: Math.max(0, r.depth - 1) } : r)));
+    // rows under a deleted row (subtasks, a section's tasks) move up a level and are saved as moves
+    const { rows: kept, changed } = removeRows(rows, ids);
+    setRows(kept);
+    if (changed.size) setMoved((m) => new Set([...m, ...[...changed].filter((id) => !created.has(id))]));
     setDeleted((d) => [...d, ...sel_.filter((r) => !created.has(r.id))]);
     setCreated((s) => { const n = new Set(s); ids.forEach((i) => n.delete(i)); return n; });
     setAnchor(null); setSel((x) => ({ r: Math.min(r0, Math.max(0, view.length - 1 - sel_.length)), c: x.c }));
@@ -370,6 +367,13 @@ export function TaskGrid(p: Props) {
   };
   /** Whole rows are selected (row numbers clicked): Delete then deletes the rows instead of clearing cells. */
   const wholeRows = () => { const { c0, c1 } = range(); return c0 === 0 && c1 === cols.length - 1 && cols.length > 1; };
+  // drag over cells or row numbers to select a block, as in Excel
+  const dragging = useRef<"cells" | "rows" | null>(null);
+  const startDrag = (k: "cells" | "rows") => {
+    dragging.current = k;
+    const up = () => { dragging.current = null; document.removeEventListener("mouseup", up); };
+    document.addEventListener("mouseup", up);
+  };
   const pickRows = (ri: number, extend: boolean) => {
     if (edit) { if (!commitText(edit.pos, edit.text)) return; closing.current = true; setEdit(null); }
     const from = extend ? (anchor ?? sel).r : ri;
@@ -394,7 +398,7 @@ export function TaskGrid(p: Props) {
       program: p.code,
       updates: [...dirty].filter(([id]) => !created.has(id) && rows.some((r) => r.id === id)).map(([id, keys]) => ({ id, patch: pick(rows.find((r) => r.id === id)!, keys) })),
       creates: rows.filter((r) => sent.has(r.id)).map((r) => ({ tempId: r.id, moduleId: r.moduleId, parentId: keep(r.parentId), kind: r.kind, depth: keep(r.parentId) ? r.depth : 0, patch: pick(r, ["title", "owner", "milestone", "plannedStart", "plannedEnd", "actualStart", "actualEnd", "pct", "status", ...p.customFields.map((f) => `cf${f.slot}` as ColKey)]) })),
-      moves: rows.filter((r) => moved.has(r.id) && !created.has(r.id)).map((r) => ({ id: r.id, parentId: r.parentId, depth: r.depth })),
+      moves: rows.filter((r) => moved.has(r.id) && !created.has(r.id)).map((r) => ({ id: r.id, parentId: keep(r.parentId), depth: r.depth, kind: r.kind })),
       order: Object.fromEntries([...reordered].map((m) => [m, rows.filter((r) => r.moduleId === m && (!created.has(r.id) || sent.has(r.id))).map((r) => r.id)])),
       deletes: deleted.map((r) => r.id),
     };
@@ -723,7 +727,7 @@ export function TaskGrid(p: Props) {
           </select>)}
         {p.canStructure && <><button className="btn sm" onClick={() => addRow()} title="Ctrl/Cmd+Enter">+ Row</button><button className="btn sm" onClick={() => addRow(true)}>+ Section</button>
           <button className="btn sm danger" onClick={() => deleteRows()} title="Delete the selected rows (Shift+Delete)">Delete Rows</button>
-          <button className="btn sm" onClick={() => indent(-1)} title="Alt+Shift+←">⇤</button><button className="btn sm" onClick={() => indent(1)} title="Alt+Shift+→">⇥</button></>}
+          <button className="btn sm" onClick={() => indent(-1)} title="Outdent (Alt+Shift+←): subtask → task → section">⇤</button><button className="btn sm" onClick={() => indent(1)} title="Indent (Alt+Shift+→): section → task → subtask">⇥</button></>}
         <button className="btn sm" onClick={discard} disabled={!pending || saving}>Discard</button>
         <button className="btn primary sm" onClick={() => save()} disabled={!pending || saving} title="Ctrl/Cmd+S. Changes also save on their own a moment after you stop typing.">{saving ? "Saving…" : `Save${pending ? ` (${pending})` : ""}`}</button>
       </div>
@@ -747,10 +751,11 @@ export function TaskGrid(p: Props) {
           {view.slice(first, last).map((r, i) => {
             const ri = first + i; const dk = dirty.get(r.id); const isNew = created.has(r.id); const blank = isBlank(r);
             return (
-              <div key={r.id} role="row" aria-rowindex={ri + 1} className={`tg-row ${r.kind === "SECTION" ? "sec" : ""} ${errors[r.id] ? "err" : ""} ${isNew ? "new" : ""} ${blank ? "blank" : ""}`}
+              <div key={r.id} role="row" aria-rowindex={ri + 1} className={`tg-row ${r.kind === "SECTION" ? "sec" : blank ? "" : r.depth ? "sub" : "task"} ${errors[r.id] ? "err" : ""} ${isNew ? "new" : ""} ${blank ? "blank" : ""}`}
                 style={{ top: ri * ROW_H, gridTemplateColumns: tmpl }} title={errors[r.id]}>
                 <div className="tg-num" title="Click to select the row, Shift+click to select several; then Delete removes them"
-                  onMouseDown={(e) => { e.preventDefault(); pickRows(ri, e.shiftKey); }} onContextMenu={(e) => { if (!(ri >= r0 && ri <= r1)) pickRows(ri, false); openMenu(e, ri, r); }}>{ri + 1}</div>
+                  onMouseDown={(e) => { e.preventDefault(); pickRows(ri, e.shiftKey); if (e.button === 0) startDrag("rows"); }}
+                  onMouseEnter={() => { if (dragging.current === "rows") setSel({ r: ri, c: cols.length - 1 }); }} onContextMenu={(e) => { if (!(ri >= r0 && ri <= r1)) pickRows(ri, false); openMenu(e, ri, r); }}>{ri + 1}</div>
                 {cols.map((c, ci) => {
                   const on = ri >= r0 && ri <= r1 && ci >= c0 && ci <= c1; const active = ri === sel.r && ci === sel.c;
                   const isEdit = edit && edit.pos.r === ri && edit.pos.c === ci;
@@ -759,10 +764,12 @@ export function TaskGrid(p: Props) {
                     <div key={c.key} role="gridcell" aria-selected={on}
                       className={`tg-cell ${c.key} ${on ? "sel" : ""} ${active ? "act" : ""} ${dk?.has(c.key) ? "dirty" : ""} ${ro ? "ro" : ""} ${c.key === "status" ? `st-${r.status}` : ""}`}
                       style={c.key === "title" ? { paddingLeft: 8 + r.depth * 18 } : undefined}
-                      onMouseDown={(e) => { if (edit) { if (!commitText(edit.pos, edit.text)) return; closing.current = true; setEdit(null); } if (e.shiftKey) setAnchor((a) => a ?? sel); else setAnchor(null); setSel({ r: ri, c: ci }); box.current?.focus(); }}
+                      onMouseEnter={() => { if (dragging.current) { setSel({ r: ri, c: dragging.current === "rows" ? cols.length - 1 : ci }); } }}
+                      onMouseDown={(e) => { if (!e.shiftKey && e.button === 0) startDrag("cells"); if (edit) { if (!commitText(edit.pos, edit.text)) return; closing.current = true; setEdit(null); } if (e.shiftKey) setAnchor((a) => a ?? sel); else setAnchor(null); setSel({ r: ri, c: ci }); box.current?.focus(); }}
                       onDoubleClick={() => startEdit()} onContextMenu={(e) => { if (!isEdit) { setSel({ r: ri, c: ci }); openMenu(e, ri, r); } }}>
                       {!isEdit && !edit && ri === r1 && ci === c1 && !ro && (
                         <span className="tg-fill" title="Drag up or down to copy; double-click to fill down" onMouseDown={startFill} onDoubleClick={(e) => { e.stopPropagation(); fillToEnd(); }} />)}
+                      {c.key === "title" && !blank && !isEdit && <i className={`tg-ico ${r.kind === "SECTION" ? "sec" : r.depth ? "sub" : "task"}`} title={r.kind === "SECTION" ? "Section" : r.depth ? "Subtask" : "Task"} aria-hidden />}
                       {isEdit ? (
                         <input ref={input} className="tg-input" value={edit.text} role={shown ? "combobox" : undefined} aria-expanded={shown ? true : undefined}
                           placeholder={DATE_COLS.includes(c.key) ? "DDMM" : shown ? "Type to search…" : undefined}
@@ -846,7 +853,7 @@ export function TaskGrid(p: Props) {
       <p className="small muted tg-help">
         Type in the blank rows at the bottom to add tasks · Owner, MS and Status are pick lists: type to filter, ↑/↓ and Enter to choose · Changes save on their own ·
         Enter edit/next · Shift+Enter open task · Tab next cell · Shift+arrows select · Ctrl/Cmd+C/V copy and paste with Excel · Drag the corner square or Ctrl/Cmd+D to fill down ·
-        Delete clears · Click row numbers (Shift+click for several) then Delete, or Shift+Delete, to delete rows · Right-click for dependencies and links · Ctrl/Cmd+Enter new row · Alt+Shift+→/← indent · Dates: DDMM.
+        Delete clears · Click or drag over row numbers (Shift+click for more) then Delete, or Shift+Delete, to delete rows · Right-click for dependencies and links · Ctrl/Cmd+Enter new row · ⇥/⇤ or Alt+Shift+→/← indent: Section ⇄ Task ⇄ Subtask · Dates: DDMM.
       </p>
     </div>
   );
