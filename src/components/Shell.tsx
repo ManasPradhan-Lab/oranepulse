@@ -15,6 +15,7 @@ import { SideToggle } from "./ShellPrefs";
 import { SIDE_COOKIE, THEME_COOKIE } from "@/lib/prefs";
 import { StatusBar } from "./StatusBar";
 import { SortableTables } from "./SortableTables";
+import { UnsavedGuard } from "./UnsavedGuard";
 import { canExportLists } from "@/lib/listExport";
 import { APP_VERSION } from "@/lib/version";
 import { ProgramSwitcher } from "./ProgramSwitcher";
@@ -74,6 +75,7 @@ export async function Shell({ user, children }: { user: CurrentUser; children: R
       <StatusBar version={APP_VERSION} theme={theme} />
       <AskPulse />
       <SortableTables canExport={canExportLists(user)} />
+      <UnsavedGuard />
     </div>
   );
 }

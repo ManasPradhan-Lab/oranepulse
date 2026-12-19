@@ -5,6 +5,7 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTransition } from "react";
 import { PROGRAM_COOKIE } from "@/lib/prefs";
+import { confirmLeave } from "@/lib/unsaved";
 
 type P = { code: string; number: number; name: string; closed: boolean };
 const YEAR = 60 * 60 * 24 * 365;
@@ -17,6 +18,7 @@ export function ProgramSwitcher({ programs, current }: { programs: P[]; current:
   const params = useSearchParams();
   const [pending, start] = useTransition();
   const change = (code: string) => {
+    if (!confirmLeave()) return; // unsaved edits on this page: ask first (React puts the old program back)
     document.cookie = code
       ? `${PROGRAM_COOKIE}=${encodeURIComponent(code)}; path=/; max-age=${YEAR}; samesite=lax`
       : `${PROGRAM_COOKIE}=; path=/; max-age=0; samesite=lax`;
