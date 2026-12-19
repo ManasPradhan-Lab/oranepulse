@@ -177,3 +177,54 @@ export async function saveCustomFields(form: FormData) {
   revalidatePath(`/programs/${program.code}/grid`);
   back(`saved=${changes.length}`);
 }
+
+// ---------------------------------------------------------------- program details (rename)
+const Details = z.object({
+  name: z.string().trim().min(2, "Enter a program name.").max(120),
+  newCode: z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9-]{1,19}$/, "Code: 2-20 letters, digits or dashes, e.g. EEP or FMCG-S4."),
+  portfolioId: z.string().min(1, "Choose a portfolio."),
+  customer: z.string().trim().max(120).optional(),
+  start: z.string().optional(),
+  end: z.string().optional(),
+  currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Currency: 3 letters, e.g. INR or USD."),
+});
+
+/** Rename a program and edit its basics. The project number and every reference (2001-TSK-0042) stay the same;
+ *  only the short code in links changes, so old bookmarks to /programs/OLD stop working. */
+export async function saveProgramDetails(form: FormData) {
+  const code = String(form.get("program") ?? "");
+  const { user, program } = await managedProgram(code);
+  const page = form.get("from") === "setup" ? "setup" : "settings";
+  const back = (q: string): never => redirect(`/programs/${encodeURIComponent(program.code)}/${page}?${q}`);
+  const r = Details.safeParse(Object.fromEntries(form.entries()));
+  if (!r.success) return back(`e=${encodeURIComponent(r.error.issues[0].message)}`);
+  const v = r.data;
+  const start = v.start ? parseDateInput(v.start) : null;
+  const end = v.end ? parseDateInput(v.end) : null;
+  if (v.start && !start) return back(`e=${encodeURIComponent("Start date not understood. Try DDMM, e.g. 0104.")}`);
+  if (v.end && !end) return back(`e=${encodeURIComponent("End date not understood. Try DDMM, e.g. 3112.")}`);
+  if (start && end && end < start) return back(`e=${encodeURIComponent("End date is before the start date.")}`);
+  if (v.newCode !== program.code && (await db.program.findUnique({ where: { code: v.newCode } }))) return back(`e=${encodeURIComponent(`Code ${v.newCode} is already used by another program.`)}`);
+  let customerId: string | null = null;
+  if (v.customer) {
+    const c = await db.customer.findFirst({ where: { name: { equals: v.customer, mode: "insensitive" } } });
+    customerId = c?.id ?? (await db.customer.create({ data: { id: `cust-${program.number}-${Date.now().toString(36)}`, name: v.customer } })).id;
+  }
+  const oldCustomer = program.customerId ? (await db.customer.findUnique({ where: { id: program.customerId } }))?.name ?? "" : "";
+  const day = (d: Date | null) => (d ? formatDate(d) : "blank");
+  const diffs = [
+    v.name !== program.name && `name "${program.name}" → "${v.name}"`,
+    v.newCode !== program.code && `code ${program.code} → ${v.newCode}`,
+    v.portfolioId !== program.portfolioId && `portfolio changed`,
+    (v.customer ?? "") !== oldCustomer && `customer "${oldCustomer || "none"}" → "${v.customer || "none"}"`,
+    +(program.start ?? 0) !== +(start ?? 0) && `start ${day(program.start)} → ${day(start)}`,
+    +(program.end ?? 0) !== +(end ?? 0) && `end ${day(program.end)} → ${day(end)}`,
+    v.currency !== program.currency && `currency ${program.currency} → ${v.currency}`,
+  ].filter(Boolean) as string[];
+  if (!diffs.length) return back("saved=0");
+  await db.program.update({ where: { id: program.id }, data: { name: v.name, code: v.newCode, portfolioId: v.portfolioId, customerId, start, end, currency: v.currency } });
+  await audit("PROGRAM_UPDATED", { userId: user.id, entity: "Program", entityId: program.id, programId: program.id, ref: String(program.number), summary: `changed program ${program.number}: ${diffs.join(", ")}` });
+  revalidatePath("/programs");
+  revalidatePath(`/programs/${v.newCode}`);
+  redirect(`/programs/${encodeURIComponent(v.newCode)}/${page}?${page === "setup" ? "renamed=1" : `saved=${diffs.length}`}`);
+}

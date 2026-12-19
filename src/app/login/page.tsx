@@ -2,7 +2,9 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { EMAIL_COOKIE, rememberDays } from "@/lib/session";
 import { AuthCard } from "@/components/AuthCard";
-import { signIn, sendCode, signInWithCode } from "./actions";
+import { signIn, sendCode, signInWithCode, testSignIn } from "./actions";
+import { db } from "@/lib/db";
+import { ROLE_LABEL } from "@/lib/permissions";
 
 export const metadata = { title: "Sign In · Orane Pulse" };
 
@@ -20,6 +22,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const saved = (await cookies()).get(EMAIL_COOKIE)?.value ?? "";
   const email = sp.email ?? saved;
   const days = rememberDays();
+  // Test logins (AUTH_TEST_LOGINS=true, local testing only): every active user in a list, signs in without a password.
+  const testUsers = process.env.AUTH_TEST_LOGINS === "true"
+    ? await db.user.findMany({ where: { active: true }, select: { id: true, name: true, email: true, orgRole: true }, orderBy: [{ orgRole: "asc" }, { name: "asc" }] })
+    : [];
   const remember = days > 0 && (
     <label className="check"><input type="checkbox" name="remember" defaultChecked={!!saved} /> Remember me on this device for {days} days</label>
   );
@@ -29,6 +35,18 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   );
   return (
     <AuthCard title="Sign In to Delivery Hub">
+      {testUsers.length > 0 && (
+        <form action={testSignIn} className="test-login">
+          <label>Test Login (no password)
+            <select name="userId" required defaultValue="">
+              <option value="" disabled>Pick a user…</option>
+              {testUsers.map((u) => <option key={u.id} value={u.id}>{ROLE_LABEL[u.orgRole]} · {u.name} · {u.email}</option>)}
+            </select>
+          </label>
+          <button className="btn primary" type="submit">Sign In As This User</button>
+          <p className="small muted">Testing only. Turn off before hosting (AUTH_TEST_LOGINS).</p>
+        </form>
+      )}
       <div className="tabs">{tab("password", "Password")}{tab("code", "Email Code")}</div>
       {e && <p className="err">{ERR[e] ?? ERR.bad}</p>}
       {!code && (

@@ -6,7 +6,8 @@ import { canManageProgram, roleIn } from "@/lib/permissions";
 import { allSettings } from "@/lib/settings";
 import { formatDate } from "@/lib/dates";
 import { SubmitButton } from "@/components/SubmitButton";
-import { closeProgram, saveSettings } from "@/server/programs/actions";
+import { closeProgram, saveProgramDetails, saveSettings } from "@/server/programs/actions";
+import { DateInput } from "@/components/DateInput";
 
 export const metadata = { title: "Program Settings · Orane Pulse" };
 
@@ -20,6 +21,11 @@ export default async function ProgramSettings({ params, searchParams }: { params
   if (!role || !canManageProgram(role)) redirect(`/programs/${p.code}`);
   const settings = await allSettings(p.id);
   const modules = [...new Set(settings.map((s) => s.def.module))];
+  const [portfolios, customers, customer] = await Promise.all([
+    db.portfolio.findMany({ orderBy: { name: "asc" } }),
+    db.customer.findMany({ orderBy: { name: "asc" }, select: { name: true } }),
+    p.customerId ? db.customer.findUnique({ where: { id: p.customerId }, select: { name: true } }) : null,
+  ]);
   return (
     <>
       <div className="crumbs"><Link href="/programs">Programs</Link> / <Link href={`/programs/${p.code}`}>{p.code}</Link> / Settings</div>
@@ -28,6 +34,22 @@ export default async function ProgramSettings({ params, searchParams }: { params
       {e && <p className="notice err">{e.slice(0, 200)}</p>}
       {saved && <p className="notice ok">{saved === "0" ? "No changes." : `Saved ${saved} change${saved === "1" ? "" : "s"}.`}</p>}
       {closed && <p className="notice ok">Program closed. {closed} Project Log entries were removed; the program&apos;s data is kept.</p>}
+      <form action={saveProgramDetails} className="widget" id="details">
+        <h3>Program Details</h3>
+        <input type="hidden" name="program" value={p.code} />
+        <div className="form-grid">
+          <label><span>Program Name</span><input name="name" required defaultValue={p.name} maxLength={120} /></label>
+          <label><span>Short Code</span><input name="newCode" required defaultValue={p.code} maxLength={20} />
+            <small className="muted">Used in links. The project number {p.number} and all references (e.g. {p.number}-TSK-0001) never change.</small></label>
+          <label><span>Portfolio</span><select name="portfolioId" defaultValue={p.portfolioId}>{portfolios.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+          <label><span>Customer</span><input name="customer" list="customers" defaultValue={customer?.name ?? ""} placeholder="Type a name or pick one" /></label>
+          <datalist id="customers">{customers.map((c) => <option key={c.name} value={c.name} />)}</datalist>
+          <label><span>Currency</span><input name="currency" defaultValue={p.currency} maxLength={3} /></label>
+          <DateInput name="start" label="Start " defaultValue={p.start?.toISOString()} />
+          <DateInput name="end" label="End " defaultValue={p.end?.toISOString()} />
+        </div>
+        <SubmitButton>Save Details</SubmitButton>
+      </form>
       <form action={saveSettings}>
         <input type="hidden" name="program" value={p.code} />
         {modules.map((m) => (
