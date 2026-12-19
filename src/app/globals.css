@@ -1122,6 +1122,16 @@ html[data-theme="paper"] .tp-bar { background: var(--bg); }
 .req-nofrd > summary .n { margin-left: auto; text-transform: none; }
 .req-nofrd a.req-tree-row { display: flex; padding: 4px 8px; border-left: 0; } .req-nofrd a.req-tree-row:hover span { color: var(--link); }
 
+/* Program tab row: More ▾ for Deliverables, Scope, Documents, Settings (Manas 19 Dec) */
+.tab-more { position: relative; }
+.tab-more > summary { list-style: none; cursor: pointer; padding: 6px 0; color: var(--text2); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.phead .tab-more > summary { padding: 7px 0; }
+.tab-more > summary::-webkit-details-marker { display: none; }
+.tab-more.on > summary { color: var(--link); border-color: var(--link); font-weight: 600; }
+.tab-more-menu { position: absolute; left: 0; top: calc(100% + 2px); z-index: 30; min-width: 170px; background: var(--surface); border: 1px solid var(--border); border-radius: 3px; box-shadow: 0 8px 24px rgba(9,30,66,.15); padding: 4px 0; display: flex; flex-direction: column; }
+.tabs .tab-more-menu a { padding: 6px 14px; border: 0; margin: 0; color: var(--text); }
+.tabs .tab-more-menu a:hover { background: var(--hover, rgba(9,30,66,.06)); }
+.tabs .tab-more-menu a.on { color: var(--link); font-weight: 600; }
 /* Requirements as one grid (Manas 19 Dec): the FRD list folds away, Gap and FRD panes slide over the grid. */
 .req-lib.no-tree { grid-template-columns: minmax(0, 1fr); }
 .req-lib.no-tree.with-pane:not(.grid-mode) { grid-template-columns: minmax(0, 1fr) minmax(400px, 38%); }

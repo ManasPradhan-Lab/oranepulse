@@ -19,7 +19,7 @@ export async function settingsOf(programId: string): Promise<DeliverySettings> {
 export type Section = "requirements" | "dependencies" | "risks" | "decisions" | "deliverables" | "scope" | "documents" | "settings";
 
 export const SECTION_LABEL: Record<Section, string> = {
-  requirements: "Requirements", dependencies: "Dependencies", risks: "Risks", decisions: "Open Items and Decisions",
+  requirements: "Requirements", dependencies: "Dependencies", risks: "Risks", decisions: "Decisions",
   deliverables: "Deliverables", scope: "Scope", documents: "Documents", settings: "Settings",
 };
 

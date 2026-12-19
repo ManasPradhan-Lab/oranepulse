@@ -20,7 +20,7 @@ export default async function DecisionPage({ params, searchParams }: { params: P
   return (
     <>
       <ProgramTabs program={program} may={may} on="decisions" />
-      <div className="crumbs"><Link href={`/programs/${program.code}/decisions`}>Open Items and Decisions</Link> › {o.ref ?? "Item"}</div>
+      <div className="crumbs"><Link href={`/programs/${program.code}/decisions`}>Decisions</Link> › {o.ref ?? "Item"}</div>
       <h1>{o.ref ?? "Item"} <span className="loz">{o.kind === "DECISION" ? "Decision" : "Open Item"}</span> <Pill s={o.status} /></h1>
       <p style={{ margin: "4px 0" }}>{o.title}</p>
       <Flash e={sp.e} ok={sp.ok} />

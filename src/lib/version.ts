@@ -7,6 +7,7 @@ export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
     changes: [
+      "Program tab row (Manas): a Tasks tab (the Plan Grid) right after Requirements, and Deliverables, Scope, Documents and Settings moved under a More ▾ menu; on those pages the menu shows the page name. The Open Items and Decisions tab is now called Decisions (the page still holds both).",
       "Requirements top strip (Manas): the left FRD panel is now a Module dropdown at the top (All Gaps, Global / General, then every module of the program, with its FRD and Gap count; a module without an FRD offers to create it), next to Stage, a live search and the totals. The search filters the List as you type across every Gap field, and in Grid Entry it filters the grid and highlights the matching cells.",
       "Grid column options (Manas): drag a column header's edge to resize it (double-click for its default), Word Wrap, and Reset to Default, in the toolbar of the Gap grid and the Plan Grid. Kept per user in the browser.",
       "Gap grid shows each Gap's Stage, Solution IDs and Tasks, with ↗ to open the Gap pane over the grid; FRD Details opens the FRD there. People who can't edit Gaps see the grid read-only.",
