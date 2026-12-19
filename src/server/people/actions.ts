@@ -12,6 +12,7 @@ import {
   utcDate, workingDays, addDaysIso, type AttCode,
 } from "@/lib/people";
 import { asPerson, loadViewer, todayIso } from "./context";
+import { getOptions } from "@/server/masters/options";
 import { getSetting, setSetting, settingDef, type SettingKey } from "@/lib/settings";
 
 const iso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -172,16 +173,22 @@ export async function setAllocation(form: FormData) {
   const programId = String(form.get("programId"));
   const moduleId = String(form.get("moduleId") || "") || null;
   const pct = Number(form.get("pct"));
+  const hasRole = form.has("projectRole");
+  const projectRole = String(form.get("projectRole") ?? "").trim() || null;
   if (!mayStaffProgram(user, programId)) toTab(resourceId, "allocation", "e=" + encodeURIComponent("You can allocate only in your programs."));
   const cur = await db.allocation.findMany({ where: { resourceId } });
   const err = allocationError(cur, programId, pct);
   if (err) toTab(resourceId, "allocation", "e=" + encodeURIComponent(err));
   const p = await db.program.findUnique({ where: { id: programId } });
   if (moduleId && !(await db.module.findFirst({ where: { id: moduleId, stream: { programId } } }))) toTab(resourceId, "allocation", "e=" + encodeURIComponent("That module is not in this program."));
-  await db.allocation.upsert({ where: { resourceId_programId: { resourceId, programId } }, update: { pct, moduleId }, create: { resourceId, programId, pct, moduleId } });
+  const old = cur.find((a) => a.programId === programId);
+  if (projectRole && projectRole !== old?.projectRole && !(await getOptions("projectRole")).includes(projectRole)) toTab(resourceId, "allocation", "e=" + encodeURIComponent("Pick a Project Role from the list (Admin › Masters › Project Roles)."));
+  const roleData = hasRole ? { projectRole } : {};
+  await db.allocation.upsert({ where: { resourceId_programId: { resourceId, programId } }, update: { pct, moduleId, ...roleData }, create: { resourceId, programId, pct, moduleId, ...roleData } });
   await db.resource.update({ where: { id: resourceId }, data: { status: "ACTIVE", benchFrom: null } }).catch(() => null);
-  await slog(resourceId, `Allocated ${pct}% to ${p?.code}`, user.id);
-  await audit("ALLOCATION_SET", { userId: user.id, entity: "Resource", entityId: resourceId, programId, detail: { programId, pct, moduleId }, summary: `allocated ${(await db.resource.findUnique({ where: { id: resourceId } }))?.name ?? resourceId} ${pct}% to ${p?.code}` });
+  const roleTxt = hasRole && projectRole !== (old?.projectRole ?? null) ? ` as ${projectRole ?? "no Project Role"}` : "";
+  await slog(resourceId, `Allocated ${pct}% to ${p?.code}${roleTxt}`, user.id);
+  await audit("ALLOCATION_SET", { userId: user.id, entity: "Resource", entityId: resourceId, programId, detail: { programId, pct, moduleId, projectRole }, summary: `allocated ${(await db.resource.findUnique({ where: { id: resourceId } }))?.name ?? resourceId} ${pct}% to ${p?.code}${roleTxt}` });
   toTab(resourceId, "allocation", "ok=" + encodeURIComponent("Allocation saved."));
 }
 

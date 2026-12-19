@@ -460,6 +460,7 @@ model Allocation {
   programId  String
   pct        Float    @default(100) // sum per resource must stay <= 100
   moduleId   String? // People module (M4), additive: the module the person works in (team views, register filters)
+  projectRole String? // role played on this program (Masters "projectRole"), separate from Designation and from the access role
   resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
   program    Program  @relation(fields: [programId], references: [id], onDelete: Cascade)
   module     Module?  @relation(fields: [moduleId], references: [id], onDelete: SetNull)

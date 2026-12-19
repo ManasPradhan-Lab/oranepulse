@@ -100,11 +100,11 @@ async function Bench({ money }: { money: boolean }) {
       <section className="widget">
         <header>On Bench <span className="muted">({s.bench.length})</span></header>
         <table>
-          <thead><tr><th>Person</th><th>Designation</th><th>Since</th><th>Reason</th>{money && <th>Monthly Cost</th>}<th>Fill a Request</th></tr></thead>
+          <thead><tr><th>Person</th><th>Email</th><th>Designation</th><th>Since</th><th>Reason</th>{money && <th>Monthly Cost</th>}<th>Fill a Request</th></tr></thead>
           <tbody>
             {s.bench.map((p) => (
               <tr key={p.id}>
-                <td><Link href={`/resources/${encodeURIComponent(p.id)}`}>{p.name}</Link></td><td>{p.designation}</td><td>{formatDate(p.benchFrom)}</td><td className="small">{p.statusNote}</td>
+                <td><Link href={`/resources/${encodeURIComponent(p.id)}`}>{p.name}</Link></td><td className="small">{p.email ?? ""}</td><td>{p.designation}</td><td>{formatDate(p.benchFrom)}</td><td className="small">{p.statusNote}</td>
                 {money && <td>{p.compAmount ? Math.round(monthlyCost(p.compType, Number(p.compAmount))).toLocaleString("en-IN") : ""}</td>}
                 <td>{open.length > 0 && (
                   <form action={fillFromBench} className="form-row">

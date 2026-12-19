@@ -335,7 +335,7 @@ export default async function Setup({ params, searchParams }: { params: Promise<
     const [resources, loose, allocs] = await Promise.all([
       db.resource.findMany({ where: { status: { not: "EXITED" } }, orderBy: { name: "asc" }, select: { id: true, name: true, email: true, phone: true, designation: true, userId: true, user: { select: { email: true, active: true } }, allocations: { select: { programId: true, pct: true } } } }),
       db.user.findMany({ where: { active: true, resource: null }, orderBy: { name: "asc" }, select: { id: true, name: true, email: true, title: true } }),
-      db.allocation.findMany({ where: { programId: p.id }, select: { pct: true, resource: { select: { userId: true, phone: true } } } }),
+      db.allocation.findMany({ where: { programId: p.id }, select: { pct: true, projectRole: true, resource: { select: { userId: true, phone: true } } } }),
     ]);
     const people: TeamPerson[] = [
       ...resources.filter((r) => !(r.userId && memberIds.has(r.userId)) && r.user?.active !== false).map((r) => ({
@@ -351,13 +351,13 @@ export default async function Setup({ params, searchParams }: { params: Promise<
       const al = allocOf.get(m.userId);
       return {
         userId: m.userId, name: m.user.name, email: m.user.email, phone: al?.resource.phone ?? resources.find((r) => r.userId === m.userId)?.phone ?? "",
-        role: m.role, roleLabel: ROLE_LABEL[m.role], pct: al ? String(al.pct) : "", hasResource: hasRes.has(m.userId),
+        role: m.role, roleLabel: ROLE_LABEL[m.role], pct: al ? String(al.pct) : "", projectRole: al?.projectRole ?? "", hasResource: hasRes.has(m.userId),
         canRole: m.userId !== user.id && canGrant(granter, m.role, side), canRemove: m.userId !== user.id && grantable.includes(m.role), you: m.userId === user.id,
       };
     });
     body = (
       <>
-        <TeamGrid program={p.code} mode={mode} members={team} people={people} roles={grantable.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} />
+        <TeamGrid program={p.code} mode={mode} members={team} people={people} roles={grantable.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} projectRoles={await getOptions("projectRole")} />
       </>
     );
   } else if (cur === "roles") {

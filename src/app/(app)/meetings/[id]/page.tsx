@@ -34,7 +34,8 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
   const modulesAll = program?.streams.flatMap((s) => s.modules) ?? [];
   const modules = modulesAll.filter((x, i) => modulesAll.findIndex((y) => y.code === x.code) === i);
   const people = await inviteCandidates(m.programId);
-  const byId = new Map((await db.user.findMany({ where: { id: { in: [...m.attendees.map((a) => a.userId), ...m.actions.map((a) => a.ownerId ?? "")] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+  const byId = new Map((await db.user.findMany({ where: { id: { in: [...m.attendees.map((a) => a.userId), ...m.actions.map((a) => a.ownerId ?? "")] } }, select: { id: true, name: true, email: true } })).map((u) => [u.id, u.name]));
+  const mailOf = new Map((await db.user.findMany({ where: { id: { in: m.attendees.map((a) => a.userId) } }, select: { id: true, email: true } })).map((u) => [u.id, u.email]));
   const tasks = new Map((await db.task.findMany({ where: { id: { in: m.actions.map((a) => a.taskId ?? "") } }, select: { id: true, ref: true, status: true } })).map((t) => [t.id, t]));
   const canTask = !!m.programId && !!rights.role && canEdit(rights.role, "PLAN");
   const rail = await railData(user, { day: sp.day ?? m.start.toISOString().slice(0, 10), p: sp.p, q: sp.q });
@@ -88,7 +89,7 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
                 <input type="hidden" name="id" value={m.id} />
                 <table><thead><tr><th>Person</th><th>Invite</th><th>Present</th><th>Remove</th></tr></thead><tbody>
                   {m.attendees.map((a) => (
-                    <tr key={a.userId}><td>{byId.get(a.userId) ?? "Former User"}</td>
+                    <tr key={a.userId}><td>{byId.get(a.userId) ?? "Former User"}<div className="small muted">{mailOf.get(a.userId)}</div></td>
                       <td><OptionalToggle meetingId={m.id} userId={a.userId} optional={a.optional} /></td>
                       <td><input type="checkbox" name="present" value={a.userId} defaultChecked={a.present} aria-label="Present" /></td>
                       <td><input type="checkbox" name="remove" value={a.userId} aria-label="Remove" /></td></tr>

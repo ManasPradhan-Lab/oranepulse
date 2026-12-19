@@ -3,8 +3,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import type { CurrentUser } from "@/lib/auth";
 import {
-  canChangeAttendance, cellCode, isAttCode, mainProgram, monthDays, totals, weekday, isWeekend, SELF_CODES, type CellCode, type Viewer,
-} from "@/lib/people";
+  canChangeAttendance, cellCode, isAttCode, mainProgram, monthDays, totals, weekday, isWeekend, SELF_CODES, type CellCode, type Viewer, emailOf } from "@/lib/people";
 import { asPerson, filterOptions, loadViewer, scopedPeople, settingsFor, todayIso, type PeopleFilter } from "./context";
 
 const WD = ["S", "M", "T", "W", "T", "F", "S"];
@@ -48,7 +47,7 @@ export async function buildRegister(user: CurrentUser, month: string | undefined
     const t = totals(cells.map((c) => c.code));
     const sub = [p.designation, ...p.allocations.map((a) => `${a.program.code}${a.module ? " " + a.module.code : ""}`), p.status !== "ACTIVE" ? p.status.replace("_", " ").toLowerCase() : ""].filter(Boolean).join(" · ");
     return {
-      id: p.id, name: p.name, sub, href: `/resources/${encodeURIComponent(p.id)}`, cells,
+      id: p.id, name: p.name, email: emailOf(p), sub, href: `/resources/${encodeURIComponent(p.id)}`, cells,
       edit: isoDays.map((d) => (holiday.has(d) || (isWeekend(d) && !mark.has(`${p.id}|${d}`)) ? "" : mgr ? "ALL" : own && d === today ? "SELF" : "")) as ("ALL" | "SELF" | "")[],
       t: { WFO: t.WFO, WFH: t.WFH, CS: t.CS, L: t.L, HL: t.HL, A: t.absent },
     };
@@ -63,7 +62,7 @@ export async function buildRegister(user: CurrentUser, month: string | undefined
 
 /** Register as rows for CSV / clipboard (codes per day, then totals). */
 export function registerTable(r: Awaited<ReturnType<typeof buildRegister>>) {
-  const head = ["Staff", "Details", ...r.days.map((d) => `${d.d} ${d.wd}`), "WFO", "WFH", "CS", "L", "HL", "A"];
-  const body = r.rows.map((x) => [x.name, x.sub, ...x.cells.map((c) => (c.code === "NM" ? "A" : c.code === "NO" ? "WFO" : c.code)), x.t.WFO, x.t.WFH, x.t.CS, x.t.L, x.t.HL, x.t.A]);
+  const head = ["Staff", "Email", "Details", ...r.days.map((d) => `${d.d} ${d.wd}`), "WFO", "WFH", "CS", "L", "HL", "A"];
+  const body = r.rows.map((x) => [x.name, x.email, x.sub, ...x.cells.map((c) => (c.code === "NM" ? "A" : c.code === "NO" ? "WFO" : c.code)), x.t.WFO, x.t.WFH, x.t.CS, x.t.L, x.t.HL, x.t.A]);
   return [head, ...body];
 }

@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { formatDate } from "@/lib/dates";
 import { isCustomer } from "@/lib/permissions";
-import { canChangeAttendance, canDecideLeave, canRecommendLeave, utcDate } from "@/lib/people";
+import { canChangeAttendance, canDecideLeave, canRecommendLeave, emailOf, utcDate } from "@/lib/people";
 import { asPerson, loadViewer, scopedPeople, settingsFor, todayIso } from "@/server/people/context";
 import { buildRegister, registerTable } from "@/server/people/register";
 import { decideLeave, requestLeave, savePeopleSettings } from "@/server/people/actions";
@@ -162,7 +162,7 @@ async function Requests() {
       <section className="widget">
         <header>Requests <span className="muted">({reqs.length})</span></header>
         <table>
-          <thead><tr><th>Person</th><th>Type</th><th>Dates</th><th>Reason</th><th>Status</th><th /></tr></thead>
+          <thead><tr><th>Person</th><th>Email</th><th>Type</th><th>Dates</th><th>Reason</th><th>Status</th><th /></tr></thead>
           <tbody>
             {reqs.map((r) => {
               const p = asPerson(r.resource);
@@ -172,6 +172,7 @@ async function Requests() {
               return (
                 <tr key={r.id}>
                   <td><Link href={`/resources/${encodeURIComponent(r.resourceId)}`}>{r.resource.name}</Link></td>
+                  <td className="small">{emailOf(people.find((p) => p.id === r.resourceId) ?? r.resource)}</td>
                   <td>{r.type === "WFH" ? "WFH" : `${LT[r.leaveType ?? ""] ?? ""} Leave`}{r.halfDay ? " (Half Day)" : ""}{r.cover && <><br /><span className="muted small">Cover: {r.cover.name}</span></>}</td>
                   <td>{formatDate(r.from)}{r.to.getTime() !== r.from.getTime() && <> to {formatDate(r.to)}</>}</td>
                   <td className="small">{r.reason}</td>
@@ -195,7 +196,7 @@ async function Requests() {
                 </tr>
               );
             })}
-            {!reqs.length && <tr><td colSpan={6} className="muted">No requests.</td></tr>}
+            {!reqs.length && <tr><td colSpan={7} className="muted">No requests.</td></tr>}
           </tbody>
         </table>
       </section>

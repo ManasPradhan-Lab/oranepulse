@@ -752,3 +752,4 @@ a.btn.mp-status { display: inline-flex; }
 }
 .login-card .links.links-center { justify-content: center; gap: 6px; }
 @media (min-width: 901px) { .auth-split .login-card .brand { display: none; } }
+.arn small.arn-mail { color: var(--text2); }
