@@ -30,7 +30,7 @@ export async function decideAccess(form: FormData) {
     if (existing && isCustomer(existing.orgRole) !== isCustomer(role)) throw new Error("This email belongs to the other side (customer vs Orane).");
     await db.$transaction(async (tx) => {
       const u = existing ?? (await tx.user.create({
-        data: { email: req.email, name: req.name, orgRole: role, customerId: isCustomer(role) ? req.program!.customerId : null },
+        data: { active: true, email: req.email, name: req.name, orgRole: role, customerId: isCustomer(role) ? req.program!.customerId : null },
       }));
       await tx.membership.upsert({
         where: { userId_programId: { userId: u.id, programId: req.program!.id } },
@@ -43,7 +43,7 @@ export async function decideAccess(form: FormData) {
     await sendMail({
       to: req.email,
       subject: `Orane Pulse access approved: ${req.program.code}`,
-      text: `You now have access to ${req.program.name} as ${ROLE_LABEL[role]}.\nSign in with your work email; choose "Email Code" the first time and then set a password with "Forgot Password?".`,
+      text: `You now have access to ${req.program.name} as ${ROLE_LABEL[role]}.\nSign in with your work email; click "Send OTP" and type the 6-digit code. A password is optional; set one any time with "Forgot Password?".`,
     });
   } else {
     const n = await db.accessRequest.updateMany({ where: { id, status: "PENDING" }, data: { status: decision, decidedById: user.id, decidedAt: new Date(), comment } });

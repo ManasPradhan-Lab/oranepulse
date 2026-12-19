@@ -58,7 +58,7 @@ function AddUserDialog({ lists, org: initialOrg, onClose }: { lists: Lists; org?
           <select value={f.program ?? ""} onChange={(e) => set("program", e.target.value)}><option value="">None for now</option>{programs.map((p) => <option key={p.code} value={p.code}>{p.label}</option>)}</select>
           <label>Program Role</label>
           <select value={f.programRole ?? ""} onChange={(e) => set("programRole", e.target.value)} disabled={!f.program}><option value="">Same as Org Role</option>{roles.map((r) => <option key={r.value} value={r.label}>{r.label}</option>)}</select>
-          <span /><p className="muted small" style={{ margin: 0 }}>They sign in with &quot;Email Code&quot; the first time, or you give a password in Resource Contacts.</p>
+          <span /><p className="muted small" style={{ margin: 0 }}>New users are active at once and sign in with &quot;Send OTP&quot;. A password is optional (Resource Contacts).</p>
         </form>
         {err && <p className="err">{err}</p>}
         <div className="form-row"><span className="grow" />

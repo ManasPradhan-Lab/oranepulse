@@ -83,7 +83,7 @@ export async function setPassword(input: { key: string; password: string; role?:
     const role = ALL_ROLES.find((r) => r === v.role) as Role | undefined;
     if (!role || isCustomer(role)) return { ok: false, message: "Pick the Org Role for the new account." };
     user = await db.$transaction(async (tx) => {
-      const u = await tx.user.create({ data: { name: res!.name, email, orgRole: role, title: res!.designation || null, passwordHash: hash } });
+      const u = await tx.user.create({ data: { active: true, name: res!.name, email, orgRole: role, title: res!.designation || null, passwordHash: hash } });
       await tx.resource.update({ where: { id: res!.id }, data: { userId: u.id } });
       return u;
     });
@@ -99,7 +99,7 @@ export async function setPassword(input: { key: string; password: string; role?:
       to: user.email,
       subject: created ? "Your Orane Pulse account is ready" : "Your Orane Pulse password was changed",
       text: created
-        ? `Hello ${user.name},\n\nAn administrator made an Orane Pulse account for you. Sign in with ${user.email}; the administrator will give you the password. You can change it any time with "Forgot Password?" on the sign-in page.`
+        ? `Hello ${user.name},\n\nAn administrator made an Orane Pulse account for you. Sign in with ${user.email}: use the password the administrator gives you, or click "Send OTP" for an emailed code. You can change it any time with "Forgot Password?" on the sign-in page.`
         : `Hello ${user.name},\n\nAn administrator set a new password for your Orane Pulse account, and you were signed out on your devices. Ask the administrator for it, or set your own with "Forgot Password?" on the sign-in page.\nIf you did not expect this, tell your administrator.`,
     }).catch((e) => console.error("[contacts] mail failed", e));
   }
