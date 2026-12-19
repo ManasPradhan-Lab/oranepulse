@@ -18,7 +18,7 @@ export async function GET(req: Request) {
   return new NextResponse(new Uint8Array(out.buffer), {
     headers: {
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": `attachment; filename="Orane-Pulse-${out.number}-Whole-Programme-${stamp}.xlsx"`,
+      "Content-Disposition": `attachment; filename="Orane-Pulse-${out.number}-Plan-${stamp}.xlsx"`,
       "Cache-Control": "no-store",
     },
   });

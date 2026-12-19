@@ -28,7 +28,8 @@ export async function uploadImport(form: FormData) {
   const { user, program } = await programFor(code);
   const kind = form.get("kind") === "TASK_TEMPLATE" ? "TASK_TEMPLATE" : "EEP_WORKBOOK";
   const r = await startImport(program, user.id, form.get("file"), kind);
-  if ("error" in r) redirect(`/programs/${encodeURIComponent(code)}/import?e=${encodeURIComponent(r.error)}`);
+  const from = form.get("from") === "update" ? "update" : "import";
+  if ("error" in r) redirect(`/programs/${encodeURIComponent(code)}/${from}?e=${encodeURIComponent(r.error)}`);
   redirect(`/programs/${encodeURIComponent(code)}/import/${(r as { jobId: string }).jobId}`);
 }
 
@@ -37,6 +38,8 @@ export async function commitImport(form: FormData) {
   const job = await db.importJob.findUnique({ where: { id }, include: { program: true } });
   if (!job?.program) throw new Error("Import not found");
   const { user, program } = await programFor(job.program.code);
+  // Validation errors stop the save: the file has to be fixed and uploaded again.
+  if ((job.parsed as unknown as ParsedProgram).problems?.some((x) => x.level === "error")) redirect(`/programs/${encodeURIComponent(program.code)}/import/${id}`);
   // Only one confirm wins (double click, two tabs).
   const claimed = await db.importJob.updateMany({ where: { id, status: "PREVIEW" }, data: { status: "RUNNING" } });
   if (claimed.count !== 1) redirect(`/programs/${encodeURIComponent(program.code)}/import/${id}`);

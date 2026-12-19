@@ -10,6 +10,8 @@ import { treeOrder } from "@/lib/grid";
 import { EXPORT_COLUMNS, MASTER_SHEETS, TEMPLATE_COLUMNS, styleHeader } from "./taskTemplate";
 import { masterRows } from "./masterSheets";
 import { addProgramSheet, setupValues } from "./masterSheetDefs";
+import { addDropdowns, colLetter } from "./dropdowns";
+import { ROLE_LABEL } from "@/lib/permissions";
 
 const STATUS_TEXT: Record<string, string> = { NOT_STARTED: "Not Started", IN_PROGRESS: "In Progress", ON_HOLD: "On Hold", COMPLETE: "Complete" };
 const ID_FILL: ExcelJS.Fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEDEFF2" } };
@@ -83,6 +85,26 @@ export async function buildProgramExport(programId: string, opts: { money: boole
   sheet("Resources", resCols, M.Resources.map((r) => resCols.map((h) => (r as Record<string, unknown>)[h] ?? null)), []);
   sheet("Custom Fields", ["Slot", "Label", "Type"], fields.map((f) => [f.slot, f.label, f.type]), [1, 2, 3]);
 
+  // ------------------------------------------------------------ dropdowns (hidden Lists sheet)
+  const people = await db.user.findMany({ where: { active: true, OR: [{ memberships: { some: { programId } } }, { tasksOwned: { some: { module: { stream: { programId } } } } }] }, select: { name: true }, orderBy: { name: "asc" } });
+  const allocated = M.Resources.map((r) => String(r["Name *"] ?? ""));
+  addDropdowns(wb, {
+    Streams: streams.map((s) => s.name),
+    "Module Codes": streams.flatMap((s) => s.modules.map((m) => m.code)),
+    "Module Names": streams.flatMap((s) => s.modules.map((m) => m.name)),
+    Milestones: [...new Set(M.Milestones.map((m) => String(m.code)))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
+    Owners: [...new Set([...people.map((u) => u.name), ...allocated])].sort((a, b) => a.localeCompare(b)),
+    Status: Object.values(STATUS_TEXT),
+    Type: ["Task", "Section"],
+    Roles: Object.values(ROLE_LABEL),
+    "Resource Types": ["Employee", "Contractor", "Customer"],
+  });
+  // % Complete: a number from 0% to 100%
+  const pc = taskCols.indexOf("% Complete") + 1;
+  (ws as unknown as { dataValidations: { add(a: string, v: ExcelJS.DataValidation): void } }).dataValidations.add(`${colLetter(pc)}2:${colLetter(pc)}${ws.rowCount + 1000}`, {
+    type: "decimal", operator: "between", allowBlank: true, formulae: [0, 1], showErrorMessage: true, errorStyle: "stop", errorTitle: "% Complete", error: "A percentage from 0% to 100%.",
+  });
+
   // ------------------------------------------------------------ Notes
   const notes = wb.addWorksheet("Notes");
   notes.columns = [{ header: "", key: "c", width: 22 }, { header: "", key: "n", width: 110 }];
@@ -91,7 +113,8 @@ export async function buildProgramExport(programId: string, opts: { money: boole
     ["Exported", `${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC by ${opts.by}, ${ordered.length} rows`],
     ["", ""],
     ["How to update", "Change cells on any sheet, add rows, then on Import Plan choose Pulse Task Template and upload this file. You see every change before anything is saved."],
-    ["Columns marked *", "Required. Rows missing one are skipped and counted in the preview."],
+    ["Columns marked *", "Required. The upload stops on a row missing one and tells you the row."],
+    ["Dropdowns", "Stream, Module, Milestone, Owner, Status and Type (and Role, Module Lead on the other sheets) have dropdowns. A new stream, module or milestone can still be typed: Excel warns, and the upload creates it after you confirm."],
     ["Grey columns", "Set by Pulse. Don't change Pulse ID: it is how a row finds its record. Leave it blank on rows you add."],
     ["New rows", "Add a row without a Pulse ID. Put it under a section or task by copying that row's Pulse ID into Parent ID, or by typing the section's title in Section."],
     ["Deleting", "Removing a row from the file does not delete it in Pulse (the preview counts these rows). Delete in the Plan Grid."],

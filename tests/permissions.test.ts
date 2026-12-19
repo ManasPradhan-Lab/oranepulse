@@ -93,3 +93,15 @@ describe("sidebar", () => {
     expect(ids("ENGINEER", ["PROGRAM_MGR"])).toContain("access");
   });
 });
+
+describe("Global User", () => {
+  it("opens every program at the org role, without money, never for customers", async () => {
+    const { accessScope, roleIn, canSeeMoney } = await import("@/lib/permissions");
+    const eng = { orgRole: "ENGINEER" as const, memberships: [], globalAccess: true };
+    expect(accessScope(eng)).toBe("ALL");
+    expect(roleIn(eng, "p1")).toBe("ENGINEER");
+    expect(canSeeMoney(roleIn(eng, "p1")!)).toBe(false);
+    expect(accessScope({ ...eng, globalAccess: false })).toEqual([]);
+    expect(accessScope({ orgRole: "CUST_PM" as const, memberships: [], globalAccess: true })).toEqual([]);
+  });
+});

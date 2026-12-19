@@ -75,11 +75,15 @@ export const canEditItem = (role: Role, area: Area, ownsItem: boolean) =>
 export const ownOnly = (role: Role, area: Area) => level(role, area) === "O";
 
 // ---------------------------------------------------------------- program scope
-type U = { orgRole: Role; memberships: { programId: string; role: Role }[]; focusProgramId?: string | null };
+type U = { orgRole: Role; memberships: { programId: string; role: Role }[]; focusProgramId?: string | null; globalAccess?: boolean };
+
+/** Global User (Manas 19 Dec, set by Admin): opens every program at their own org role's permission level, with no
+ *  membership needed. It adds no rights: money still follows the role, and customer accounts can never be global. */
+export const isGlobal = (u: { orgRole: Role; globalAccess?: boolean }) => isOrgWide(u.orgRole) || (!!u.globalAccess && !isCustomer(u.orgRole));
 
 /** Every program id the user may open, or "ALL", ignoring the top-bar program switcher. Use for access checks. */
 export function accessScope(u: U): string[] | "ALL" {
-  return isOrgWide(u.orgRole) ? "ALL" : u.memberships.map((m) => m.programId);
+  return isGlobal(u) ? "ALL" : u.memberships.map((m) => m.programId);
 }
 /**
  * Program ids whose data the screens list, or "ALL". When the user has picked one program in the top-bar switcher
@@ -98,7 +102,7 @@ export function canOpenProgram(u: U, programId: string) {
 export function roleIn(u: U, programId: string): Role | null {
   const m = u.memberships.find((x) => x.programId === programId);
   if (m) return m.role;
-  return isOrgWide(u.orgRole) ? u.orgRole : null;
+  return isGlobal(u) ? u.orgRole : null;
 }
 
 // ---------------------------------------------------------------- granting access (Request Access approvals)

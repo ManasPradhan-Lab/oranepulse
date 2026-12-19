@@ -252,7 +252,7 @@ export function SetupGrid({ program, kind, rows: initial, stats = {}, statHeads 
     <div className="sg" data-dirty={dirty ? "true" : "false"}>
       {!readOnly && (
         <div className="sg-bar">
-          <button type="button" className="btn primary" onClick={() => save()} disabled={pending || !dirty} aria-busy={pending}>{pending ? "Saving…" : dirty ? "Save" : "Saved"}</button>
+          <button type="button" className="btn primary sg-save" onClick={() => save()} disabled={pending || !dirty} aria-busy={pending}>{pending ? "Saving…" : dirty ? "Save" : "Saved"}</button>
           <button type="button" className="btn" onClick={() => { setRows((rs) => [...rs, blank()]); setDirty(true); }}>Add Row</button>
           <label className="btn">Import From Excel<input ref={file} type="file" accept=".xlsx" hidden onChange={(e) => e.target.files?.[0] && readFile(e.target.files[0])} /></label>
           <a className="btn" href={templateHref}>Download Template</a>

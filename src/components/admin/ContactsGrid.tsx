@@ -129,7 +129,7 @@ export function ContactsGrid({ rows, roles, selfUserId }: { rows: ContactRow[]; 
   );
 }
 
-function PasswordPanel({ row, mode, roles, unsavedEmail, onClose }: { row: ContactRow; mode: "set" | "reset"; roles: { value: string; label: string; customer: boolean }[]; unsavedEmail: boolean; onClose: (m?: { ok: boolean; text: string }) => void }) {
+export function PasswordPanel({ row, mode, roles, unsavedEmail, onClose }: { row: ContactRow; mode: "set" | "reset"; roles: { value: string; label: string; customer: boolean }[]; unsavedEmail: boolean; onClose: (m?: { ok: boolean; text: string }) => void }) {
   const [password, setPassword_] = useState("");
   const [show, setShow] = useState(false);
   const [role, setRole] = useState("ENGINEER");

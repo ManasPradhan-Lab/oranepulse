@@ -7,6 +7,8 @@ import { type Cell, type Row, d, get, header, num, s, sheetRows } from "./xlsx";
 
 export type TaskStatus = "NOT_STARTED" | "IN_PROGRESS" | "ON_HOLD" | "COMPLETE";
 
+export type Problem = { sheet: string; row: number | null; column: string; value: string; message: string; level: "error" | "warning" };
+
 export type ParsedProgram = {
   source: string;
   reportDate: string | null;
@@ -15,6 +17,8 @@ export type ParsedProgram = {
   /** TEMPLATE = Pulse task template or a whole-programme export: re-imports never overwrite what the file doesn't carry
    *  (RAG thresholds, item type, lifecycle step, gap details). Absent = the EEP workbook, which carries everything. */
   origin?: "TEMPLATE";
+  /** Row-level validation of a template / plan upload (Update Plan). Any "error" stops the save until the file is fixed. */
+  problems?: Problem[];
   /** Change preview made at upload against the program (src/server/import/changes.ts, diff.ts); shown before saving. */
   preview?: import("./diff").ChangePreview;
   // `id` = "Pulse ID" column of a whole-programme export: the stable database id of the record to update.
