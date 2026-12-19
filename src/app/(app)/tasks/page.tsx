@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { formatDate } from "@/lib/dates";
+import { shortDate } from "@/lib/dates";
 import { taskList, WHEN, type SP } from "@/server/tasks/list";
 import { pct } from "@/lib/progress";
 import { Lozenge } from "@/components/Shell";
@@ -53,7 +53,7 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
                   <td><Link href={`/programs/${t.module.stream.program.code}/grid?module=${encodeURIComponent(t.module.code)}`}>{t.module.code}</Link></td>
                   <td>{t.milestone?.code ?? ""}</td>
                   <td>{t.assignees.length > 1 ? t.assignees.map((a) => a.user.name).join(", ") : t.owner?.name ?? t.ownerName ?? ""}</td>
-                  <td className={`nowrap ${isLate(t) ? "late-text" : ""}`}>{t.plannedEnd ? formatDate(t.plannedEnd) : ""}</td>
+                  <td className={`nowrap ${isLate(t) ? "late-text" : ""}`}>{t.plannedEnd ? shortDate(t.plannedEnd) : ""}</td>
                   <td>{pct(t.pctComplete)}</td>
                   <td><Lozenge s={t.status} /></td>
                 </tr>

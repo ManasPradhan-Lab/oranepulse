@@ -251,6 +251,7 @@ model Frd {
   module     Module    @relation(fields: [moduleId], references: [id], onDelete: Cascade)
   gaps       Gap[]
   document   Document? @relation("FrdDocument", fields: [documentId], references: [id], onDelete: SetNull)
+  tasks      Task[]    @relation("TaskFrd")
 }
 
 model Gap {
@@ -287,6 +288,8 @@ model Task {
   depth         Int              @default(0) // 0..2, max 3 levels
   moduleId      String
   milestoneId   String?
+  /// FRD picked in the Plan Grid (Manas 19 Dec); the task's Gap IDs are chosen from this FRD's gaps.
+  frdId         String?
   kind          String           @default("TASK") // SECTION | TASK
   itemType      String           @default("TASK") // TASK | DEV_OBJECT | TRAINING | DOC | TEST
   lifecycleStep String? // step code from Lifecycle for non-TASK item types, e.g. "10"
@@ -311,6 +314,7 @@ model Task {
   children      Task[]           @relation("TaskTree")
   module        Module           @relation(fields: [moduleId], references: [id], onDelete: Cascade)
   milestone     Milestone?       @relation(fields: [milestoneId], references: [id])
+  frd           Frd?             @relation("TaskFrd", fields: [frdId], references: [id], onDelete: SetNull)
   owner         User?            @relation("TaskOwner", fields: [ownerId], references: [id])
   coOwner       User?            @relation("TaskCoOwner", fields: [coOwnerId], references: [id])
   dependencies  Dependency[]
@@ -325,6 +329,7 @@ model Task {
 
   @@index([moduleId])
   @@index([milestoneId])
+  @@index([frdId])
 }
 
 model TaskGap {

@@ -1,6 +1,6 @@
 // Task grid (M1): one master task sheet per program; module/stream "sheets" are views of it (Manas 18 Dec).
 // Pure helpers shared by the client grid and the server save action: columns, cell parsing, TSV, tree order.
-import { formatDate, isoDate, parseDateInput } from "./dates";
+import { isoDate, parseDateInput, shortDate } from "./dates";
 import { splitOwners } from "./assignees";
 
 export type GridStatus = "NOT_STARTED" | "IN_PROGRESS" | "ON_HOLD" | "COMPLETE";
@@ -17,11 +17,14 @@ export type GridRow = {
   owner: string | null; ownerId: string | null; milestone: string | null;
   plannedStart: string | null; plannedEnd: string | null; actualStart: string | null; actualEnd: string | null; // ISO yyyy-mm-dd
   pct: number; status: GridStatus; gaps: string; sortOrder: number;
+  frd?: string | null; frdTitle?: string | null; gapTitle?: string | null; // FRD and Gap columns (Manas 19 Dec)
   waiting?: number; // open blockers (tasks not complete + open customer dependencies)
   linkedTo?: string[]; // other module ids this task is also shown in (TaskLink)
 } & { [k: CfKey]: string | null | undefined };
-export type ColKey = "ref" | "title" | "module" | "owner" | "milestone" | "plannedStart" | "plannedEnd" | "actualStart" | "actualEnd" | "pct" | "status" | "gaps" | CfKey;
+export type ColKey = "ref" | "title" | "module" | "owner" | "milestone" | "plannedStart" | "plannedEnd" | "actualStart" | "actualEnd" | "pct" | "status" | "gaps" | "frd" | "frdTitle" | "gapTitle" | CfKey;
 export type Col = { key: ColKey; label: string; width: number; edit: boolean; sectionEdit?: boolean; type?: CfType };
+/** Columns hidden until switched on in Columns (a view's own hidden list replaces this). */
+export const DEFAULT_HIDDEN: ColKey[] = ["frdTitle", "gapTitle"];
 
 /** Grid columns for a program's custom fields, after the standard ones. */
 export const customCols = (fields: { slot: number; label: string; type: string }[]): Col[] =>
@@ -33,13 +36,16 @@ export const COLS: Col[] = [
   { key: "module", label: "Module", width: 72, edit: false },
   { key: "owner", label: "Owner", width: 150, edit: true },
   { key: "milestone", label: "MS", width: 52, edit: true },
-  { key: "plannedStart", label: "Planned Start", width: 104, edit: true },
-  { key: "plannedEnd", label: "Planned End", width: 104, edit: true },
-  { key: "actualStart", label: "Actual Start", width: 104, edit: true },
-  { key: "actualEnd", label: "Actual End", width: 104, edit: true },
+  { key: "plannedStart", label: "Planned Start", width: 84, edit: true },
+  { key: "plannedEnd", label: "Planned End", width: 84, edit: true },
+  { key: "actualStart", label: "Actual Start", width: 84, edit: true },
+  { key: "actualEnd", label: "Actual End", width: 84, edit: true },
   { key: "pct", label: "%", width: 56, edit: true },
   { key: "status", label: "Status", width: 110, edit: true },
-  { key: "gaps", label: "Gaps", width: 180, edit: false },
+  { key: "frd", label: "FRD", width: 120, edit: true },
+  { key: "gaps", label: "Gap ID", width: 170, edit: true },
+  { key: "frdTitle", label: "FRD Document Title", width: 220, edit: false },
+  { key: "gapTitle", label: "Gap ID Title", width: 260, edit: false },
 ];
 export const DATE_COLS: ColKey[] = ["plannedStart", "plannedEnd", "actualStart", "actualEnd"];
 export const MAX_DEPTH = 2; // three levels: 0, 1, 2
@@ -63,16 +69,16 @@ export function cellText(r: GridRow, k: ColKey): string {
     case "pct": return r.kind === "SECTION" ? "" : `${Math.round(r.pct * 100)}`;
     case "status": return r.kind === "SECTION" ? "" : STATUS_LABEL[r.status];
     case "plannedStart": case "plannedEnd": case "actualStart": case "actualEnd": {
-      const v = r[k]; return v ? formatDate(new Date(v + "T00:00:00Z")) : "";
+      const v = r[k]; return v ? shortDate(v) : "";
     }
     default: {
       const v = (r[k] as string | null | undefined) ?? "";
-      return isCf(k) && /^\d{4}-\d{2}-\d{2}$/.test(v) ? formatDate(new Date(v + "T00:00:00Z")) : v;
+      return isCf(k) && /^\d{4}-\d{2}-\d{2}$/.test(v) ? shortDate(v) : v;
     }
   }
 }
 
-export type Patch = Partial<Pick<GridRow, "title" | "owner" | "milestone" | "plannedStart" | "plannedEnd" | "actualStart" | "actualEnd" | "pct" | "status">> & { [k: CfKey]: string | null | undefined };
+export type Patch = Partial<Pick<GridRow, "title" | "owner" | "milestone" | "plannedStart" | "plannedEnd" | "actualStart" | "actualEnd" | "pct" | "status" | "frd" | "gaps" | "frdTitle" | "gapTitle">> & { [k: CfKey]: string | null | undefined };
 
 /** Checks one custom field value (client and server). Returns the stored text, or an error. */
 export function parseCustom(type: string | undefined, text: string, today = new Date()): { value: string | null } | { error: string } {
@@ -313,3 +319,6 @@ export function sectionRollup(rows: Pick<GridRow, "id" | "parentId" | "kind" | "
   }
   return new Map([...out].map(([id, s]) => [id, { plannedStart: s.plannedStart, plannedEnd: s.plannedEnd, actualStart: s.actualStart, actualEnd: s.done === s.count ? s.actualEnd : null, pct: s.w ? s.pct / s.w : 0, count: s.count }]));
 }
+
+/** "G-01, g-02 · title" -> ["G-01", "G-02"]: the codes in a Gap ID cell (comma or semicolon separated). */
+export const gapCodes = (text: string) => [...new Set(text.split(/[,;]/).map((x) => codeOf(x)).filter(Boolean))];
