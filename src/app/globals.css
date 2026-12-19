@@ -647,6 +647,7 @@ tr.total td { border-top: 2px solid var(--border); }
 .rp-pctcell { white-space: nowrap; }
 .rp-dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; vertical-align: middle; }
 .rp-details { margin-top: 16px; border-top: 1px solid var(--row); padding-top: 10px; } .rp-details .stack { margin-top: 8px; max-width: 420px; }
+.rp-gm { margin: 4px 0 8px; padding: 10px 12px; border: 1px solid var(--row); border-radius: 6px; } .rp-gm p { margin: 0 0 8px; }
 .rp-log { list-style: none; margin: 0; padding: 0; } .rp-log li { padding: 6px 0; border-bottom: 1px solid var(--row); }
 @media (max-width: 900px) { .rp-head { flex-wrap: wrap; } .rp-alloc { width: 100%; border-left: 0; padding-left: 0; } }
 

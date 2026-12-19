@@ -19,6 +19,7 @@ export async function startTimesheet(form: FormData) {
   const user = await requireUser();
   const res = await db.resource.findUnique({ where: { userId: user.id }, include: { allocations: true } });
   if (!res) redirect("/timesheets?e=" + encodeURIComponent("You are not on the resource list yet. Ask HR to add you."));
+  if (res!.generalManagement) redirect("/timesheets?e=" + encodeURIComponent("You are General Management: no timesheet needed. Your salary is company overhead."));
   const programId = String(form.get("programId") || res!.allocations[0]?.programId || "");
   if (!res!.allocations.some((a) => a.programId === programId)) redirect("/timesheets?e=" + encodeURIComponent("You are not allocated to that program."));
   const wk = weekStart(String(form.get("week") || todayIso()));

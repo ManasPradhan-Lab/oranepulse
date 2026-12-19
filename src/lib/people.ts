@@ -137,10 +137,28 @@ export const canRecommendLeave = (v: Viewer, p: Person) => v.resourceId !== p.id
 
 // ---------------------------------------------------------------- allocation
 /** Over-allocation block: a person's allocations across programs may not exceed 100%. */
-export function allocationError(current: { programId: string; pct: number }[], programId: string, pct: number): string | null {
+export function allocationError(current: { programId: string; pct: number }[], programId: string, pct: number, generalManagement = false): string | null {
   if (!(pct >= 0 && pct <= 100)) return "Allocation must be between 0 and 100%.";
+  if (generalManagement && pct > 0) return GM_NO_ALLOC;
   const others = current.filter((a) => a.programId !== programId).reduce((s, a) => s + a.pct, 0);
   return others + pct > 100 ? `Over-allocated: already ${others}% elsewhere, so at most ${100 - others}% is free.` : null;
+}
+
+// ---------------------------------------------------------------- General Management (Manas, 19 Dec)
+// "If a resource has been considered for general management, then its salary goes to overhead and there is no timesheet.
+// They are applicable for all programs across Pulse." So a General Management person takes no program allocation (their
+// time belongs to every program), never fills a timesheet, is never on the bench, and their pay is company overhead,
+// already covered by each program's Company Overhead setting rather than charged to one program.
+export const GM_LABEL = "General Management";
+export const GM_NO_ALLOC = "General Management staff serve all programs as company overhead, so they take no program allocation. Switch General Management off on their Allocation tab first.";
+/** Who may switch General Management on or off: it touches every program, so org-wide staffing roles only. */
+export const canSetGeneralManagement = (orgRole: string) => ["ADMIN", "PORTFOLIO_MGR", "HR_HEAD"].includes(orgRole);
+/** "General Management" column of a Resources sheet: Yes / No, blank = leave as it is. */
+export function parseYesNo(v: unknown): boolean | undefined {
+  const s = String(v ?? "").trim().toLowerCase();
+  if (["yes", "y", "true", "1"].includes(s)) return true;
+  if (["no", "n", "false", "0"].includes(s)) return false;
+  return undefined;
 }
 
 /** No. of Projects (Manas, 19 Dec): distinct programs where the person's allocations add up to 1% or more. */
