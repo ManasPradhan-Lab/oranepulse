@@ -19,6 +19,7 @@ import { TypeCompanyFields } from "@/components/people/TypeCompanyFields";
 import { MasterSelect } from "@/components/masters/MasterSelect";
 import { getOptions, getOptionsMap } from "@/server/masters/options";
 import { DeleteResource } from "@/components/people/DeleteResource";
+import { AddAllocationForm } from "@/components/people/AddAllocationForm";
 
 const pctTxt = (x: number | null) => (x == null ? "No Data" : `${Math.round(x * 100)}%`);
 const initials = (n: string) => n.split(" ").filter(Boolean).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
@@ -220,7 +221,7 @@ export default async function ResourcePage({ params, searchParams }: { params: P
                         </select>
                       ) : (a.module?.code ?? <span className="muted">–</span>)}
                     </td>
-                    <td>{can ? <><input name="pct" form={fid} type="number" min={0} max={freeFor(r.allocations, a.programId)} step={5} defaultValue={a.pct} className="rp-pct" aria-label="Allocation %" /> %</> : `${a.pct}%`}</td>
+                    <td className="rp-pctcell">{can ? <><input name="pct" form={fid} type="number" min={0} max={freeFor(r.allocations, a.programId)} step={5} defaultValue={a.pct} className="rp-pct" aria-label="Allocation %" /> %</> : `${a.pct}%`}</td>
                     <td>{can && <form id={fid} action={setAllocation}><input type="hidden" name="resourceId" value={r.id} /><input type="hidden" name="programId" value={a.programId} /><button className="btn sm">Save</button></form>}</td>
                   </tr>
                 );
@@ -233,19 +234,11 @@ export default async function ResourcePage({ params, searchParams }: { params: P
             <>
               <h3>Add to a Program</h3>
               {free > 0 ? (
-                <form action={setAllocation} className="form-row">
-                  <input type="hidden" name="resourceId" value={r.id} />
-                  <select name="programId" aria-label="Program">{myStaffProgs.filter((p) => !r.allocations.some((a) => a.programId === p.id)).map((p) => <option key={p.id} value={p.id}>{p.number} · {p.code}</option>)}</select>
-                  <select name="moduleId" aria-label="Module">
-                    <option value="">Module (Optional)</option>
-                    {myStaffProgs.filter((p) => !r.allocations.some((a) => a.programId === p.id)).map((p) => (
-                      <optgroup key={p.id} label={`${p.number} · ${p.code}`}>{p.streams.flatMap((s) => s.modules).map((m) => <option key={m.id} value={m.id}>{m.code}</option>)}</optgroup>
-                    ))}
-                  </select>
-                  <MasterSelect name="projectRole" options={projectRoles} current={null} blank="Project Role" aria-label="Project Role" />
-                  <input name="pct" type="number" min={5} max={free} step={5} defaultValue={free} className="rp-pct" aria-label="Allocation %" /> %
-                  <button className="btn primary">Allocate</button>
-                </form>
+                <AddAllocationForm action={setAllocation} resourceId={r.id} free={free} projectRoles={projectRoles}
+                  programs={myStaffProgs.filter((p) => !r.allocations.some((a) => a.programId === p.id)).map((p) => ({
+                    id: p.id, label: `${p.number} · ${p.code}`,
+                    modules: p.streams.flatMap((s) => s.modules).map((m) => ({ id: m.id, label: m.name ? `${m.code} · ${m.name}` : m.code })),
+                  }))} />
               ) : <p className="muted small">Fully allocated. Lower another program first to free some time.</p>}
             </>
           )}
