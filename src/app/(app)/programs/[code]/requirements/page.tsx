@@ -14,10 +14,11 @@ import {
 } from "@/server/delivery/requirements";
 import { Flash, ImportBox, ProgramTabs } from "@/components/delivery/ui";
 import { PopOut } from "@/components/delivery/PopOut";
+import { GapGrid } from "@/components/delivery/GapGrid";
 import { TaskPicker } from "@/components/delivery/TaskPicker";
 import { DateInput } from "@/components/DateInput";
 
-type SP = { frd?: string; gap?: string; stage?: string; q?: string; e?: string; ok?: string; mod?: string };
+type SP = { view?: string; frd?: string; gap?: string; stage?: string; q?: string; e?: string; ok?: string; mod?: string };
 const FRD_STATUS: Record<string, string> = { DRAFT: "Draft", IN_REVIEW: "In Review", SIGNED: "Customer Signed" };
 const frdLoz = (s: string) => `loz ${s === "SIGNED" ? "done" : s === "IN_REVIEW" ? "prog" : ""}`;
 const stageLoz = (s: string) => `loz ${isSignedOff(s) ? "done" : stageIndex(s) >= 1 ? "prog" : ""}`;
@@ -115,7 +116,7 @@ export default async function RequirementsPage({ params, searchParams }: { param
       ...(sp.stage ? { stage: sp.stage } : {}),
       ...(sp.q ? { OR: [{ gapCode: { contains: sp.q, mode: "insensitive" } }, { title: { contains: sp.q, mode: "insensitive" } }, { owner: { contains: sp.q, mode: "insensitive" } }, { solutions: { some: { code: { contains: sp.q, mode: "insensitive" } } } }] } : {}),
     },
-    include: { frd: { include: { module: true } }, solutions: { select: { code: true }, orderBy: { code: "asc" } }, tasks: { include: { task: { select: { pctComplete: true, kind: true } } } } },
+    include: { frd: { include: { module: true } }, milestone: { select: { code: true } }, solutions: { select: { code: true }, orderBy: { code: "asc" } }, tasks: { include: { task: { select: { pctComplete: true, kind: true } } } } },
     orderBy: { gapCode: "asc" },
   });
   const [milestones, docs] = await Promise.all([
@@ -142,7 +143,10 @@ export default async function RequirementsPage({ params, searchParams }: { param
   const here = `/programs/${program.code}/requirements${q === "?" ? "" : q}`; // return address for pane forms
   const signedOff = allGaps.filter((g) => isSignedOff(g.stage)).length;
   const withoutFrd = modules.filter((m) => !frds.some((f) => f.moduleId === m.id));
-  const paneOpen = !!(frd || gapSel);
+  const grid = sp.view === "grid" && may.req.edit && frds.length > 0; // fast entry grid (Manas 19 Dec)
+  const paneOpen = !grid && !!(frd || gapSel);
+  const owners = grid ? [...new Set([...(await db.gap.findMany({ where: { frd: { module: { stream: { programId: program.id } } }, owner: { not: null } }, select: { owner: true }, distinct: ["owner"] })).map((g) => g.owner!), ...(await db.user.findMany({ where: { active: true, memberships: { some: { programId: program.id } } }, select: { name: true } }).catch(() => [])).map((u) => u.name)])].sort() : [];
+  const types = grid ? (await db.gap.findMany({ where: { frd: { module: { stream: { programId: program.id } } }, gapType: { not: null } }, select: { gapType: true }, distinct: ["gapType"] })).map((g) => g.gapType!) : [];
 
   return (
     <>
@@ -165,7 +169,7 @@ export default async function RequirementsPage({ params, searchParams }: { param
       </div>
       <Flash e={sp.e} ok={sp.ok} />
 
-      {allGaps.length === 0 && (
+      {allGaps.length === 0 && !grid && (
         <section className="widget req-start">
           <header>How Requirements work</header>
           {(
@@ -188,7 +192,7 @@ export default async function RequirementsPage({ params, searchParams }: { param
         </section>
       )}
 
-      {allGaps.length > 0 && (
+      {allGaps.length > 0 && !grid && (
         <div className="tiles">
           <div className="tile"><label>FRDs</label><b>{frds.length}</b><span>{frds.filter((f) => f.status === "SIGNED").length} customer signed</span></div>
           <div className="tile"><label>Gaps</label><b>{allGaps.length}</b><span>{allGaps.filter((g) => g.stage === "NOT_STARTED").length} not started</span></div>
@@ -225,13 +229,26 @@ export default async function RequirementsPage({ params, searchParams }: { param
         <section className="widget req-list">
           <div className="req-list-head">
             <b>{frd ? `${frd.ref} · ${frd.title}` : "All Gaps"}</b>
-            <form className="req-search">
+            {may.req.edit && frds.length > 0 && (
+              <span className="seg">
+                <Link href={url({ frd: frd?.id, q: sp.q, stage: sp.stage })} className={grid ? "" : "on"}>List</Link>
+                <Link href={url({ frd: frd?.id, view: "grid" })} className={grid ? "on" : ""}>Grid Entry</Link>
+              </span>
+            )}
+            {!grid && <form className="req-search">
               {frd && <input type="hidden" name="frd" value={frd.id} />}
               {sp.stage && <input type="hidden" name="stage" value={sp.stage} />}
               <input name="q" defaultValue={sp.q} placeholder="Search Gap, Solution ID, requirement, owner" aria-label="Search Gaps" />
               {(sp.q || sp.stage) && <Link href={url({ frd: frd?.id })} className="small">Clear</Link>}
-            </form>
+            </form>}
           </div>
+          {grid ? (
+            <GapGrid
+              key={`${frd?.id ?? "all"}-${gaps.length}`} programId={program.id} frdId={frd?.id} frdRef={frd?.ref ?? undefined}
+              rows={gaps.map((g) => ({ id: g.id, frd: g.frd.ref ?? g.frd.title, gapCode: g.gapCode, title: g.title, owner: g.owner ?? "", gapType: g.gapType ?? "", priority: g.priority ?? "", milestone: g.milestone?.code ?? "", due: g.due ? g.due.toISOString().slice(0, 10) : "", detail: g.detail ?? "" }))}
+              frds={frds.map((f) => f.ref ?? f.title)} milestones={milestones.map((m) => m.code)} owners={owners} types={types}
+            />
+          ) : <>
           <div className="chips req-stages" aria-label="Filter by stage">
             <Link href={url({ frd: frd?.id, q: sp.q })} className={`chip${!sp.stage ? " on" : ""}`}>All · {scopeGaps.length}</Link>
             {GAP_STAGES.map((s) => (
@@ -269,9 +286,10 @@ export default async function RequirementsPage({ params, searchParams }: { param
             </div>
           )}
           <div className="req-list-foot muted small">{gaps.length} of {scopeGaps.length} Gaps{paneOpen ? "" : " · click an FRD or a Gap to open it on the right"}</div>
+          </>}
         </section>
 
-        {gapSel ? (
+        {!paneOpen ? null : gapSel ? (
           <PopOut className="widget req-pane" label={`Gap ${gapSel.gapCode}`}>
             <GapPane g={gapSel} programId={program.id} code={program.code} may={may} here={here} docs={docs} close={url({ frd: frd?.id, q: sp.q, stage: sp.stage })} />
           </PopOut>
@@ -320,12 +338,12 @@ export default async function RequirementsPage({ params, searchParams }: { param
               <dt>Status</dt><dd>{FRD_STATUS[frd.status]}</dd>
               <dt>Date</dt><dd>{frd.docDate ?? "–"}</dd>
               <dt>Prepared By</dt><dd>{frd.preparedBy ?? "–"}</dd>
-              <dt>Reviewed By</dt><dd>{frd.reviewedBy ?? "–"}</dd>
-              <dt>Module</dt><dd>{frd.module.code} · {frd.module.name}</dd>
-              <dt>Project</dt><dd>{frd.project ?? program.name}</dd>
-              <dt>Source Sessions</dt><dd>{frd.sourceSessions ?? "–"}</dd>
-              <dt>Scope</dt><dd className="pre">{frd.scope ?? "–"}</dd>
-              <dt>Signed Off</dt><dd>{frd.signedOn ? formatDate(frd.signedOn) : "–"}{frd.signedBy ? ` by ${frd.signedBy} (customer)` : ""}</dd>
+              <dt>Reviewed By</dt><dd className="span3">{frd.reviewedBy ?? "–"}</dd>
+              <dt>Module</dt><dd className="span3">{frd.module.code} · {frd.module.name}</dd>
+              <dt>Project</dt><dd className="span3">{frd.project ?? program.name}</dd>
+              <dt>Source Sessions</dt><dd className="span3">{frd.sourceSessions ?? "–"}</dd>
+              <dt>Scope</dt><dd className="pre span3">{frd.scope ?? "–"}</dd>
+              <dt>Signed Off</dt><dd className="span3">{frd.signedOn ? formatDate(frd.signedOn) : "–"}{frd.signedBy ? ` by ${frd.signedBy} (customer)` : ""}</dd>
             </dl>
             <div className="req-attach">
               <h3>Documents ({attachments.length})</h3>
@@ -356,7 +374,8 @@ export default async function RequirementsPage({ params, searchParams }: { param
               </div>
               {may.req.edit && (
                 <div className="req-quickgap">
-                  <h3>Add a Gap from this FRD</h3>
+                  <p><Link className="btn primary" href={url({ frd: frd.id, view: "grid" })}>Enter Gaps in a Grid</Link> <span className="muted small">fast entry, one row per Gap, paste from Excel</span></p>
+                  <h3>Or add one Gap here</h3>
                   <p className="muted small">Read the FRD, then type each Gap here. Full screen puts the PDF and this form side by side.</p>
                   <NewGapForm frds={frds} frdId={frd.id} milestones={milestones} ret={here} compact />
                   {gaps.length > 0 && <>

@@ -994,7 +994,7 @@ html[data-theme="paper"] .tg-row.sec .tg-cell { color: var(--text); }
 .sg-table th, .tg-box .tg-th { font-size: 11.5px; }
 table.sortable { font-size: 12px; }
 .sg-combo { font-size: 12.5px; }
-.req-cover { display: grid; grid-template-columns: 130px 1fr; margin: 8px 0 12px; border: 1px solid var(--border); border-radius: 3px; font-size: 13px; }
+.req-cover { display: grid; grid-template-columns: max-content 1fr max-content 1fr; font-size: 12.5px !important; margin: 8px 0 12px; border: 1px solid var(--border); border-radius: 3px; font-size: 13px; }
 .req-cover dt { background: var(--row); color: var(--text2); font-weight: 600; padding: 5px 10px; border-bottom: 1px solid var(--surface); }
 .req-cover dd { margin: 0; padding: 5px 10px; border-bottom: 1px solid var(--row); min-width: 0; overflow-wrap: anywhere; }
 .req-cover dt:last-of-type, .req-cover dd:last-of-type { border-bottom: 0; }
@@ -1003,3 +1003,21 @@ table.sortable { font-size: 12px; }
 .req-att > a:first-child { font-weight: 600; white-space: nowrap; }
 .req-att-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .req-att form { display: inline; }
+/* View switch (List | Grid Entry) and the Gap entry grid */
+.req-list-head .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 3px; overflow: hidden; margin-right: auto; }
+.req-list-head .seg a { padding: 4px 12px; font-size: 13px; color: var(--text2); } .req-list-head .seg a + a { border-left: 1px solid var(--border); }
+.req-list-head .seg a.on { background: var(--link); color: #fff; font-weight: 600; } .req-list-head .seg a:hover { text-decoration: none; }
+.gg-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
+.gg-actions { display: inline-flex; align-items: center; gap: 8px; }
+.gg-scroll { overflow: auto; max-height: calc(100vh - 290px); border: 1px solid var(--border); border-radius: 3px; }
+.gg-table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.gg-table th { position: sticky; top: 0; z-index: 1; background: var(--row); text-align: left; font-size: 12px; padding: 5px 6px; border: 1px solid var(--border); white-space: nowrap; }
+.gg-table td { padding: 0; border: 1px solid var(--border); }
+.gg-table td input { width: 100%; box-sizing: border-box; border: 0; padding: 5px 6px; font: inherit; background: transparent; }
+.gg-table td input:focus { outline: 2px solid var(--link); outline-offset: -2px; background: var(--surface); }
+.gg-table .gg-n { width: 34px; text-align: right; color: var(--muted); font-size: 11px; padding: 0 6px; background: var(--row); }
+.gg-table tr.old td:not(.gg-n) { background: #fafbfc; }
+.gg .flash ul { margin: 4px 0 0 18px; padding: 0; }
+.req-cover dt { padding: 4px 8px; font-size: 11.5px; } .req-cover dd { padding: 4px 8px; }
+.req-cover dd.span3 { grid-column: span 3; }
+.req-frdpane.full .req-cover { max-width: 900px; }
