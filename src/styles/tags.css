@@ -11,3 +11,6 @@ a.tag:hover, .tag a:hover { color: var(--link); text-decoration: none; }
 .tag-cloud { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .tag-cloud .tag.on { border-color: var(--link); color: var(--link); font-weight: 600; }
 .tag-cloud .tag span { margin-left: 4px; opacity: .7; }
+/* Documents Explorer: tags in the list, under icon tiles, and in the preview pane. */
+.xp-tags .tag { margin: 0 3px 2px 0; }
+.xp-tile-tags { font-size: 10px; color: var(--link); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

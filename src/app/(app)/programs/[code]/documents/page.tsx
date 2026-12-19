@@ -97,6 +97,7 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
         version: d.currentVersion, updated: (v?.uploadedAt ?? d.updatedAt).toISOString(), by: v?.uploadedBy?.name ?? "",
         size: v?.size, fileName: v?.fileName, versionId: v?.id, preview: v ? previewKind(v.fileName, v.mime) : "none", thumb: d.vault !== "FINANCIAL",
         location: q ? `${d.vault === "PROJECT" ? "Project Vault" : "Financial Vault"}${fdr ? " › " + path(fdr) : ""}` : undefined,
+        tags: extras.get(d.id)?.tags, meta: extras.get(d.id)?.meta,
       };
     }),
   ];
@@ -113,7 +114,7 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
         {may.customer ? "" : may.settings.hideInternalFolders ? " Folders marked Internal are hidden from customer users." : " Internal folders are visible to customers in this program (Settings)."}
       </p>
       <Flash e={sp.e} ok={sp.ok} />
-      <div className="split">
+      <div className="split xp-split">
         <section className="widget tree">
           {vaults.map((v) => (
             <div key={v}>
