@@ -7,6 +7,7 @@ export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
     changes: [
+      "New Program: fields line up again (the Short Code hint is now its placeholder), and Admins get an \"Or Clone an Existing Program\" box that opens the Clone screen for the program picked.",
       "New Program no longer fails with a database error when its short code was once used by a program that has since been renamed (e.g. EEP renamed to EEPD, then a new EEP). Errors on New Program and Clone are now plain messages. Short Code is at most 4 characters for new or changed codes (existing longer codes such as FMCG-S4 keep working), the box is narrower, and it says while you type whether the code is already used.",
       "Sidebar counts: with one program picked in the top bar, each sidebar entry shows how many that program has (tasks, requirements, dependencies, risks, open items and decisions, deliverables, meetings, documents, tickets, change requests, resources, timesheets). No counts with All Programs.",
       "Program switcher follow-ups: the Tasks page drops its own program filter (and names the program) when one is picked in the top bar; the top bar stays on one line on narrower windows (the switcher and search shrink, the user name and ⌘K hint hide).",
