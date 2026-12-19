@@ -16,6 +16,20 @@ import { isoDate, shortDate } from "@/lib/dates";
 import { splitOwners } from "@/lib/assignees";
 import { RelationDialog, type Mode, type Place } from "@/components/tasks/Relations";
 import { TaskPane } from "./TaskPane";
+import { HelpTip } from "@/components/HelpTip";
+
+// Keys and tips behind the toolbar's ⓘ (Manas 19 Dec: keep the screen free of long help lines)
+const GRID_HELP = [
+  "Type in the blank rows at the bottom to add tasks. Changes save on their own.",
+  "Owner, MS, Status, FRD and Gap ID are pick lists: type to filter, ↑/↓ and Enter to choose.",
+  "Enter edits and moves down · Tab next cell · Shift+arrows select.",
+  "Shift+Enter opens the task details on the right (Esc closes).",
+  "Ctrl/Cmd+C / V copy and paste with Excel · drag the corner square or Ctrl/Cmd+D to fill down.",
+  "Delete clears cells · click or drag over row numbers (Shift+click for more), then Delete or Shift+Delete deletes rows.",
+  "Right-click for task details, subtasks, dependencies and links.",
+  "Ctrl/Cmd+Enter new row · Ctrl/Cmd+Shift+Enter subtask · ⇥/⇤ or Alt+Shift+→/← indent: Section ⇄ Task ⇄ Subtask.",
+  "Dates: type DDMM (1812 = 18 Dec this year), DDMMYY or DD-MM-YY. Ctrl/Cmd+S saves now.",
+];
 import { ColOptions, ColResize, useColPrefs } from "./colPrefs";
 import { deleteView, saveGrid, saveView, setDefaultView, type SavePayload, type ViewConfig } from "@/server/grid/actions";
 
@@ -810,6 +824,7 @@ export function TaskGrid(p: Props) {
         <ColOptions wrap={prefs.wrap} setWrap={prefs.setWrap} reset={prefs.reset} changed={prefs.changed} />
         <span className="grow" />
         <span className="small muted">{real.length.toLocaleString()} rows</span>
+        <HelpTip title="Plan Grid keys and tips" items={GRID_HELP} />
         <a className="btn sm" href={`/api/grid/export?program=${encodeURIComponent(p.code)}&cfg=${encodeURIComponent(JSON.stringify(cfg))}`}
           title={pending ? "Exports the saved data. Save first to include your edits." : "Download the rows in this view as an Excel file"}>Export to Excel</a>
         {importLinks}
@@ -954,11 +969,6 @@ export function TaskGrid(p: Props) {
         <button className="btn primary sm" onClick={clickSave} disabled={saving}>{saving ? "Saving…" : `Save${pending ? ` (${pending})` : ""}`}</button>
         <Link className="btn sm" href={`/programs/${p.code}/timeline`}>Next: Timeline →</Link>
       </div>
-      <p className="small muted tg-help">
-        Type in the blank rows at the bottom to add tasks · Owner, MS and Status are pick lists: type to filter, ↑/↓ and Enter to choose · Changes save on their own ·
-        Enter edit/next · Shift+Enter task details on the right (Esc closes) · Tab next cell · Shift+arrows select · Ctrl/Cmd+C/V copy and paste with Excel · Drag the corner square or Ctrl/Cmd+D to fill down ·
-        Delete clears · Click or drag over row numbers (Shift+click for more) then Delete, or Shift+Delete, to delete rows · Right-click for dependencies and links · Ctrl/Cmd+Enter new row · Ctrl/Cmd+Shift+Enter subtask · ⇥/⇤ or Alt+Shift+→/← indent: Section ⇄ Task ⇄ Subtask · Dates: DDMM.
-      </p>
     </div>
   );
 }

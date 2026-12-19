@@ -3,6 +3,7 @@
 // Name looks up the Resources master as you type; picking someone fills their email (and phone). A new name with a new
 // email is added to the master and to the program on Save. Paste a block from Excel (Name, Email, Phone, Role, %).
 // Saved on Save (or the wizard's Save / Next), not while typing: a new row can create a Pulse account.
+import { HelpTip } from "@/components/HelpTip";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { saveTeam, removeMember, type TeamRow } from "@/server/programs/setup";
@@ -157,7 +158,12 @@ export function TeamGrid({ program, mode, members, people, roles, projectRoles }
     <div className={`sg-bar team-bar ${where}`}>
       <button type="button" className="btn primary sg-save" onClick={() => save()} disabled={pending || !dirty} aria-busy={pending}>{pending ? "Saving…" : dirty ? "Save" : "Saved"}</button>
       <button type="button" className="btn" onClick={() => setRows((rs) => [...rs, ...Array.from({ length: 5 }, blank)])}>Add 5 Rows</button>
-      {where === "top" && <span className="small muted">Type a name to pick someone from the Resources master (their email fills in). For someone new, type the name and email: Save adds them to the master and to the program. Access Role is what they can do in Pulse; Project Role is what they do on this program (picking one suggests an Access Role). You can paste rows from Excel: Name, Email, Phone, Access Role, Allocation %, Project Role.</span>}
+      {where === "top" && <HelpTip title="Team grid tips" align="left" items={[
+        "Type a name to pick someone from the Resources master (their email fills in).",
+        "For someone new, type the name and email: Save adds them to the master and to the program.",
+        "Access Role is what they can do in Pulse; Project Role is what they do on this program (picking one suggests an Access Role).",
+        "You can paste rows from Excel: Name, Email, Phone, Access Role, Allocation %, Project Role.",
+      ]} />}
       <span className="small sg-state" role="status">{pending ? "Saving…" : dirty ? `${newRows.length + memberEdits.length} unsaved row${newRows.length + memberEdits.length === 1 ? "" : "s"}` : ""}</span>
     </div>
   );
