@@ -7,6 +7,7 @@ export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
     changes: [
+      "List screens (Manas): the top tiles are slim (label, then number and note on one line), and every list table keeps its column headers frozen while you scroll its rows. Click any column header to sort ascending, click again for descending (dates, numbers, % and text sort properly; blanks go last). Program and Delivery Manager and above (and CEO, CFO, Admin, Portfolio Manager) get an Excel button on each list that downloads the rows as shown: filtered and in the current sort order.",
       "My Profile (click your name in the top bar): change your own photo, phone and location, and set today's status (In Office, Work From Home, Onsite; Apply Leave opens a leave request). Email stays the sign-in and only Admin changes it. Admin can open anyone's profile from their resource page (Photo and Status). Logged.",
       "Resource Edit Details: choosing Type Contractor asks for the Contractor Company, picked from the new Admin › Masters › Contractor Companies list (starts with Dyotis and Saltoris). Contractor is locked in Resource Types.",
       "Attendance Applicable (yes/no) on each resource: people set to No are left out of the Attendance Register and its export, Who's Out, Team Today counts and the attendance part of their Discipline score.",
