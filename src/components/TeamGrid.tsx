@@ -153,7 +153,7 @@ export function TeamGrid({ program, mode, members, people, roles }: {
 
   const bar = (where: "top" | "bottom") => (
     <div className={`sg-bar team-bar ${where}`}>
-      <button type="button" className="btn primary" onClick={() => save()} disabled={pending || !dirty} aria-busy={pending}>{pending ? "Saving…" : dirty ? "Save" : "Saved"}</button>
+      <button type="button" className="btn primary sg-save" onClick={() => save()} disabled={pending || !dirty} aria-busy={pending}>{pending ? "Saving…" : dirty ? "Save" : "Saved"}</button>
       <button type="button" className="btn" onClick={() => setRows((rs) => [...rs, ...Array.from({ length: 5 }, blank)])}>Add 5 Rows</button>
       {where === "top" && <span className="small muted">Type a name to pick someone from the Resources master (their email fills in). For someone new, type the name and email: Save adds them to the master and to the program. You can paste rows from Excel: Name, Email, Phone, Role, Allocation %.</span>}
       <span className="small sg-state" role="status">{pending ? "Saving…" : dirty ? `${newRows.length + memberEdits.length} unsaved row${newRows.length + memberEdits.length === 1 ? "" : "s"}` : ""}</span>
