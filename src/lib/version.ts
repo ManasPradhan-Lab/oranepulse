@@ -7,6 +7,7 @@ export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
     changes: [
+      "Open positions (Manas): \"Open Position\" rows are vacancies, not people, so they no longer show in Resources, the register or Team. Imports (programme workbook, master template, Resources CSV) now raise each one as an open Resource Request in HR instead, with its designation, % and module; re-importing doesn't raise them twice. scripts/move-open-positions.ts moves the ones already saved (dry run by default, --apply writes, one Project Log row per program).",
       "Documents Explorer: tags show again in the List view (Tags column), under each icon in the Icons view, and in the preview pane with the document's Stream, Module and Milestone. Click a tag to see everything with it.",
       "Documents fits narrower windows: the folder tree narrows, the preview pane moves below the list when there is no room beside it, and Reference, By, Version and Modified hide as the list narrows (Name, Type and Size stay), so Print and the last columns no longer run off the right edge.",
       "Fixed: some RICEFW / dev-object task names began with \"null:\" (e.g. \"null: Project Master Outbound\") when the workbook had no Type Name. The seed and EEP import now use just the description, and scripts/fix-null-task-titles.ts cleans existing names (dry run by default, --apply writes, one Project Log row per program).",

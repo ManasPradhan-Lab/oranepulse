@@ -7,7 +7,8 @@ import { audit } from "@/lib/audit";
 import { allocationError, parseCsv, utcDate } from "@/lib/people";
 import { parseDateInput, isoDate } from "@/lib/dates";
 import { RESOURCE_COLUMNS } from "./import-columns";
-import { syncFromResource } from "@/lib/personSync";
+import { isPlaceholder, syncFromResource } from "@/lib/personSync";
+import { ensureOpenSeats } from "./openSeats";
 
 export async function importResources(form: FormData) {
   const user = await requireUser();
@@ -19,11 +20,18 @@ export async function importResources(form: FormData) {
   const col = (name: string) => head.indexOf(name.toLowerCase());
   if (col("Name") < 0) redirect("/resources?e=" + encodeURIComponent("The first row must be the template's headings: " + RESOURCE_COLUMNS.join(", ")));
   const get = (r: string[], name: string) => (col(name) >= 0 ? (r[col(name)] ?? "").trim() : "");
-  let added = 0, updated = 0;
+  let added = 0, updated = 0, requests = 0;
   const errors: string[] = [];
   for (const [i, r] of rows.entries()) {
     const name = get(r, "Name");
     if (!name) continue;
+    // "Open Position" rows are vacancies, not people: an open Resource Request on the program instead (Manas, 19 Dec).
+    if (isPlaceholder(name)) {
+      const prog = Number(get(r, "Project No")) ? await db.program.findUnique({ where: { number: Number(get(r, "Project No")) } }) : null;
+      if (!prog) { errors.push(`Row ${i + 2}: "${name}" is an open position, not a person; give its Project No to raise it as a Resource Request.`); continue; }
+      requests += (await ensureOpenSeats(db, prog.id, [{ designation: get(r, "Designation"), pct: Number(get(r, "Allocation %") || 100), module: get(r, "Module Code") || null }], user.id)).length;
+      continue;
+    }
     const email = get(r, "Email").toLowerCase() || null;
     let id = get(r, "Resource ID");
     const existing = id ? await db.resource.findUnique({ where: { id } }) : email ? await db.resource.findFirst({ where: { email } }) : null;
@@ -62,7 +70,7 @@ export async function importResources(form: FormData) {
       errors.push(`Row ${i + 2} (${name}): ${e instanceof Error ? e.message.split("\n").pop() : "failed"}`);
     }
   }
-  await audit("RESOURCES_IMPORTED", { userId: user.id, detail: { added, updated, errors: errors.length } });
-  const msg = `Imported: ${added} added, ${updated} updated.` + (errors.length ? ` ${errors.length} rows skipped: ${errors.slice(0, 5).join(" ")}` : "");
+  await audit("RESOURCES_IMPORTED", { userId: user.id, detail: { added, updated, requests, errors: errors.length } });
+  const msg = `Imported: ${added} added, ${updated} updated.` + (requests ? ` ${requests} open positions raised as Resource Requests (HR).` : "") + (errors.length ? ` ${errors.length} rows skipped: ${errors.slice(0, 5).join(" ")}` : "");
   redirect(`/resources?${errors.length ? "e" : "ok"}=${encodeURIComponent(msg)}`);
 }
