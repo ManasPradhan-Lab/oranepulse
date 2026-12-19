@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { testLoginsAllowed } from "@/lib/testLogin";
 import { EMAIL_COOKIE, rememberDays } from "@/lib/session";
 import { AuthCard } from "@/components/AuthCard";
 import { signIn, sendCode, signInWithCode, testSignIn } from "./actions";
@@ -23,7 +24,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const email = sp.email ?? saved;
   const days = rememberDays();
   // Test logins (AUTH_TEST_LOGINS=true, local testing only): every active user in a list, signs in without a password.
-  const testUsers = process.env.AUTH_TEST_LOGINS === "true"
+  const testUsers = testLoginsAllowed((await headers()).get("host"))
     ? await db.user.findMany({ where: { active: true }, select: { id: true, name: true, email: true, orgRole: true }, orderBy: [{ orgRole: "asc" }, { name: "asc" }] })
     : [];
   const remember = days > 0 && (

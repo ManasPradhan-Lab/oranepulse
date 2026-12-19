@@ -12,7 +12,7 @@ export const metadata = { title: "Import Preview · Orane Pulse" };
 
 const LABELS: Record<string, string> = {
   streams: "Streams", modules: "Modules", milestones: "Milestones", sections: "Sections", tasks: "Tasks", devObjects: "RICEFW Objects", gaps: "Gaps (Requirements)",
-  dependencies: "Dependencies", risks: "Risks", openItems: "Open Items / Decisions", deliverables: "Deliverables", scopeItems: "Scope Items", resources: "Resources",
+  dependencies: "Dependencies", risks: "Risks", openItems: "Open Items / Decisions", deliverables: "Deliverables", scopeItems: "Scope Items", resources: "Resources", members: "Team Members",
 };
 
 export default async function ImportJobPage({ params }: { params: Promise<{ code: string; job: string }> }) {
@@ -27,7 +27,7 @@ export default async function ImportJobPage({ params }: { params: Promise<{ code
   const issues = Object.entries(job.issues as Record<string, number>).sort((a, b) => b[1] - a[1]);
   const parsed = job.status === "PREVIEW" ? (job.parsed as unknown as ParsedProgram) : null;
   const sample = parsed?.tasks.filter((t) => t.kind === "TASK").slice(0, 12) ?? [];
-  const result = job.result as { created: Record<string, number>; updated: Record<string, number>; notInWorkbook: number; ms: number } | null;
+  const result = job.result as { created: Record<string, number>; updated: Record<string, number>; notInWorkbook: number; ms: number; team?: { added: number; skipped: string[] } } | null;
   const existingTasks = job.status === "PREVIEW" ? await db.task.count({ where: { module: { stream: { programId: p.id } } } }) : 0;
 
   return (
@@ -39,6 +39,7 @@ export default async function ImportJobPage({ params }: { params: Promise<{ code
       {job.status === "COMMITTED" && result && (
         <div className="notice good">
           Saved into {p.number} · {p.name} in {Math.round(result.ms / 1000)} s. <Link href={`/programs/${p.code}`}>Open the Program</Link> · <Link href={`/programs/${p.code}/grid`}>Open the Plan Grid</Link>
+          {result.team && <><br />Team: {result.team.added} added to the program.{result.team.skipped.length > 0 && <> Not added: {result.team.skipped.join("; ")}.</>}</>}
           {result.notInWorkbook > 0 && <><br />{result.notInWorkbook} plan rows already in Pulse are not in this file; they were left as they are.</>}
         </div>
       )}

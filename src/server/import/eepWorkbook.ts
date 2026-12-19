@@ -13,8 +13,10 @@ export type ParsedProgram = {
   ragGreen: number;
   ragAmber: number;
   streams: { key: string; name: string; weightPct: number }[];
-  modules: { code: string; name: string; streamKey: string; sourceSheet: string | null; weightPct: number }[];
-  milestones: { streamKey: string | null; code: string; name: string; due: string | null }[];
+  modules: { code: string; name: string; streamKey: string; sourceSheet: string | null; weightPct: number; leadEmail?: string | null }[];
+  milestones: { streamKey: string | null; code: string; name: string; due: string | null; value?: number | null; weightPct?: number | null }[];
+  /** Team sheet of the task template: existing accounts added to the program (checked against the importer's rights). */
+  members?: { email: string; role: string }[];
   customFields: { slot: number; label: string; type: string }[];
   gaps: {
     gapCode: string; moduleCode: string; title: string | null; milestone: { streamKey: string; code: string } | null; stage: string;
@@ -443,5 +445,6 @@ export function summarize(p: ParsedProgram) {
     devObjects: p.tasks.filter((t) => t.itemType === "DEV_OBJECT").length,
     gaps: p.gaps.length, dependencies: p.dependencies.length, risks: p.risks.length, openItems: p.openItems.length,
     deliverables: p.deliverables.length, scopeItems: p.scopeItems.length, resources: p.resources.length,
+    members: p.members?.length ?? 0,
   };
 }

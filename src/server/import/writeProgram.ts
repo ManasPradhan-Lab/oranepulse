@@ -16,6 +16,8 @@ export type WriteResult = {
   updated: Record<string, number>;
   notInWorkbook: number;
   ms: number;
+  /** Team sheet result (task template), filled by the import action. */
+  team?: { added: number; skipped: string[] };
 };
 
 export async function writeProgram(programId: string, p: ParsedProgram): Promise<WriteResult> {
@@ -43,7 +45,8 @@ export async function writeProgram(programId: string, p: ParsedProgram): Promise
     const moduleId = new Map<string, string>();
     for (const m of p.modules) {
       const found = await tx.module.findFirst({ where: { code: m.code, stream: { programId: pid } } });
-      const data = { name: m.name, weightPct: m.weightPct, streamId: streamId.get(m.streamKey)! };
+      const lead = m.leadEmail ? await tx.user.findUnique({ where: { email: m.leadEmail.toLowerCase() }, select: { id: true } }) : null;
+      const data = { name: m.name, weightPct: m.weightPct, streamId: streamId.get(m.streamKey)!, ...(lead ? { leadId: lead.id } : {}) };
       const row = found
         ? await tx.module.update({ where: { id: found.id }, data })
         : await tx.module.create({ data: { id: `${pid}.MOD-${m.code}`, code: m.code, ...data } });
@@ -56,7 +59,10 @@ export async function writeProgram(programId: string, p: ParsedProgram): Promise
     for (const m of p.milestones) {
       const sid = m.streamKey ? streamId.get(m.streamKey) ?? null : null;
       const found = await tx.milestone.findFirst({ where: { programId: pid, streamId: sid, code: m.code } });
-      const data = { name: m.name, due: day(m.due) ?? found?.due ?? null };
+      const data = {
+        name: m.name, due: day(m.due) ?? found?.due ?? null,
+        ...(m.value != null ? { value: m.value } : {}), ...(m.weightPct != null ? { weightPct: m.weightPct } : {}),
+      };
       const row = found
         ? await tx.milestone.update({ where: { id: found.id }, data })
         : await tx.milestone.create({ data: { id: `${pid}.MS-${m.streamKey ?? "ALL"}-${m.code}`, ref: milestoneRef(no, m.streamKey, m.code), programId: pid, streamId: sid, code: m.code, ...data } });
@@ -64,7 +70,8 @@ export async function writeProgram(programId: string, p: ParsedProgram): Promise
       msId.set(`${m.streamKey}|${m.code}`, row.id);
     }
     const streamOfModule = new Map(p.modules.map((m) => [m.code, m.streamKey]));
-    const milestoneFor = (moduleCode: string, code: string | null) => (code ? msId.get(`${streamOfModule.get(moduleCode)}|${code}`) ?? null : null);
+    // A task's milestone: its stream's milestone with that code, else a whole-program one (Milestones sheet, Stream blank).
+    const milestoneFor = (moduleCode: string, code: string | null) => (code ? msId.get(`${streamOfModule.get(moduleCode)}|${code}`) ?? msId.get(`null|${code}`) ?? null : null);
 
     // ------------------------------------------------------------ program settings: custom field labels, lifecycle
     // Custom fields are matched by label to the program's own slots (set in Custom Fields); a new label takes the
