@@ -194,7 +194,8 @@ const Details = z.object({
 export async function saveProgramDetails(form: FormData) {
   const code = String(form.get("program") ?? "");
   const { user, program } = await managedProgram(code);
-  const back = (q: string): never => redirect(`/programs/${encodeURIComponent(program.code)}/settings?${q}`);
+  const page = form.get("from") === "setup" ? "setup" : "settings";
+  const back = (q: string): never => redirect(`/programs/${encodeURIComponent(program.code)}/${page}?${q}`);
   const r = Details.safeParse(Object.fromEntries(form.entries()));
   if (!r.success) return back(`e=${encodeURIComponent(r.error.issues[0].message)}`);
   const v = r.data;
@@ -225,5 +226,5 @@ export async function saveProgramDetails(form: FormData) {
   await audit("PROGRAM_UPDATED", { userId: user.id, entity: "Program", entityId: program.id, programId: program.id, ref: String(program.number), summary: `changed program ${program.number}: ${diffs.join(", ")}` });
   revalidatePath("/programs");
   revalidatePath(`/programs/${v.newCode}`);
-  redirect(`/programs/${encodeURIComponent(v.newCode)}/settings?saved=${diffs.length}`);
+  redirect(`/programs/${encodeURIComponent(v.newCode)}/${page}?${page === "setup" ? "renamed=1" : `saved=${diffs.length}`}`);
 }

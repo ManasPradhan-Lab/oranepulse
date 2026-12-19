@@ -8,11 +8,12 @@ import { ALL_ROLES, canGrant, canManageProgram, roleIn, ROLE_LABEL } from "@/lib
 import { setupSteps } from "@/lib/setup";
 import { DateInput } from "@/components/DateInput";
 import { SubmitButton } from "@/components/SubmitButton";
+import { saveProgramDetails } from "@/server/programs/actions";
 import { addMember, addMilestone, addModule, addStream, removeMember, removeMilestone, removeStructure } from "@/server/programs/setup";
 
 export const metadata = { title: "Program Setup · Orane Pulse" };
 
-type SP = { step?: string; e?: string; new?: string };
+type SP = { step?: string; e?: string; new?: string; renamed?: string; saved?: string };
 
 // Setup wizard: a new program goes Streams and Modules → Milestones → Team → Settings → Plan. Each step can be revisited.
 export default async function Setup({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<SP> }) {
@@ -32,6 +33,7 @@ export default async function Setup({ params, searchParams }: { params: Promise<
     db.task.count({ where: { module: { stream: { programId: p.id } } } }),
     db.programSetting.count({ where: { programId: p.id } }),
   ]);
+  const customerName = p.customerId ? (await db.customer.findUnique({ where: { id: p.customerId }, select: { name: true } }))?.name ?? "" : "";
   const modules = streams.reduce((n, s) => n + s.modules.length, 0);
   const steps = setupSteps({ streams: streams.length, modules, milestones: milestones.length, members: members.length, customFields, tasks, settingsChanged });
   const firstOpen = steps.find((s) => !s.done && !s.optional)?.key ?? "plan";
@@ -143,6 +145,20 @@ export default async function Setup({ params, searchParams }: { params: Promise<
       <div className="page-head"><h1>{p.number} · {p.name}: Setup</h1><span className="small muted">{done} of {steps.length} steps done</span></div>
       {sp.new && <p className="notice ok">Program {p.number} created. Set it up in a few steps; you can skip any and come back from the program page.</p>}
       {sp.e && <p className="notice err">{sp.e.slice(0, 200)}</p>}
+      {sp.renamed && <p className="notice ok">Program details saved.</p>}
+      <details className="widget setup-rename" open={!!sp.new}>
+        <summary><b>Program Name and Code</b> <span className="small muted">{p.name} · {p.code} · number {p.number} (never changes)</span></summary>
+        <form action={saveProgramDetails} className="form-row" style={{ marginTop: 10 }}>
+          <input type="hidden" name="program" value={p.code} /><input type="hidden" name="from" value="setup" />
+          <input type="hidden" name="portfolioId" value={p.portfolioId} /><input type="hidden" name="currency" value={p.currency} />
+          <input type="hidden" name="customer" value={customerName} />
+          <input type="hidden" name="start" value={p.start ? p.start.toISOString().slice(0, 10) : ""} /><input type="hidden" name="end" value={p.end ? p.end.toISOString().slice(0, 10) : ""} />
+          <label className="small">Name <input name="name" required defaultValue={p.name} maxLength={120} style={{ minWidth: 280 }} /></label>
+          <label className="small">Short Code <input name="newCode" required defaultValue={p.code} maxLength={20} style={{ width: 120 }} /></label>
+          <SubmitButton>Rename</SubmitButton>
+          <Link className="small" href={`/programs/${p.code}/settings#details`}>More details (customer, dates, currency)</Link>
+        </form>
+      </details>
       <div className="setup">
         <ol className="setup-steps">
           {steps.map((s, i) => (
