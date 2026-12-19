@@ -1203,3 +1203,8 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .req-cols-foot { display: flex; gap: 6px; border-top: 1px solid var(--row); padding-top: 8px; margin-top: 6px; }
 .req-gaps td.req-long { min-width: 180px; max-width: 320px; }
 .gg-table td.gg-bad { background: #ffeceb; } .gg-table td.gg-bad input { color: #ae2a19; }
+/* ⓘ help popover (Manas 19 Dec): long how-to text lives here instead of on the page */
+.help-tip { display: inline-block; } .help-tip > summary { list-style: none; } .help-tip > summary::-webkit-details-marker { display: none; }
+.help-i { font-size: 14px; line-height: 1; padding: 4px 8px; color: var(--link); cursor: pointer; }
+.help-tip.right .help-pop { left: auto; right: 0; } .help-pop { width: min(460px, 90vw); font-size: 12.5px; line-height: 1.45; }
+.help-pop ul { margin: 6px 0 0; padding-left: 18px; } .help-pop li { margin: 2px 0; }

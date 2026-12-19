@@ -2,6 +2,7 @@
 // Excel-like setup grid (Setup › Streams, Modules, Milestones): type in cells, paste a block copied from Excel (with or
 // without its header row), or read the same sheet from an .xlsx. Nothing is saved until Save; rows match by Pulse ID
 // or name/code on the server, so pasting the same block twice doesn't duplicate anything.
+import { HelpTip } from "@/components/HelpTip";
 import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { parseTsv, rowsFromMatrix, SETUP_COLUMNS, tidy, type SetupKind } from "@/lib/setupColumns";
@@ -256,7 +257,11 @@ export function SetupGrid({ program, kind, rows: initial, stats = {}, statHeads 
           <button type="button" className="btn" onClick={() => { setRows((rs) => [...rs, blank()]); setDirty(true); }}>Add Row</button>
           <label className="btn">Import From Excel<input ref={file} type="file" accept=".xlsx" hidden onChange={(e) => e.target.files?.[0] && readFile(e.target.files[0])} /></label>
           <a className="btn" href={templateHref}>Download Template</a>
-          <span className="small muted">Type, or copy cells in Excel and paste them into any cell (with the heading row to match columns by name).</span>
+          <HelpTip title="Grid tips" align="left" items={[
+            "Type, or copy cells in Excel and paste them into any cell; include the heading row to match columns by name.",
+            "Drag the corner square to copy a value up or down; double-click it to fill down.",
+            "Lists: type to filter, ↑/↓ and Enter to choose. Dates: DDMM or DD-MM-YY. Changes save on their own.",
+          ]} />
           <span className={`small sg-state${waiting ? " warn" : ""}`} role="status">{waiting || (pending ? "Saving…" : dirty ? "Unsaved changes, saving shortly…" : savedAt ? `All changes saved (${savedAt}).` : "")}</span>
         </div>)}
       {msg && (
