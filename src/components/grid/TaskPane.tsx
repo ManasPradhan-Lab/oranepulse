@@ -8,7 +8,7 @@ import { getTaskPane, saveTaskDetail, type TaskPaneData } from "@/server/tasks/p
 import { attachTaskFile } from "@/server/tasks/attach";
 import { RelationsPanel } from "@/components/tasks/Relations";
 import { TagEditor } from "@/components/tags/TagEditor";
-import { cellText, gapCodes, STATUS_LABEL, type ColKey, type GridRow } from "@/lib/grid";
+import { cellText, gapCodes, MAX_DEPTH, STATUS_LABEL, type ColKey, type GridRow } from "@/lib/grid";
 import "@/styles/tags.css";
 
 type Pick = { value: string; label: string };
@@ -21,6 +21,11 @@ type Props = {
   /** Applies typed text to a grid cell of this task; returns an error message, or null. */
   onEdit: (k: ColKey, text: string) => string | null;
   customFields: { slot: number; label: string; type: string }[];
+  /** Applies typed text to a cell of another row (a subtask's tick box). */
+  onEditRow: (id: string, k: ColKey, text: string) => string | null;
+  /** Subtasks from the grid (live, with ones not saved yet), can they be added, and is a row saved. */
+  subtasks: GridRow[]; canSubtask: boolean; saved: (id: string) => boolean;
+  onAddSubtask: (title: string) => string | null;
   /** Bumps after each grid save, so the pane reloads what the server now has. */
   stamp: number;
   onOpen: (id: string) => void;
@@ -106,10 +111,14 @@ export function TaskPane(p: Props) {
             ? <Description key={`${d.id}:${r.detail ?? ""}`} text={r.detail ?? ""} canEdit={p.canEdit("detail")} onSave={async (t) => (edit("detail", t) ? null : "Not saved.")} />
             : <Description key={`${d.id}:${d.detail}`} text={d.detail} canEdit={d.editable} onSave={async (t) => { const x = await saveTaskDetail(d.id, t); return x.ok ? null : x.error; }} />)}
           {d.kind !== "SECTION" && <Files key={d.id} taskId={d.id} files={d.files} canEdit={d.editable} onDone={() => setReload((n) => n + 1)} />}
+          {r && r.kind === "TASK" && (
+            <Subtasks rows={p.subtasks} canAdd={p.canSubtask && r.depth < MAX_DEPTH} saved={p.saved} onOpen={p.onOpen}
+              onAdd={(t) => { const e = p.onAddSubtask(t); setErr(e); return !e; }}
+              onToggle={(c) => { const e = p.onEditRow(c.id, "status", c.status === "COMPLETE" ? "In Progress" : "Complete"); setErr(e); }} />)}
           {d.kind !== "SECTION" && (
             <RelationsPanel taskId={d.id} taskLabel={d.ref ?? "this task"} waitsOn={d.waitsOn} blocks={d.blocks} customer={d.customer} links={d.links}
               places={d.places} canEdit={d.editable} autoDefault={d.autoDefault} onOpen={p.onOpen} onChanged={() => setReload((n) => n + 1)} />)}
-          {d.children.length > 0 && (
+          {!r && d.children.length > 0 && (
             <section className="tp-sec">
               <h6>{d.kind === "SECTION" ? "Tasks" : "Subtasks"} · {d.children.length}</h6>
               <ul className="rel-list">
@@ -253,6 +262,34 @@ function Files({ taskId, files, canEdit, onDone }: { taskId: string; files: Task
           <button type="button" className="btn sm" disabled={busy} onClick={() => pick.current?.click()}>📎 Attach File</button>
           <input ref={pick} type="file" multiple hidden onChange={(e) => send(e.currentTarget.files)} aria-label="Choose files to attach" />
         </div>)}
+    </section>
+  );
+}
+
+/** Asana-style subtasks: tick to complete, click to open in the pane, type a name and Enter to add one (it saves with the grid). */
+function Subtasks({ rows, canAdd, saved, onOpen, onAdd, onToggle }: {
+  rows: GridRow[]; canAdd: boolean; saved: (id: string) => boolean; onOpen: (id: string) => void; onAdd: (t: string) => boolean; onToggle: (r: GridRow) => void;
+}) {
+  const [text, setText] = useState("");
+  const done = rows.filter((r) => r.status === "COMPLETE").length;
+  const add = () => { const t = text.trim(); if (t && onAdd(t)) setText(""); };
+  return (
+    <section className="tp-sec tp-subs">
+      <h6>Subtasks{rows.length ? ` · ${done}/${rows.length} done` : ""}</h6>
+      <ul className="rel-list">
+        {rows.map((c) => (
+          <li key={c.id} className={c.status === "COMPLETE" ? "done" : ""}>
+            <input type="checkbox" checked={c.status === "COMPLETE"} aria-label={`Complete ${c.title}`} onChange={() => onToggle(c)} />
+            {saved(c.id)
+              ? <a href="#" onClick={(e) => { e.preventDefault(); onOpen(c.id); }}>{c.title || <em className="muted">No name</em>}</a>
+              : <span>{c.title} <em className="muted small">saving…</em></span>}
+            <span className="muted small"> · {c.owner ?? "No owner"}{c.plannedEnd ? ` · due ${cellText(c, "plannedEnd")}` : ""}</span>
+          </li>))}
+        {!rows.length && <li className="muted small">No subtasks yet.</li>}
+      </ul>
+      {canAdd && (
+        <input className="tp-addsub" value={text} placeholder="+ Add a subtask (type a name, Enter)" aria-label="New subtask name" maxLength={500}
+          onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} />)}
     </section>
   );
 }
