@@ -43,11 +43,37 @@ th { text-align: left; color: var(--text2); font-weight: 600; border-bottom: 2px
 td { border-bottom: 1px solid var(--row); padding: 6px 8px; vertical-align: middle; }
 tr.group td { background: #fafbfc; }
 td.indent { padding-left: 24px; } td.indent2 { padding-left: 44px; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 12px 0; }
-.tile { background: var(--surface); border: 1px solid var(--border); border-radius: 3px; padding: 12px 14px; }
-.tile label { display: block; font-size: 11px; text-transform: uppercase; color: var(--muted); letter-spacing: .04em; }
-.tile b { display: block; font-size: 28px; font-weight: 600; margin: 2px 0; }
+/* Slim tiles (Manas, 19 Dec): label on one line, number and note side by side, so lists get more height. */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin: 8px 0; }
+.tile { background: var(--surface); border: 1px solid var(--border); border-radius: 3px; padding: 6px 12px; line-height: 1.3; }
+.tile label { display: block; font-size: 10.5px; text-transform: uppercase; color: var(--muted); letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile b { display: inline-block; font-size: 20px; font-weight: 600; margin: 0 8px 0 0; vertical-align: baseline; }
 .tile span { color: var(--muted); font-size: 12px; }
+/* Frozen column headers: a list table scrolls inside its box, capped to the window, and its header row stays put.
+   Works for a table straight in a .widget or in its .scroll-x / .table-scroll wrapper. */
+.widget:has(> table > thead) { max-height: calc(100vh - 110px); overflow: auto; padding-top: 0; }
+.widget:has(> table > thead) > :first-child { margin-top: 14px; }
+.widget > :is(.scroll-x, .table-scroll):has(> table > thead) { max-height: calc(100vh - 140px); overflow: auto; }
+:is(.widget, .widget > .scroll-x, .widget > .table-scroll) > table > thead th { position: sticky; top: 0; z-index: 2; background: var(--surface); box-shadow: inset 0 -2px 0 var(--border); }
+/* Click-to-sort headers (src/components/SortableTables.tsx): arrow shows the current order. */
+table.sortable > thead th:not([data-nosort]) { cursor: pointer; user-select: none; }
+table.sortable > thead th:not([data-nosort]):hover { color: var(--link); }
+table.sortable > thead th[aria-sort]::after { content: " ▲"; font-size: 9px; color: var(--link); }
+table.sortable > thead th[aria-sort="descending"]::after { content: " ▼"; }
+/* Excel button on list tables (Program/Delivery Manager and above): at the end of the filter row, else a slim row. */
+.tbl-tools { display: flex; justify-content: flex-end; margin: 0 0 4px; }
+.tbl-xl { padding: 2px 8px; font-size: 12px; white-space: nowrap; }
+.tbl-xl.in-row { margin-left: auto; }
+/* Searchable dropdowns (src/components/SearchableSelects.tsx): a select with 6+ choices is hidden and a text box takes its place. */
+select[data-cbx] { position: absolute !important; width: 1px !important; height: 1px !important; opacity: 0; pointer-events: none; overflow: hidden; }
+.cbx-input { font: inherit; color: var(--text); background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23626f86' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 8px center; border: 1px solid var(--border); border-radius: 3px; padding: 5px 24px 5px 8px; min-width: 90px; max-width: 100%; text-overflow: ellipsis; }
+.cbx-input:focus { outline: 2px solid var(--link); outline-offset: -1px; background-image: none; }
+.cbx-input:disabled { background-color: var(--bg); color: var(--muted); }
+.cbx-list { position: fixed; z-index: 90; margin: 0; padding: 4px 0; list-style: none; overflow: auto; max-width: min(560px, 96vw); background: var(--surface); border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 6px 20px rgba(9,30,66,.18); font-size: 13px; color: var(--text); }
+.cbx-list li { padding: 6px 10px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cbx-list li.on { background: var(--sel); color: var(--link); }
+.cbx-list li.cbx-group { cursor: default; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding-top: 8px; }
+.cbx-list li.cbx-blank { color: var(--muted); } .cbx-list li.cbx-off { color: var(--n); cursor: default; } .cbx-list li.cbx-none { color: var(--muted); cursor: default; }
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .kv { display: grid; grid-template-columns: 120px 1fr; gap: 6px 12px; margin: 0; } .kv dt { color: var(--muted); }
 
@@ -329,7 +355,7 @@ details.import > div { position: absolute; right: 0; z-index: 4; background: var
 .outchip { color: var(--text); }
 a.tile { color: inherit; } a.tile:hover { text-decoration: none; border-color: var(--link); }
 .flow { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; margin: 12px 0; } .flow .tile { border-radius: 0; } .flow .tile + .tile { border-left: 0; }
-.flow .tile b { font-size: 22px; }
+.flow .tile b { font-size: 20px; }
 .ts input[type=number] { width: 56px; font: inherit; border: 1px solid var(--border); border-radius: 3px; padding: 3px 4px; }
 .ts td input:not([type]) { font: inherit; border: 1px solid var(--border); border-radius: 3px; padding: 3px 6px; width: 100%; }
 .ts .we { background: #ffebe6; }
