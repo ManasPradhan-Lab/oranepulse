@@ -219,3 +219,71 @@ export function filterPicks<T extends { label: string }>(items: T[], typed: stri
   const rank = (x: T) => { const l = x.label.toLowerCase(); return l === q || codeOf(l).toLowerCase() === q ? 0 : l.startsWith(q) ? 1 : 2; };
   return hit.map((x, i) => [x, i] as const).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([x]) => x);
 }
+
+type TreeRow = Pick<GridRow, "id" | "parentId" | "depth" | "kind" | "moduleId">;
+
+/** Depth from the parent chain: sections are level-less (their tasks start at 0), a task's subtask is one deeper. */
+export function recomputeDepths<T extends TreeRow>(rows: T[], changed = new Set<string>()): { rows: T[]; changed: Set<string>; tooDeep: T[] } {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const memo = new Map<string, number>();
+  const depthOf = (r: T, guard = 0): number => {
+    if (memo.has(r.id)) return memo.get(r.id)!;
+    const p = r.parentId ? byId.get(r.parentId) : undefined;
+    const d = r.kind === "SECTION" || !p || guard > 10 ? 0 : p.kind === "SECTION" ? 0 : depthOf(p, guard + 1) + 1;
+    memo.set(r.id, d); return d;
+  };
+  const tooDeep: T[] = [];
+  const out = rows.map((r) => { const d = depthOf(r); if (d > MAX_DEPTH) tooDeep.push(r); if (d === r.depth) return r; changed.add(r.id); return { ...r, depth: d }; });
+  return { rows: out, changed, tooDeep };
+}
+
+/** Removes rows; what was under them moves up to the nearest kept ancestor (Excel-like: deleting a row keeps the rows
+ *  below it), with depths recomputed down the tree. Returns the kept rows and the ids whose parent or depth changed. */
+export function removeRows<T extends TreeRow>(rows: T[], ids: Set<string>): { rows: T[]; changed: Set<string> } {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const keptParent = (pid: string | null): string | null => { let p = pid; while (p && ids.has(p)) p = byId.get(p)?.parentId ?? null; return p; };
+  const changed = new Set<string>();
+  const kept = rows.filter((r) => !ids.has(r.id)).map((r) => { const pid = keptParent(r.parentId); if (pid === r.parentId) return r; changed.add(r.id); return { ...r, parentId: pid }; });
+  return recomputeDepths(kept, changed);
+}
+
+/**
+ * Indent (+1) or outdent (-1) one row, Manas 19 Dec: Section ⇄ Task ⇄ Subtask.
+ * Indent: a section becomes a task under the section above it (its tasks become its subtasks); a task becomes a
+ * subtask of the task above it at the same level. Outdent: a subtask moves up a level; a top-level task becomes a
+ * section (its subtasks become the section's tasks). Rows under the moved row move with it.
+ */
+export function relevel<T extends TreeRow>(rows: T[], id: string, dir: 1 | -1): { rows: T[]; changed: Set<string> } | { error: string } {
+  const idx = rows.findIndex((r) => r.id === id); const r = rows[idx];
+  if (!r) return { error: "Select a row first." };
+  const byId = new Map(rows.map((x) => [x.id, x]));
+  let next: T;
+  if (dir === 1) {
+    if (r.kind === "SECTION") {
+      let i = idx - 1; while (i >= 0 && rows[i].moduleId === r.moduleId && rows[i].kind !== "SECTION") i--;
+      const sec = i >= 0 && rows[i].moduleId === r.moduleId ? rows[i] : null;
+      next = { ...r, kind: "TASK", parentId: sec?.id ?? null };
+    } else {
+      let i = idx - 1; while (i >= 0 && rows[i].moduleId === r.moduleId && rows[i].kind === "TASK" && rows[i].depth > r.depth) i--;
+      const parent = rows[i];
+      if (!parent || parent.kind !== "TASK" || parent.moduleId !== r.moduleId || parent.depth !== r.depth) return { error: "There is no task above at the same level to indent under." };
+      next = { ...r, parentId: parent.id };
+    }
+  } else {
+    if (r.kind === "SECTION") return { error: "A section is already the top level." };
+    const parent = r.parentId ? byId.get(r.parentId) : undefined;
+    if (parent && parent.kind === "TASK") next = { ...r, parentId: parent.parentId };
+    else next = { ...r, kind: "SECTION", parentId: null }; // a top-level task becomes a section
+  }
+  const changed = new Set([id]);
+  let work = rows.map((x) => (x.id === id ? next : x));
+  if (r.kind !== "SECTION" && next.kind === "SECTION") {
+    // the tasks after it in its old group now sit under the new section, up to the next section
+    const adopt = new Set<string>();
+    for (let i = idx + 1; i < rows.length && rows[i].moduleId === r.moduleId && rows[i].kind !== "SECTION"; i++) if (rows[i].parentId === r.parentId) adopt.add(rows[i].id);
+    work = work.map((x) => (adopt.has(x.id) ? (changed.add(x.id), { ...x, parentId: id }) : x));
+  }
+  const res = recomputeDepths(work, changed);
+  if (res.tooDeep.length) return { error: `Tasks nest at most three levels; "${String((res.tooDeep[0] as unknown as { title?: string }).title ?? "a subtask").slice(0, 40)}" would go deeper.` };
+  return { rows: res.rows, changed: res.changed };
+}
