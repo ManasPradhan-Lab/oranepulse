@@ -8,6 +8,8 @@ import { ACCEPT, internalFolderIds } from "@/server/delivery/docstore";
 import { DOC_KINDS, DOC_KIND_LABEL, fileSize, recordHref } from "@/server/delivery/links";
 import { createFolder, deleteDocument, deleteFolder, updateDocument, updateFolder, uploadDocument } from "@/server/delivery/documents";
 import { Flash, ProgramTabs } from "@/components/delivery/ui";
+import DocExplorer, { DocPreview, PrintButton, type ExplorerItem } from "@/components/delivery/DocExplorer";
+import { previewKind } from "@/server/delivery/docpreview";
 
 type Folder = { id: string; parentId: string | null; name: string; vault: string; internal: boolean };
 type SP = { folder?: string; doc?: string; vault?: string; q?: string; e?: string; ok?: string };
@@ -64,6 +66,21 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
   const folderOptions = folders.filter((f) => f.vault === vault);
   const path = (f: Folder) => { const p: string[] = []; for (let x: Folder | undefined = f; x; x = folders.find((y) => y.id === x!.parentId)) p.unshift(x.name); return p.join(" › "); };
 
+  const curPreview = cur ? previewKind(cur.fileName, cur.mime) : "none";
+  const items: ExplorerItem[] = [
+    ...(!q ? children.map((f): ExplorerItem => ({ kind: "folder", id: f.id, name: f.name, href: `?folder=${f.id}`, internal: f.internal, count: counts.get(f.id) ?? 0 })) : []),
+    ...shownDocs.map((d): ExplorerItem => {
+      const v = d.versions[0];
+      const fdr = d.folderId ? folders.find((f) => f.id === d.folderId) : undefined;
+      return {
+        kind: "doc", id: d.id, name: d.title, href: `?doc=${d.id}`, ref: d.ref ?? undefined, type: d.kind ? DOC_KIND_LABEL[d.kind] ?? d.kind : "",
+        version: d.currentVersion, updated: (v?.uploadedAt ?? d.updatedAt).toISOString(), by: v?.uploadedBy?.name ?? "",
+        size: v?.size, fileName: v?.fileName, versionId: v?.id, preview: v ? previewKind(v.fileName, v.mime) : "none", thumb: d.vault !== "FINANCIAL",
+        location: q ? `${d.vault === "PROJECT" ? "Project Vault" : "Financial Vault"}${fdr ? " › " + path(fdr) : ""}` : undefined,
+      };
+    }),
+  ];
+
   return (
     <>
       <ProgramTabs program={program} may={may} on="documents" />
@@ -99,16 +116,13 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
               </p>
               {cur && (
                 <div className="form-row" style={{ margin: "8px 0" }}>
+                  <Link className="btn" href={folder ? `?folder=${folder.id}` : `?vault=${vault}`}>Back to Folder</Link>
                   <a className="btn primary" href={`/api/documents/${cur.id}`}>Download</a>
-                  {/^(application\/pdf|image\/)/.test(cur.mime) && <a className="btn" href={`/api/documents/${cur.id}?inline=1`} target="_blank" rel="noopener">Open in New Tab</a>}
+                  {curPreview !== "none" && <a className="btn" href={curPreview === "html" ? `/api/documents/${cur.id}/preview` : `/api/documents/${cur.id}?inline=1`} target="_blank" rel="noopener">Open in New Tab</a>}
+                  <PrintButton versionId={cur.id} preview={curPreview} />
                 </div>
               )}
-              {cur?.mime === "application/pdf" && <iframe className="preview" src={`/api/documents/${cur.id}?inline=1`} title={`Preview of ${doc!.title}`} />}
-              {cur && cur.mime.startsWith("image/") && (
-                // eslint-disable-next-line @next/next/no-img-element -- permission-checked file route, not a static asset
-                <img className="preview-img" src={`/api/documents/${cur.id}?inline=1`} alt={doc!.title} />
-              )}
-              {cur && !/^(application\/pdf|image\/)/.test(cur.mime) && <p className="muted">No preview for this file type. Download it to open.</p>}
+              {cur && <DocPreview versionId={cur.id} preview={curPreview} name={doc!.title} tall />}
 
               <h3>Versions</h3>
               <table>
@@ -162,22 +176,7 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
                   {crumbs.map((c) => <span key={c.id}> › <Link href={`?folder=${c.id}`}>{c.name}</Link></span>)}
                 </>}
               </div>
-              <table>
-                <thead><tr><th>Name</th><th>Reference</th><th>Type</th><th>Version</th><th>Updated</th><th>By</th></tr></thead>
-                <tbody>
-                  {!q && children.map((f) => (
-                    <tr key={f.id}><td>📁 <Link href={`?folder=${f.id}`}>{f.name}</Link>{f.internal && <span className="loz risk" style={{ marginLeft: 6 }}>Internal</span>}</td>
-                      <td /><td>Folder</td><td /><td /><td className="muted small">{counts.get(f.id) ?? 0} files</td></tr>
-                  ))}
-                  {shownDocs.map((d) => (
-                    <tr key={d.id}>
-                      <td>📄 <Link href={`?doc=${d.id}`}>{d.title}</Link></td><td>{d.ref}</td><td>{d.kind ? DOC_KIND_LABEL[d.kind] ?? d.kind : ""}</td>
-                      <td>v{d.currentVersion}</td><td>{formatDate(d.versions[0]?.uploadedAt ?? d.updatedAt)}</td><td>{d.versions[0]?.uploadedBy?.name ?? ""}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {!shownDocs.length && (q || !children.length) && <p className="muted">{q ? "No document matches." : "This folder is empty."}</p>}
+              <DocExplorer items={items} search={!!q} emptyText={q ? "No document matches." : "This folder is empty."} />
 
               {canWrite && !q && (
                 <div className="cols" style={{ marginTop: 12 }}>

@@ -7,6 +7,7 @@ export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
     changes: [
+      "Documents work like Windows Explorer: switch between Icons and List view (your choice is remembered), sort the list by any column, and turn on the Preview pane to see the selected file (PDF, images, Word .docx, Excel .xlsx, CSV and text) without opening it. Double-click or Enter opens: folders open, viewable files open in the viewer, other files (PowerPoint, .doc, .msg, ZIP) download and open in their own app. Print from the toolbar, the preview pane, the right-click menu, Ctrl/Cmd+P or the document page. Right-click a file for Open, Open in New Tab, Download, Print, Preview and Details. Opening a Financial Vault file in the preview is logged like a download.",
       "My Profile (click your name in the top bar): change your own photo, phone and location, and set today's status (In Office, Work From Home, Onsite; Apply Leave opens a leave request). Email stays the sign-in and only Admin changes it. Admin can open anyone's profile from their resource page (Photo and Status). Logged.",
       "Resource Edit Details: choosing Type Contractor asks for the Contractor Company, picked from the new Admin › Masters › Contractor Companies list (starts with Dyotis and Saltoris). Contractor is locked in Resource Types.",
       "Attendance Applicable (yes/no) on each resource: people set to No are left out of the Attendance Register and its export, Who's Out, Team Today counts and the attendance part of their Discipline score.",
