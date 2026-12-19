@@ -18,6 +18,7 @@ import { photoUrl } from "@/lib/photo";
 import { TypeCompanyFields } from "@/components/people/TypeCompanyFields";
 import { MasterSelect } from "@/components/masters/MasterSelect";
 import { getOptions, getOptionsMap } from "@/server/masters/options";
+import { DeleteResource } from "@/components/people/DeleteResource";
 
 const pctTxt = (x: number | null) => (x == null ? "No Data" : `${Math.round(x * 100)}%`);
 const initials = (n: string) => n.split(" ").filter(Boolean).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
@@ -117,6 +118,7 @@ export default async function ResourcePage({ params, searchParams }: { params: P
               <header>Identity <span className="wright">
                 {r.userId && (r.userId === user.id || user.orgRole === "ADMIN") && <Link className="btn sm" href={r.userId === user.id ? "/profile" : `/profile?u=${encodeURIComponent(r.userId)}`}>Photo and Status</Link>}
                 {mayEdit && <Link className="btn sm primary" href={`${href("profile")}&edit=1`}>Edit Details</Link>}
+                {user.orgRole === "ADMIN" && r.userId !== user.id && <DeleteResource resourceId={r.id} name={r.name} />}
               </span></header>
               <dl className="kv">
                 <dt>Name</dt><dd>{r.name}</dd>
