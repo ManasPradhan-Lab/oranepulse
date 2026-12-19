@@ -37,19 +37,27 @@ export default async function ImportJobPage({ params }: { params: Promise<{ code
     ? await db.resource.findMany({ where: { OR: parsed.resourceRows.flatMap((r) => [{ name: { equals: r.name, mode: "insensitive" as const } }, ...(r.email ? [{ email: { equals: r.email, mode: "insensitive" as const } }] : []), ...(r.employeeId ? [{ employeeId: r.employeeId }] : [])]) }, select: { name: true, email: true, employeeId: true } })
     : [];
   const isKnown = (r: NonNullable<ParsedProgram["resourceRows"]>[number]) => knownPeople.some((k) => k.name.toLowerCase() === r.name.toLowerCase() || (r.email && k.email?.toLowerCase() === r.email) || (r.employeeId && k.employeeId === r.employeeId));
-  const approve = parsed && (
+  const problems = parsed?.problems ?? [];
+  const errors = problems.filter((x) => x.level === "error");
+  const approve = parsed && (errors.length ? (
+    <div className="dlg-actions">
+      <span className="notice bad">Not saved: fix the {errors.length} error{errors.length === 1 ? "" : "s"} below in the file, then upload it again.</span>
+      <Link className="btn primary" href={`/programs/${p.code}/update`}>Upload the Fixed File</Link>
+      <form action={cancelImport}><input type="hidden" name="id" value={job.id} /><button className="btn">Cancel</button></form>
+    </div>
+  ) : (
     <div className="dlg-actions">
       <form action={commitImport}><input type="hidden" name="id" value={job.id} /><SubmitButton pending="Saving… this can take a minute">Approve and Import into {p.code}</SubmitButton></form>
       <form action={cancelImport}><input type="hidden" name="id" value={job.id} /><button className="btn">Cancel</button></form>
     </div>
-  );
+  ));
 
   const page = (
     <>
       <div className="crumbs"><Link href="/programs">Programs</Link> › <Link href={`/programs/${p.code}`}>{p.code}</Link> › <Link href={`/programs/${p.code}/import`}>Import Plan</Link> › {job.fileName}</div>
       <h1>{job.status === "PREVIEW" ? "2. Check and Confirm" : job.status === "COMMITTED" ? "Import Done" : job.status === "FAILED" ? "Import Failed" : "Import"}</h1>
       <p className="muted">{job.fileName} · {job.kind === "EEP_WORKBOOK" ? "Programme Workbook" : "Master Template"} · uploaded by {job.createdBy.name} on {formatDate(job.createdAt)}{parsed?.reportDate ? ` · report date in file ${formatDate(parsed.reportDate)}` : ""}</p>
-      {parsed && <p className="small muted">Nothing is saved yet. Check what the file will do below, then Approve at the top.</p>}
+      {parsed && <p className="small muted">Nothing is saved yet. {problems.some((x) => x.level === "error") ? "The file has errors (see Validation): fix them and upload it again." : "Check what the file will do below, then Approve at the top."}</p>}
 
       {job.status === "COMMITTED" && result && (
         <div className="notice good">
@@ -72,6 +80,9 @@ export default async function ImportJobPage({ params }: { params: Promise<{ code
           </div>
         ))}
       </div>
+
+      {parsed && problems.length > 0 && <Validation problems={problems} />}
+      {parsed && job.kind === "TASK_TEMPLATE" && !problems.length && <p className="notice good">Validation passed: every row of the file can be saved.</p>}
 
       {issues.length > 0 && (
         <section className="widget">
@@ -184,6 +195,29 @@ function ChangesPreview({ pv }: { pv: ChangePreview }) {
         </table>
       )}
       {pv.more > 0 && <p className="muted small">…and {pv.more} more new or changed rows, not listed here.</p>}
+    </section>
+  );
+}
+
+/** Row-by-row validation (Update Plan): errors stop the save, warnings say what the save will do. */
+function Validation({ problems }: { problems: NonNullable<ParsedProgram["problems"]> }) {
+  const errors = problems.filter((x) => x.level === "error").length;
+  const list = [...problems].sort((a, b) => (a.level === b.level ? (a.row ?? 0) - (b.row ?? 0) : a.level === "error" ? -1 : 1));
+  return (
+    <section className="widget">
+      <header>Validation <span className="muted">({errors ? `${errors} error${errors === 1 ? "" : "s"} to fix before saving` : "no errors"}{problems.length - errors ? `, ${problems.length - errors} warning${problems.length - errors === 1 ? "" : "s"}` : ""})</span></header>
+      <table>
+        <thead><tr><th style={{ width: 90 }}></th><th style={{ width: 120 }}>Sheet</th><th style={{ width: 60 }}>Row</th><th style={{ width: 130 }}>Column</th><th>Value</th><th>Problem</th></tr></thead>
+        <tbody>
+          {list.slice(0, 300).map((x, i) => (
+            <tr key={i}>
+              <td><span className={`loz ${x.level === "error" ? "late" : "todo"}`}>{x.level === "error" ? "Error" : "Warning"}</span></td>
+              <td className="small">{x.sheet}</td><td className="small">{x.row ?? ""}</td><td className="small">{x.column}</td><td className="small">{x.value}</td><td className="small">{x.message}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {list.length > 300 && <p className="small muted">…and {list.length - 300} more.</p>}
     </section>
   );
 }
