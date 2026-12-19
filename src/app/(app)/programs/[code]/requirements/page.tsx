@@ -220,7 +220,7 @@ export default async function RequirementsPage({ params, searchParams }: { param
           {may.req.edit && (
             <details className="importbox" open={!!sp.mod || undefined}>
               <summary className="btn">+ New FRD</summary>
-              <div className="req-pop wide"><PopClose /><FrdForm programId={program.id} programName={program.name} modules={modules} moduleId={sp.mod === "gen" ? undefined : sp.mod} docs={freeDocs} approve={may.req.approve} /></div>
+              <div className="req-pop wide"><PopClose /><FrdForm programId={program.id} programName={program.name} modules={modules} moduleId={sp.mod === "gen" ? undefined : sp.mod ?? modId} docs={freeDocs} approve={may.req.approve} /></div>
             </details>
           )}
           {may.req.edit && frds.length > 0 && (
