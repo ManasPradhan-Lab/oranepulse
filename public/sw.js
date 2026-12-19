@@ -3,14 +3,14 @@
 // url on click. Setup: docs/firebase-push.md.
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
-self.addEventListener("fetch", () => {});
+// No fetch handler: Chrome no longer needs one to install a PWA, and an empty one only slows every page load.
 
 self.addEventListener("push", (e) => {
   let p = {};
   try { p = e.data ? e.data.json() : {}; } catch { p = { body: e.data && e.data.text() }; }
   const d = p.data || p.notification || p;
   e.waitUntil(self.registration.showNotification(d.title || "Orane Pulse", {
-    body: d.body || "", icon: "/icon.png", badge: "/icon.png", data: { url: d.url || "/" }, tag: d.tag,
+    body: d.body || "", icon: "/icon-192.png", badge: "/icon.png", data: { url: d.url || "/" }, tag: d.tag,
   }));
 });
 

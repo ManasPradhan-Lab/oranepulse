@@ -15,3 +15,8 @@ and the push is only logged (`[push:dry-run]`).
 5. iPhone: web push works only after "Add to Home Screen" (iOS 16.4+), which the PWA manifest supports.
 
 Admin > System shows whether push, email, the vault key and https cookies are set.
+
+Service worker and Install: browsers only run `/sw.js` on https or on `localhost` / `127.0.0.1`. Opening Pulse by the
+Mac's network name or IP over plain http (for example `http://192.168.1.20:3000` from a phone) gives no service worker,
+no Install and no push. That works once Pulse is hosted on https. If registration fails, the browser console shows
+"Pulse service worker not registered" with the reason.
