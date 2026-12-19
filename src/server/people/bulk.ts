@@ -9,11 +9,14 @@ import { canEditResource, canSeeAttendance, canStaff } from "@/lib/people";
 import { planBulk, type BulkPlan, type BulkSet } from "@/lib/bulk";
 import { getOptionsMap } from "@/server/masters/options";
 import { asPerson, loadViewer } from "./context";
+import { syncFromResource } from "@/lib/personSync";
+import { countLine, needsReplacement, openWork } from "@/lib/handover";
+import { handoverBeforeLeaving, loadReplacement, planHandover, rightsForLeaving } from "@/server/handover/core";
 
 const Opt = z.string().trim().max(120).nullable().optional();
 const SetZ = z.object({
   designation: Opt, resourceType: Opt, contractorCompany: Opt, location: Opt, managerId: Opt, status: z.string().optional(),
-  attendanceApplicable: z.boolean().optional(),
+  attendanceApplicable: z.boolean().optional(), replacementId: z.string().nullish(),
   alloc: z.object({ programId: z.string().min(1), moduleId: z.string().nullable().optional(), pct: z.number().min(0).max(100).optional(), projectRole: Opt }).optional(),
 });
 
@@ -54,7 +57,25 @@ async function plan(ids: string[], raw: BulkSet) {
     programs: Object.fromEntries(progs.map((p) => [p.id, p.code])),
     modules: Object.fromEntries(progs.flatMap((p) => p.streams.flatMap((s) => s.modules.map((m) => [m.id, m.code])))),
   };
-  return { user, set, plans: planBulk(people, set, rights, labels), labels };
+  const plans = planBulk(people, set, rights, labels);
+  // Resigned / Exited (Manas 19 Dec): open work goes to the replacement; required while someone holds any.
+  if (set.status) {
+    const leaving = plans.filter((p) => !p.error && p.data.status && needsReplacement(rows.find((r) => r.id === p.id)?.status, p.data.status));
+    const lr = rightsForLeaving(user);
+    for (const p of leaving) {
+      const r = rows.find((x) => x.id === p.id)!;
+      const from = { resourceId: r.id, userId: r.userId, name: r.name };
+      if (set.replacementId && ids.includes(set.replacementId)) { Object.assign(p, { error: "The replacement can't be one of the people being updated.", changes: [], data: {}, alloc: undefined }); continue; }
+      const rep = set.replacementId ? await loadReplacement(set.replacementId, from) : null;
+      if (rep?.error) { Object.assign(p, { error: rep.error, changes: [], data: {}, alloc: undefined }); continue; }
+      const plan = await planHandover(from, rep?.to ?? { resourceId: null, userId: "__none__", name: "" }, lr);
+      const work = plan.items.filter((i) => i.kind !== "ROLE");
+      if (!openWork(work)) continue;
+      if (!rep?.to) { Object.assign(p, { error: `Pick the Replacement Resource: ${r.name} still has ${countLine(work)} open.`, changes: [], data: {}, alloc: undefined }); continue; }
+      p.changes.push({ field: "Handover", from: r.name, to: `${rep.to.name} (${countLine(plan.items)})` });
+    }
+  }
+  return { user, set, plans, labels, rows };
 }
 
 export type BulkPreview = { ok: boolean; message?: string; plans: Pick<BulkPlan, "id" | "name" | "changes" | "error">[] };
@@ -71,10 +92,15 @@ export async function previewBulk(ids: string[], set: BulkSet): Promise<BulkPrev
 /** Applies the same plan again (rechecked against the data as it is now). Refused or unchanged people are skipped. */
 export async function applyBulk(ids: string[], set: BulkSet): Promise<{ ok: boolean; message: string }> {
   try {
-    const { user, plans, labels } = await plan(ids, set);
+    const { user, plans, labels, rows } = await plan(ids, set);
     let done = 0;
     for (const p of plans) {
       if (p.error || !p.changes.length) continue;
+      const before = rows.find((r) => r.id === p.id)!;
+      if (p.data.status && needsReplacement(before.status, p.data.status)) {
+        const h = await handoverBeforeLeaving(user, { resourceId: before.id, userId: before.userId, name: before.name }, set.replacementId, `bulk update: ${p.data.status === "EXITED" ? "Exited" : "Resigned"}`);
+        if (h.error) continue;
+      }
       await db.$transaction(async (tx) => {
         if (Object.keys(p.data).length) {
           const data: Record<string, unknown> = { ...p.data };
@@ -92,6 +118,7 @@ export async function applyBulk(ids: string[], set: BulkSet): Promise<{ ok: bool
         }
         await tx.staffLog.create({ data: { resourceId: p.id, byId: user.id, what: `Bulk update: ${p.changes.map((c) => `${c.field} ${c.from} → ${c.to}`).join(", ")}` } });
       });
+      if (p.data.status) await syncFromResource(db, p.id); // Exited switches the login off
       await audit(p.alloc ? "ALLOCATION_SET" : "RESOURCE_UPDATED", {
         userId: user.id, entity: "Resource", entityId: p.id, programId: p.alloc?.programId,
         detail: { bulk: true, changes: p.changes }, summary: `bulk-updated ${p.name}: ${p.changes.map((c) => `${c.field} → ${c.to}`).join(", ")}`,

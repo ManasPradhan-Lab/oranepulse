@@ -11,6 +11,8 @@ import { BulkBar, BulkSelectAll } from "@/components/people/BulkBar";
 import { getOptionsMap } from "@/server/masters/options";
 import { db } from "@/lib/db";
 import { canStaff } from "@/lib/people";
+import { replacementCandidates } from "@/server/handover/core";
+import { canHandOver, handoverRights } from "@/lib/handover";
 
 export const metadata = { title: "Resources · Orane Pulse" };
 type SP = { p?: string; s?: string; mod?: string; q?: string; st?: string; e?: string; ok?: string };
@@ -46,11 +48,12 @@ export default async function ResourcesPage({ searchParams }: { searchParams: Pr
       orderBy: { number: "asc" }, select: { id: true, number: true, code: true, streams: { select: { modules: { select: { id: true, code: true }, orderBy: { code: "asc" } } } } },
     })).map((p) => ({ id: p.id, label: `${p.number} · ${p.code}`, modules: p.streams.flatMap((s) => s.modules) })),
     canManager, canStatus: mayStaff,
+    replacements: mayStaff ? (await replacementCandidates(null)).map((c) => ({ id: c.id, label: c.label })) : [],
   } : null;
   return (
     <>
       <div className="crumbs">People › Resources</div>
-      <h1>Resources</h1>
+      <h1>Resources{canHandOver(handoverRights(user)) && <Link className="btn sm" style={{ marginLeft: 12, verticalAlign: "middle" }} href="/handover">Responsibility Handover</Link>}</h1>
       {sp.e && <p className="err">{sp.e}</p>}
       {sp.ok && <p className="ok">{sp.ok}</p>}
       <WhosOutToday />

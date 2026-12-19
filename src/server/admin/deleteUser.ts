@@ -26,6 +26,9 @@ export async function deleteImpact(userId: string) {
 
 export async function deleteUserEverywhere(userId: string, byAdminId: string) {
   return db.$transaction(async (tx) => {
+    // Past work keeps their name (Manas 19 Dec): tasks they owned keep it as the typed owner name once the link goes.
+    const me = await tx.user.findUnique({ where: { id: userId }, select: { name: true } });
+    if (me) await tx.task.updateMany({ where: { ownerId: userId, OR: [{ ownerName: null }, { ownerName: "" }] }, data: { ownerName: me.name } });
     const blanked: Record<string, number> = {};
     for (const [m, f] of BLANK_ON_DELETE) {
       const { count } = await model(tx, m).updateMany({ where: { [f]: userId }, data: { [f]: null } });

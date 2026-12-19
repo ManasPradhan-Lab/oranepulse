@@ -11,17 +11,19 @@ import { cleanEmail, cleanPhone, emailProblem, phoneProblem } from "@/lib/contac
 import { deleteImpact, deleteUserEverywhere } from "./deleteUser";
 import type { Role } from "@prisma/client";
 import { syncAllPeople, syncFromUser } from "@/lib/personSync";
+import { handoverBeforeLeaving } from "@/server/handover/core";
 
 async function requireAdmin() {
   const user = await requireUser();
   if (!canEdit(user.orgRole, "ADMIN")) throw new Error("Only Admin can change users.");
   return user;
 }
-export type PanelResult = { ok: boolean; message: string };
+export type PanelResult = { ok: boolean; message: string; needReplacement?: boolean };
 
 const Profile = z.object({
   id: z.string(), name: z.string().trim().min(2, "Add the full name.").max(120), email: z.string().max(300), location: z.string().trim().max(120), phone: z.string().max(80),
   orgRole: z.string(), title: z.string().trim().max(120), active: z.boolean(), globalAccess: z.boolean(), customerId: z.string().optional(),
+  replacementResourceId: z.string().nullish(),
 });
 
 export async function saveUserProfile(input: z.input<typeof Profile>): Promise<PanelResult> {
@@ -49,6 +51,13 @@ export async function saveUserProfile(input: z.input<typeof Profile>): Promise<P
   const after = { name: v.name, email, role, title: v.title, active: v.active, globalAccess: v.globalAccess, customerId, location: v.location, phone };
   const changed = (Object.keys(after) as (keyof typeof after)[]).filter((k) => before[k] !== after[k]);
   if (!changed.length) return { ok: true, message: "No changes." };
+  // Inactive (Manas 19 Dec): "Who is the replacement resource?" first; their open work moves before the login goes off.
+  let handNote = "";
+  if (u.active && !v.active) {
+    const h = await handoverBeforeLeaving(admin, { resourceId: u.resource?.id ?? null, userId: u.id, name: u.name }, v.replacementResourceId, "login set to Inactive");
+    if (h.error) return { ok: false, message: h.error, needReplacement: true };
+    handNote = h.note;
+  }
   const signOut = (u.active && !v.active) || email !== u.email;
   await db.$transaction(async (tx) => {
     await tx.user.update({ where: { id: u.id }, data: { name: v.name, email, orgRole: role, title: v.title || null, active: v.active, globalAccess: v.globalAccess, customerId, ...(signOut ? { sessionVersion: { increment: 1 } } : {}) } });
@@ -63,7 +72,7 @@ export async function saveUserProfile(input: z.input<typeof Profile>): Promise<P
   if (u.active && !v.active) await db.pushToken.deleteMany({ where: { userId: u.id } });
   await audit("USER_UPDATED", { userId: admin.id, entity: "User", entityId: u.id, summary: `changed ${changed.join(", ")} of ${v.name}`, detail: { from: Object.fromEntries(changed.map((k) => [k, before[k]])), to: Object.fromEntries(changed.map((k) => [k, after[k]])) } });
   revalidatePath("/admin");
-  return { ok: true, message: `Saved.${signOut ? " They were signed out." : ""}` };
+  return { ok: true, message: `Saved.${signOut ? " They were signed out." : ""}${handNote}` };
 }
 
 export async function userDeleteImpact(id: string) {
@@ -71,18 +80,22 @@ export async function userDeleteImpact(id: string) {
   return deleteImpact(z.string().parse(id));
 }
 
-export async function deleteUser(input: { id: string; confirmEmail: string }): Promise<PanelResult> {
+export async function deleteUser(input: { id: string; confirmEmail: string; replacementResourceId?: string | null }): Promise<PanelResult> {
   const admin = await requireAdmin();
   const u = await db.user.findUnique({ where: { id: input.id } });
   if (!u) return { ok: false, message: "This user no longer exists." };
   if (u.id === admin.id) return { ok: false, message: "You cannot delete your own account." };
   if (cleanEmail(input.confirmEmail) !== u.email) return { ok: false, message: "Type the user's email exactly to confirm." };
   if (u.orgRole === "ADMIN" && (await db.user.count({ where: { orgRole: "ADMIN", active: true, id: { not: u.id } } })) === 0) return { ok: false, message: "This is the last active Admin." };
+  // Delete (Manas 19 Dec): open work goes to the replacement first; completed tasks keep the name (deleteUserEverywhere).
+  const res0 = await db.resource.findUnique({ where: { userId: u.id }, select: { id: true } });
+  const h = await handoverBeforeLeaving(admin, { resourceId: res0?.id ?? null, userId: u.id, name: u.name }, input.replacementResourceId, "user deleted");
+  if (h.error) return { ok: false, message: h.error, needReplacement: true };
   const impact = await deleteImpact(u.id);
   const res = await deleteUserEverywhere(u.id, admin.id);
   await audit("USER_DELETED", { userId: admin.id, entity: "User", entityId: u.id, summary: `deleted user ${u.name} (${u.email})`, detail: { name: u.name, email: u.email, role: u.orgRole, programs: impact.programs, ...res } });
   revalidatePath("/admin");
-  return { ok: true, message: `${u.name} was deleted. Their tasks and records stay, with the name left blank.` };
+  return { ok: true, message: `${u.name} was deleted.${h.note} Completed tasks keep their name; other records stay with the name left blank.` };
 }
 
 /** Admin › Users › Match Users and Resources: the same additive pass as the one-time backfill. */

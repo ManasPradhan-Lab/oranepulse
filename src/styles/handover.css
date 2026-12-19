@@ -1,0 +1,15 @@
+/* Responsibility Handover: the replacement pop-up and the Handover screen. Theme tokens only (Paper White applies). */
+.ho-overlay { position: fixed; inset: 0; background: rgba(9, 30, 66, .45); display: flex; align-items: flex-start; justify-content: center; padding-top: 10vh; z-index: 70; }
+.ho-dialog { width: min(620px, 94vw); margin: 0; max-height: 80vh; overflow: auto; }
+.ho-dialog h4 { margin: 12px 0 4px; }
+.ho-field { display: grid; grid-template-columns: 170px 1fr; gap: 8px 12px; align-items: center; margin: 8px 0; }
+.ho-field > label { color: var(--text2); font-size: 12px; font-weight: 600; }
+.ho-field select, .ho-field input { font: inherit; border: 1px solid var(--border); border-radius: 3px; padding: 5px 8px; width: 100%; }
+.ho-table { width: 100%; font-size: 12px; }
+.ho-pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 14px; align-items: end; }
+.ho-pick label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--text2); }
+.ho-pick select, .ho-pick input { font: inherit; font-weight: 400; color: var(--text); border: 1px solid var(--border); border-radius: 3px; padding: 5px 8px; }
+.ho-grp td { background: var(--bg); font-weight: 600; }
+.ho-off td { color: var(--muted); text-decoration: line-through; }
+.ho-list { max-height: 55vh; overflow: auto; margin-top: 10px; }
+.ho-list thead th { position: sticky; top: 0; z-index: 1; }

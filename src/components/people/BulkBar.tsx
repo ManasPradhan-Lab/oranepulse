@@ -12,6 +12,8 @@ type Opts = {
   managers: { id: string; name: string }[]; statuses: { value: string; label: string }[];
   programs: { id: string; label: string; modules: { id: string; code: string }[] }[];
   canManager: boolean; canStatus: boolean;
+  /** People with an active login who can take over work (Resigned / Exited asks for one). */
+  replacements: { id: string; label: string }[];
 };
 
 const picks = () => [...document.querySelectorAll<HTMLInputElement>("input.bulk-pick")];
@@ -42,12 +44,14 @@ export function BulkBar({ o }: { o: Opts }) {
   const v = (k: string) => f[k] ?? KEEP;
   const set = (k: string, val: string) => { setF((x) => ({ ...x, [k]: val })); setPreview(null); };
   const prog = o.programs.find((p) => p.id === v("programId"));
+  const leaving = v("status") === "RESIGNED" || v("status") === "EXITED";
 
   function build(): BulkSet {
     const s: BulkSet = {};
     const txt = (k: "designation" | "resourceType" | "location" | "contractorCompany" | "managerId") => { if (v(k) !== KEEP) s[k] = v(k) || null; };
     txt("designation"); txt("resourceType"); txt("contractorCompany"); txt("location"); txt("managerId");
     if (v("status") !== KEEP) s.status = v("status");
+    if (leaving && v("replacementId") !== KEEP && v("replacementId")) s.replacementId = v("replacementId");
     if (v("attendance") !== KEEP) s.attendanceApplicable = v("attendance") === "yes";
     if (prog) {
       s.alloc = { programId: prog.id };
@@ -100,6 +104,15 @@ export function BulkBar({ o }: { o: Opts }) {
             {sel("location", "Location", L(o.location), "Clear")}
             {o.canManager && sel("managerId", "People Manager", o.managers.map((m) => ({ value: m.id, label: m.name })), "No People Manager")}
             {o.canStatus && sel("status", "Status", o.statuses)}
+            {o.canStatus && leaving && (
+              <label>Replacement Resource <span className="err">*</span>
+                <select value={v("replacementId") === KEEP ? "" : v("replacementId")} onChange={(e) => set("replacementId", e.target.value)}>
+                  <option value="">Who is the replacement?</option>
+                  {o.replacements.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+                </select>
+                <span className="muted small">Their open tasks and roles move to this person; completed tasks keep their name.</span>
+              </label>
+            )}
             {sel("attendance", "Attendance Applicable", [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }])}
           </div>
           {o.programs.length > 0 && (

@@ -12,6 +12,8 @@ import { asPerson, loadViewer, settingsFor, todayIso } from "@/server/people/con
 import { performanceOf } from "@/server/people/performance";
 import { releaseFromProgram, saveResourceDetails, setAllocation, setManager, setStaffStatus } from "@/server/people/actions";
 import { DateInput } from "@/components/DateInput";
+import { canHandOver, handoverRights } from "@/lib/handover";
+import { LeavingStatusForm } from "@/components/handover/LeavingStatusForm";
 import { photoUrl } from "@/lib/photo";
 import { TypeCompanyFields } from "@/components/people/TypeCompanyFields";
 import { MasterSelect } from "@/components/masters/MasterSelect";
@@ -262,7 +264,7 @@ export default async function ResourcePage({ params, searchParams }: { params: P
         </section>
       )}
 
-      {tab === "staffing" && <Staffing r={r} managers={managers} mayStaff={mayStaff} canAtt={canChangeAttendance(v, person)} />}
+      {tab === "staffing" && <Staffing r={r} managers={managers} mayStaff={mayStaff} canAtt={canChangeAttendance(v, person)} canHand={canHandOver(handoverRights(user))} />}
       {tab === "attendance" && <AttendanceTab r={r} />}
 
       {tab === "timesheets" && (
@@ -337,7 +339,7 @@ type Res = Prisma.ResourceGetPayload<{
   include: { allocations: { include: { program: true; module: true } }; manager: true; user: true; staffLog: true; leaveReqs: true; timesheets: { include: { program: true; lines: true } } };
 }>;
 
-async function Staffing({ r, managers, mayStaff, canAtt }: { r: Res; managers: { id: string; name: string }[]; mayStaff: boolean; canAtt: boolean }) {
+async function Staffing({ r, managers, mayStaff, canAtt, canHand }: { r: Res; managers: { id: string; name: string }[]; mayStaff: boolean; canAtt: boolean; canHand: boolean }) {
   const names = new Map((await db.user.findMany({ where: { id: { in: r.staffLog.map((l) => l.byId).filter(Boolean) as string[] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
   const st = STAFF_STATUS[r.status as StaffStatus] ?? STAFF_STATUS.ACTIVE;
   return (
@@ -362,7 +364,7 @@ async function Staffing({ r, managers, mayStaff, canAtt }: { r: Res; managers: {
         {mayStaff && (
           <details className="rp-details">
             <summary><b>Change Status</b> <span className="muted small">notice period, resigned, long leave</span></summary>
-            <form action={setStaffStatus} className="stack">
+            <LeavingStatusForm action={setStaffStatus} resourceId={r.id} current={r.status} className="stack">
               <input type="hidden" name="resourceId" value={r.id} />
               <label>Status <select name="status" defaultValue={r.status}>{Object.entries(STAFF_STATUS).map(([k, x]) => <option key={k} value={k}>{x.label}</option>)}</select></label>
               <DateInput name="lastDay" label="Last Working Day" defaultValue={r.lastDay} />
@@ -370,10 +372,12 @@ async function Staffing({ r, managers, mayStaff, canAtt }: { r: Res; managers: {
               <DateInput name="leaveTo" label="Long Leave To" defaultValue={r.leaveTo} />
               <label>Note <input name="note" defaultValue={r.statusNote ?? ""} /></label>
               <label><input type="checkbox" name="request" defaultChecked /> Raise a Replacement or Backfill request for HR</label>
+              <p className="muted small">Resigned or Exited asks who the replacement is: their open tasks and roles move to that person; completed tasks keep their name.</p>
               <div><button className="btn primary">Save Status</button></div>
-            </form>
+            </LeavingStatusForm>
           </details>
         )}
+        {canHand && <p className="rp-actions"><Link className="btn" href={`/handover?from=${encodeURIComponent(r.id)}`}>Hand Over Responsibilities</Link> <span className="muted small">move {r.name.split(" ")[0]}&apos;s open tasks, module leads and actions to someone else, with a preview first</span></p>}
       </section>
       <section className="widget">
         <header>History</header>
