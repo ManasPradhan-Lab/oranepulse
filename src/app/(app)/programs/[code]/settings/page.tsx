@@ -1,3 +1,4 @@
+import { ShortCodeInput } from "@/components/ShortCodeInput";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
@@ -39,7 +40,7 @@ export default async function ProgramSettings({ params, searchParams }: { params
         <input type="hidden" name="program" value={p.code} />
         <div className="form-grid">
           <label><span>Program Name</span><input name="name" required defaultValue={p.name} maxLength={120} /></label>
-          <label><span>Short Code</span><input name="newCode" required defaultValue={p.code} maxLength={20} />
+          <label><span>Short Code</span><ShortCodeInput name="newCode" defaultValue={p.code} current={p.code} />
             <small className="muted">Used in links. The project number {p.number} and all references (e.g. {p.number}-TSK-0001) never change.</small></label>
           <label><span>Portfolio</span><select name="portfolioId" defaultValue={p.portfolioId}>{portfolios.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
           <label><span>Customer</span><input name="customer" list="customers" defaultValue={customer?.name ?? ""} placeholder="Type a name or pick one" /></label>

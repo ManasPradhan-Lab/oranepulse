@@ -1,3 +1,4 @@
+import { ShortCodeInput } from "@/components/ShortCodeInput";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import type { Role } from "@prisma/client";
@@ -89,7 +90,7 @@ export default async function Setup({ params, searchParams }: { params: Promise<
           {hidden}<input type="hidden" name="from" value="setup" />
           <div className="form-grid">
             <label><span>Program Name</span><input name="name" required defaultValue={p.name} maxLength={120} /></label>
-            <label><span>Short Code</span><input name="newCode" required defaultValue={p.code} maxLength={20} />
+            <label><span>Short Code</span><ShortCodeInput name="newCode" defaultValue={p.code} current={p.code} />
               <small className="muted">Used in links. Project number {p.number} and references like {p.number}-TSK-0001 never change.</small></label>
             <label><span>Portfolio</span><select name="portfolioId" defaultValue={p.portfolioId}>{portfolios.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
             <label><span>Customer</span><input name="customer" list="setup-customers" defaultValue={customerName} placeholder="Type a name or pick one" /></label>
