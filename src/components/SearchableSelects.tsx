@@ -162,6 +162,7 @@ function enhance(s: HTMLSelectElement) {
   box.addEventListener("keydown", (e) => {
     if (!cur) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp" || (e.altKey && e.key === "ArrowDown")) { e.preventDefault(); open(box); }
+      else if (e.key === "Enter") { e.preventDefault(); open(box); } // Enter in a pick list never submits its form (it made duplicate FRDs)
       return;
     }
     if (e.key === "ArrowDown") { e.preventDefault(); cur.at = Math.min(cur.shown.length - 1, cur.at + 1); highlight(); }
