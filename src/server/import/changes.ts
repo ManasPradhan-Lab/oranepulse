@@ -4,7 +4,7 @@ import "server-only";
 // shown before anything is saved.
 import { db } from "@/lib/db";
 import { isoDate } from "@/lib/dates";
-import { ownerShown } from "@/lib/assignees";
+import { ownerShown, splitOwners } from "@/lib/assignees";
 import { ROLE_LABEL } from "@/lib/permissions";
 import type { ParsedProgram } from "./eepWorkbook";
 import { addRow, diffTasks, emptyPreview, fieldChanges, roleFromText, type ChangePreview, type TaskNow } from "./diff";
@@ -19,6 +19,9 @@ export const taskIdOf = (pid: string, t: { key: string; id?: string }) => t.id ?
 export async function prepareTemplateImport(programId: string, p: ParsedProgram): Promise<ChangePreview> {
   const pid = programId;
   const issue = (k: string) => { p.issues[k] = (p.issues[k] ?? 0) + 1; };
+  const problems = (p.problems ??= []);
+  const flag = (row: number | null, column: string, value: string, message: string, level: "error" | "warning" = "warning", sheet = "Tasks") =>
+    problems.push({ sheet, row, column, value: value.slice(0, 80), message, level });
   const pv = emptyPreview();
 
   // ---------------------------------------------------------------- master data
@@ -101,10 +104,14 @@ export async function prepareTemplateImport(programId: string, p: ParsedProgram)
     }];
   }));
   for (const t of p.tasks) {
-    if (t.id && !now.has(t.id)) { issue("Pulse ID not in this program (deleted, or from another program): row added as new"); delete t.id; }
-    if (t.parentId && !now.has(t.parentId)) { issue("Parent ID not in this program: row put at the top level"); t.parentId = null; }
+    if (t.id && !now.has(t.id)) {
+      issue("Pulse ID not in this program (deleted, or from another program): row added as new");
+      flag(t.srcRowNo, "Pulse ID", t.id, "no such row in this program (deleted, or copied from another program). Clear the Pulse ID to add it as a new row", "error");
+      delete t.id;
+    }
+    if (t.parentId && !now.has(t.parentId)) { issue("Parent ID not in this program: row put at the top level"); flag(t.srcRowNo, "Parent ID", t.parentId, "no such row in this program: the row goes to the top level"); t.parentId = null; }
     const was = t.id ? now.get(t.id) : now.get(`${pid}.${t.key}`);
-    if (was && was.kind !== t.kind) { issue("Type can't change on an existing row: kept as it is"); t.kind = was.kind as "SECTION" | "TASK"; }
+    if (was && was.kind !== t.kind) { issue("Type can't change on an existing row: kept as it is"); flag(t.srcRowNo, "Type", t.kind === "SECTION" ? "Section" : "Task", "an existing row keeps its type"); t.kind = was.kind as "SECTION" | "TASK"; }
   }
   const byKey = new Map(p.tasks.map((t) => [t.key, t]));
   const idOf = (t: { key: string; id?: string }) => taskIdOf(pid, t);
@@ -133,6 +140,22 @@ export async function prepareTemplateImport(programId: string, p: ParsedProgram)
       else { pv.counts.team.new++; addRow(pv, { what: "Team", ref: m.email, title: u.name, action: "NEW", changes: [{ field: "Role", from: "", to: ROLE_LABEL[role] }] }); }
     }
   }
+  // ---------------------------------------------------------------- things the upload would create, and owners Pulse doesn't know
+  for (const s of p.streams) if (!dbStreamOf(s.key)) flag(null, "Stream", s.name, "new stream: it will be created", "warning", "Streams / Tasks");
+  for (const m of p.modules) if (!modules.some((x) => (m.id ? x.id === m.id : x.code === m.code))) flag(null, "Module Code", m.code, `new module "${m.name}": it will be created`, "warning", "Modules / Tasks");
+  for (const m of p.milestones) if (!m.id && !milestones.some((x) => x.code === m.code)) flag(null, "Milestone", m.code, "new milestone: it will be created", "warning", "Milestones / Tasks");
+  const names = new Set([
+    ...(await db.user.findMany({ where: { active: true }, select: { name: true } })).map((u) => u.name.toLowerCase()),
+    ...(await db.resource.findMany({ select: { name: true } })).map((r) => r.name.toLowerCase()),
+  ]);
+  const unknown = new Map<string, number[]>();
+  for (const t of p.tasks) {
+    if (t.kind !== "TASK" || !t.ownerName) continue;
+    const was = now.get(idOf(t));
+    if (was && (was.owner ?? "").toLowerCase() === t.ownerName.toLowerCase()) continue; // unchanged owner: not this upload's problem
+    for (const n of splitOwners(t.ownerName)) if (!names.has(n.toLowerCase())) unknown.set(n, [...(unknown.get(n) ?? []), t.srcRowNo ?? 0]);
+  }
+  for (const [n, rowsOf] of unknown) flag(rowsOf[0] || null, "Owner", n, `not a Pulse user or resource${rowsOf.length > 1 ? ` (${rowsOf.length} rows)` : ""}: saved as text, nobody is assigned`);
   p.preview = pv;
   return pv;
 }

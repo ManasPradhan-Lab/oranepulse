@@ -1,7 +1,7 @@
 // The Pulse task template: one "Tasks" sheet, one row per task, for any program (Manas's rule: every import offers a
 // downloadable template). Parsed into the same ParsedProgram as the EEP workbook, so both share writeProgram().
 import ExcelJS from "exceljs";
-import { parseDateInput, isoDate } from "@/lib/dates";
+import { formatDate, parseDateInput, isoDate } from "@/lib/dates";
 import type { ParsedProgram, TaskStatus } from "./eepWorkbook";
 import { type Cell, d, num, s, sheetRows } from "./xlsx";
 import { addProgramSheet, PROGRAM_FIELDS, RESOURCE_SHEET, setupSheet, setupValues, TEAM_SHEET, type Val } from "./masterSheetDefs";
@@ -167,26 +167,34 @@ export function parseTaskTemplate(wb: ExcelJS.Workbook, source = "tasks.xlsx"): 
   type Row = ParsedProgram["tasks"][number];
   const pending: { t: Row; parentPulseId: string | null; section: string | null; streamKey: string }[] = [];
   const byPulseId = new Map<string, Row>();
+  const problems: NonNullable<ParsedProgram["problems"]> = (out.problems = []);
   rows.slice(1).forEach((r, i) => {
+    const bad = (column: string, value: unknown, message: string, level: "error" | "warning" = "error") =>
+      problems.push({ sheet: ws.name, row: i + 2, column, value: value == null ? "" : String(value instanceof Date ? isoDate(value) : value).slice(0, 80), message, level });
     const title = s(v(r, "Task"));
     const mc = s(v(r, "Module Code"))?.toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 12);
     if (!title && !mc) return;
-    if (!title || !mc) { issue("row without Module Code or Task: skipped"); return; }
+    if (!title || !mc) { issue("row without Module Code or Task: skipped"); bad(!title ? "Task" : "Module Code", "", "required: the row has no " + (!title ? "Task" : "Module Code")); return; }
     const pulseId = s(v(r, "Pulse ID"));
-    if (pulseId && byPulseId.has(pulseId)) { issue("same Pulse ID twice: later row skipped (copy rows without their Pulse ID)"); return; }
+    if (pulseId && byPulseId.has(pulseId)) { issue("same Pulse ID twice: later row skipped (copy rows without their Pulse ID)"); bad("Pulse ID", pulseId, "the same Pulse ID is on an earlier row: clear it on a copied row"); return; }
+    const typeText = s(v(r, "Type"));
+    if (typeText && !/^(section|task)$/i.test(typeText)) bad("Type", typeText, "Type must be Task or Section");
     const isSection = /^section$/i.test(s(v(r, "Type")) ?? "");
     // Blank Stream: the module's stream when the module is already known, else Main.
     const sk = streamKey(s(v(r, "Stream")) ?? out.streams.find((x) => x.key === out.modules.find((m) => m.code === mc)?.streamKey)?.name ?? "Main");
     if (!out.modules.some((m) => m.code === mc)) out.modules.push({ code: mc, name: s(v(r, "Module Name")) ?? mc, streamKey: sk, sourceSheet: ws.name, weightPct: 0 });
     const ms = isSection ? null : s(v(r, "Milestone"))?.toUpperCase() ?? null;
     if (ms && !out.milestones.some((m) => (m.streamKey === sk || m.streamKey === null) && m.code === ms)) out.milestones.push({ streamKey: sk, code: ms, name: ms, due: null });
-    let pct = num(v(r, "% Complete")) ?? 0;
+    const pctCell = v(r, "% Complete");
+    let pct = num(pctCell) ?? 0;
+    if (pctCell !== null && pctCell !== "" && num(pctCell) === null) bad("% Complete", pctCell, "not a number");
+    if (pct < 0 || pct > 100) bad("% Complete", pctCell, "must be between 0% and 100%");
     if (pct > 1) pct = pct / 100;
     pct = Math.max(0, Math.min(1, pct));
     const raw = isSection ? null : s(v(r, "Status"));
     let status: TaskStatus = raw ? STATUS[raw.toLowerCase()] ?? "NOT_STARTED" : pct >= 1 ? "COMPLETE" : pct > 0 ? "IN_PROGRESS" : "NOT_STARTED";
-    if (raw && !STATUS[raw.toLowerCase()]) issue(`status not understood: "${raw}"`);
-    if (status === "COMPLETE" && pct < 1 && num(v(r, "% Complete")) !== null) issue("Status Complete with % Complete below 100: kept Complete (100%)");
+    if (raw && !STATUS[raw.toLowerCase()]) { issue(`status not understood: "${raw}"`); bad("Status", raw, "Status must be Not Started, In Progress, On Hold or Complete"); }
+    if (status === "COMPLETE" && pct < 1 && num(v(r, "% Complete")) !== null) { issue("Status Complete with % Complete below 100: kept Complete (100%)"); bad("% Complete", `${Math.round(pct * 100)}%`, "Status is Complete, so it is saved as 100%", "warning"); }
     if (status === "COMPLETE") pct = 1;
     else if (pct >= 1) status = "COMPLETE";
     // Key: the Pulse ID when there is one; else Row ID / row number (template), or module + title for rows added to an export,
@@ -195,17 +203,23 @@ export function parseTaskTemplate(wb: ExcelJS.Workbook, source = "tasks.xlsx"): 
     let key = pulseId ? `ID-${safe(pulseId)}` : `${safe(mc)}-R${safe(rowId)}`;
     if (seen.has(key)) { issue(pulseId ? "same Pulse ID twice: later row skipped" : "same Row ID twice: later rows renumbered"); if (pulseId) return; let n = 2; while (seen.has(`${key}-${n}`)) n++; key = `${key}-${n}`; }
     seen.add(key);
+    function dateAt(c: string) {
+      const cell = v(r, c);
+      return date(cell, (k) => { issue(k); bad(c, cell, "date not understood (use a date, or e.g. 1812, 18/12/2026, 18 Dec 2026)"); });
+    }
     const gapCodes = isSection ? [] : (s(v(r, "Gap IDs")) ?? "").split(/[,;\s]+/).map((x) => x.trim().toUpperCase()).filter(Boolean);
     for (const g of gapCodes) if (!out.gaps.some((x) => x.gapCode === g))
       out.gaps.push({ gapCode: g, moduleCode: mc, title: null, milestone: ms ? { streamKey: sk, code: ms } : null, stage: "NOT_STARTED", sourceStatus: null, owner: null, gapType: null, deliveredBy: null, due: null });
     const t: Row = {
       key, parentKey: null, moduleCode: mc, kind: isSection ? "SECTION" : "TASK", srcRowNo: i + 2, activityCode: null, gapCodes, milestoneCode: ms, title: title.slice(0, 200), detail: s(v(r, "Detail")),
-      ownerName: isSection ? null : s(v(r, "Owner")), plannedStart: date(v(r, "Planned Start"), issue), plannedEnd: date(v(r, "Planned End"), issue),
-      actualStart: date(v(r, "Actual Start"), issue), actualEnd: date(v(r, "Actual End"), issue), pct: isSection ? 0 : pct, status: isSection ? "NOT_STARTED" : status, sourceStatus: raw, itemType: "TASK", lifecycleStep: null,
+      ownerName: isSection ? null : s(v(r, "Owner")), plannedStart: dateAt("Planned Start"), plannedEnd: dateAt("Planned End"),
+      actualStart: dateAt("Actual Start"), actualEnd: dateAt("Actual End"), pct: isSection ? 0 : pct, status: isSection ? "NOT_STARTED" : status, sourceStatus: raw, itemType: "TASK", lifecycleStep: null,
       // A blank cell on an exported row clears the field; on a template row it leaves what Pulse has.
       custom: Object.fromEntries(extra.flatMap((x, k) => { const c = r[x.i]; const val = c instanceof Date ? isoDate(c) : s(c); return val ? [[String(k + 1), val.slice(0, 500)]] : pulseId ? [[String(k + 1), ""]] : []; })),
       ...(pulseId ? { id: pulseId } : {}),
     };
+    if (t.plannedStart && t.plannedEnd && t.plannedEnd < t.plannedStart) bad("Planned End", formatDate(t.plannedEnd), `before Planned Start (${formatDate(t.plannedStart)})`, "warning");
+    if (t.actualStart && t.actualEnd && t.actualEnd < t.actualStart) bad("Actual End", formatDate(t.actualEnd), `before Actual Start (${formatDate(t.actualStart)})`, "warning");
     if (pulseId) byPulseId.set(pulseId, t);
     out.tasks.push(t);
     pending.push({ t, parentPulseId: s(v(r, "Parent ID")), section: isSection ? null : s(v(r, "Section")), streamKey: sk });
@@ -232,7 +246,7 @@ export function parseTaskTemplate(wb: ExcelJS.Workbook, source = "tasks.xlsx"): 
   for (const t of out.tasks) {
     const path = new Set<string>([t.key]);
     for (let p = t.parentKey ? byKey.get(t.parentKey) : undefined; p; p = p.parentKey ? byKey.get(p.parentKey) : undefined) {
-      if (path.has(p.key)) { issue("Parent IDs form a loop: row moved to the top level"); t.parentKey = null; break; }
+      if (path.has(p.key)) { issue("Parent IDs form a loop: row moved to the top level"); problems.push({ sheet: ws.name, row: t.srcRowNo, column: "Parent ID", value: t.id ?? "", message: "Parent IDs form a loop: the row is put at the top level", level: "warning" }); t.parentKey = null; break; }
       path.add(p.key);
     }
   }
