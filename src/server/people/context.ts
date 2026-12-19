@@ -19,7 +19,7 @@ export async function loadViewer(user: CurrentUser): Promise<Viewer> {
   };
 }
 
-export type PeopleFilter = { programId?: string; streamId?: string; moduleId?: string; q?: string; includeExited?: boolean };
+export type PeopleFilter = { programId?: string; streamId?: string; moduleId?: string; q?: string; includeExited?: boolean; attendanceOnly?: boolean };
 
 const personInclude = {
   allocations: { include: { program: { select: { id: true, code: true, number: true, portfolioId: true } }, module: { select: { id: true, code: true, streamId: true } } } },
@@ -38,6 +38,7 @@ export async function scopedPeople(v: Viewer, f: PeopleFilter = {}, test: (v: Vi
   else if (f.streamId) alloc.module = { streamId: f.streamId };
   const where: Prisma.ResourceWhereInput = {
     ...(f.includeExited ? {} : { status: { not: "EXITED" } }),
+    ...(f.attendanceOnly ? { attendanceApplicable: true } : {}),
     ...(Object.keys(alloc).length ? { allocations: { some: { ...alloc, pct: { gt: 0 } } } } : {}),
     ...(f.q ? { OR: [{ name: { contains: f.q, mode: "insensitive" } }, { designation: { contains: f.q, mode: "insensitive" } }] } : {}),
   };

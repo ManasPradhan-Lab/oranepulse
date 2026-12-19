@@ -6,7 +6,7 @@ import { addDaysIso, disciplineScore, productivityScore, utcDate, weekday, worki
 import { todayIso } from "./context";
 import { assignedTo } from "@/lib/assignees";
 
-export async function performanceOf(resourceId: string, userId: string | null) {
+export async function performanceOf(resourceId: string, userId: string | null, attendance = true) {
   const today = todayIso();
   const from = addDaysIso(today, -91);
   const [att, hols, leaves, sheets, tasks] = await Promise.all([
@@ -18,7 +18,7 @@ export async function performanceOf(resourceId: string, userId: string | null) {
   ]);
   const days = workingDays(from, addDaysIso(today, -1), new Set(hols.map((h) => isoDay(h.date))));
   const leaveDays = att.filter((a) => a.code === "L").length;
-  const marked = days.length ? att.filter((a) => a.source !== "MANAGER").length / Math.max(1, days.length - leaveDays) : null;
+  const marked = !attendance ? null : days.length ? att.filter((a) => a.source !== "MANAGER").length / Math.max(1, days.length - leaveDays) : null;
   const tsOnTime = sheets.filter((s) => s.log[0]).length
     ? sheets.filter((s) => s.log[0] && s.log[0].at <= new Date(utcDate(addDaysIso(isoDay(s.weekStart), 7)).getTime() + 6.5 * 36e5)).length / sheets.filter((s) => s.log[0]).length : null;
   const leaveAhead = leaves.length ? leaves.filter((l) => l.from.getTime() - l.createdAt.getTime() >= 3 * 864e5).length / leaves.length : null;

@@ -57,6 +57,7 @@ model User {
   active              Boolean           @default(true)
   /// Bumped on password reset or deactivation; sessions signed with an older value stop working.
   sessionVersion      Int               @default(0)
+  photoKey            String? // profile photo in storage (src/lib/storage.ts), set on My Profile
   createdAt           DateTime          @default(now())
   memberships         Membership[]
   favorites           Favorite[]
@@ -437,6 +438,8 @@ model Resource {
   employeeId   String?           @unique // company Employee ID (HR number); the Resource ID stays the record key
   weeklyHours  Float? // contracted hours a week
   phone        String?
+  contractorCompany    String? // Masters list "contractorCompany"; only when resourceType is Contractor
+  attendanceApplicable Boolean @default(true) // false = left out of the attendance register, Who's Out and Team Today counts
   managerId    String? // People Manager (reporting manager): may set this person's WFH, leave and attendance (Manas, 18 Dec)
   user         User?             @relation(fields: [userId], references: [id])
   manager      User?             @relation("PeopleManager", fields: [managerId], references: [id], onDelete: SetNull)

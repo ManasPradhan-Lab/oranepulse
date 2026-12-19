@@ -5,13 +5,15 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { formatDate } from "@/lib/dates";
 import {
-  ATT, band, canChangeAttendance, canEditResource, canSeeAttendance, canSeePay, canSeePerformance, canStaff, freeFor, monthDays, monthlyCost,
+  ATT, band, CONTRACTOR_TYPE, canChangeAttendance, canEditResource, canSeeAttendance, canSeePay, canSeePerformance, canStaff, freeFor, monthDays, monthlyCost,
   STAFF_STATUS, totals, cellCode, mainProgram, isAttCode, TS_LABEL, utcDate, type StaffStatus, type TsStatus,
 } from "@/lib/people";
 import { asPerson, loadViewer, settingsFor, todayIso } from "@/server/people/context";
 import { performanceOf } from "@/server/people/performance";
 import { releaseFromProgram, saveResourceDetails, setAllocation, setManager, setStaffStatus } from "@/server/people/actions";
 import { DateInput } from "@/components/DateInput";
+import { photoUrl } from "@/lib/photo";
+import { TypeCompanyFields } from "@/components/people/TypeCompanyFields";
 import { MasterSelect } from "@/components/masters/MasterSelect";
 import { getOptionsMap } from "@/server/masters/options";
 
@@ -42,14 +44,14 @@ export default async function ResourcePage({ params, searchParams }: { params: P
   const person = asPerson(r);
   if (!canSeeAttendance(v, person) && !canSeePerformance(v, person)) notFound();
 
-  const perf = canSeePerformance(v, person) ? await performanceOf(r.id, r.userId) : null;
+  const perf = canSeePerformance(v, person) ? await performanceOf(r.id, r.userId, r.attendanceApplicable) : null;
   const tab: Tab = TABS.includes(sp.tab as Tab) && (sp.tab !== "performance" || perf) ? (sp.tab as Tab) : "profile";
   const href = (t: Tab) => `/resources/${encodeURIComponent(r.id)}?tab=${t}`;
 
   const seePay = canSeePay(user.orgRole);
   const mayEdit = canEditResource(v, person);
   const editing = mayEdit && sp.edit === "1";
-  const opts = editing ? await getOptionsMap(["resourceType", "designation", "location"]) : { resourceType: [], designation: [], location: [] };
+  const opts = editing ? await getOptionsMap(["resourceType", "designation", "location", "contractorCompany"]) : { resourceType: [], designation: [], location: [], contractorCompany: [] };
   const staffRoles = [user.orgRole, ...user.memberships.map((m) => m.role)];
   const mayStaff = staffRoles.some(canStaff);
   const myStaffProgs = !mayStaff ? [] : ["ADMIN", "PORTFOLIO_MGR", "HR_HEAD"].includes(user.orgRole)
@@ -73,7 +75,8 @@ export default async function ResourcePage({ params, searchParams }: { params: P
       <div className="crumbs"><Link href="/resources">Resources</Link> › {r.name}</div>
 
       <section className="widget rp-head">
-        <span className="avatar rp-avatar">{initials(r.name)}</span>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {r.user?.photoKey ? <img src={photoUrl(r.user)!} alt="" className="avatar rp-avatar" /> : <span className="avatar rp-avatar">{initials(r.name)}</span>}
         <div className="rp-who">
           <h1>{r.name} <span className={`loz ${st.loz}`}>{st.label}</span></h1>
           <div className="muted">{sub || "No designation yet"}</div>
@@ -108,7 +111,10 @@ export default async function ResourcePage({ params, searchParams }: { params: P
         <>
           <div className="rp-cards">
             <section className="widget">
-              <header>Identity {mayEdit && <span className="wright"><Link className="btn sm primary" href={`${href("profile")}&edit=1`}>Edit Details</Link></span>}</header>
+              <header>Identity <span className="wright">
+                {r.userId && (r.userId === user.id || user.orgRole === "ADMIN") && <Link className="btn sm" href={r.userId === user.id ? "/profile" : `/profile?u=${encodeURIComponent(r.userId)}`}>Photo and Status</Link>}
+                {mayEdit && <Link className="btn sm primary" href={`${href("profile")}&edit=1`}>Edit Details</Link>}
+              </span></header>
               <dl className="kv">
                 <dt>Name</dt><dd>{r.name}</dd>
                 <dt>Employee ID</dt><dd><Empty v={r.employeeId} /></dd>
@@ -122,10 +128,12 @@ export default async function ResourcePage({ params, searchParams }: { params: P
               <header>Work</header>
               <dl className="kv">
                 <dt>Type</dt><dd><Empty v={r.resourceType} /></dd>
+                {r.resourceType === CONTRACTOR_TYPE && <><dt>Contractor Company</dt><dd><Empty v={r.contractorCompany} /></dd></>}
                 <dt>Designation</dt><dd><Empty v={r.designation} /></dd>
                 <dt>Location</dt><dd><Empty v={r.location} /></dd>
                 <dt>Joined On</dt><dd>{r.joinedOn ? formatDate(r.joinedOn) : <span className="muted">Not set</span>}</dd>
                 <dt>Weekly Hours</dt><dd>{r.weeklyHours != null ? `${r.weeklyHours} h` : <span className="muted">Not set</span>}</dd>
+                <dt>Attendance</dt><dd>{r.attendanceApplicable ? "Applicable" : <span className="loz">Not Applicable</span>}</dd>
               </dl>
             </section>
             {seePay && (
@@ -155,11 +163,14 @@ export default async function ResourcePage({ params, searchParams }: { params: P
           </div>
           <h3>Work</h3>
           <div className="grid2">
-            <label>Type <MasterSelect name="resourceType" options={opts.resourceType} current={r.resourceType} blank="Not set" /></label>
+            <TypeCompanyFields types={opts.resourceType} companies={opts.contractorCompany} type={r.resourceType} company={r.contractorCompany} contractor={CONTRACTOR_TYPE} />
             <label>Designation <MasterSelect name="designation" options={opts.designation} current={r.designation} blank="Not set" /></label>
             <label>Location <MasterSelect name="location" options={opts.location} current={r.location} blank="Not set" /></label>
             <div className="fld"><DateInput name="joinedOn" label="Joined On" defaultValue={r.joinedOn} /></div>
             <label>Weekly Hours <input name="weeklyHours" type="number" min={0} max={80} step={0.5} defaultValue={r.weeklyHours ?? ""} placeholder="40" /></label>
+            <label>Attendance Applicable
+              <select name="attendanceApplicable" defaultValue={r.attendanceApplicable ? "yes" : "no"}><option value="yes">Yes, track in the Attendance Register</option><option value="no">No, leave out of attendance</option></select>
+            </label>
           </div>
           {seePay && (
             <>
@@ -382,11 +393,12 @@ async function AttendanceTab({ r }: { r: Res }) {
   const t = totals(month.map((d) => { const c = mk.get(d); return cellCode({ marked: c && isAttCode(c) ? c : null, holiday: hol.has(d), date: d, today, unmarkedAbsent }); }));
   return (
     <>
-      <div className="tiles">
+      {!r.attendanceApplicable && <p className="muted rp-msg">Attendance is not applicable for this person, so they are left out of the Attendance Register, Who&apos;s Out and Team Today counts. Change it under Profile › Edit Details.</p>}
+      {r.attendanceApplicable && <div className="tiles">
         <Link className="tile" href={`/attendance?q=${encodeURIComponent(r.name)}`}><label>Present This Month</label><b>{t.WFO + t.WFH + t.CS}</b><span>WFO {t.WFO} · WFH {t.WFH} · Client Site {t.CS}</span></Link>
         <div className="tile"><label>Leave</label><b>{t.leaveDays}</b><span>days this month</span></div>
         <div className="tile"><label>Absent</label><b>{t.absent}</b><span>days this month</span></div>
-      </div>
+      </div>}
       <section className="widget">
         <header>Leave and WFH Requests <span className="wright small"><Link href={`/attendance?q=${encodeURIComponent(r.name)}`}>Open in the Register</Link></span></header>
         <table>

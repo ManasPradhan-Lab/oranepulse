@@ -7,6 +7,9 @@ export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
     changes: [
+      "My Profile (click your name in the top bar): change your own photo, phone and location, and set today's status (In Office, Work From Home, Onsite; Apply Leave opens a leave request). Email stays the sign-in and only Admin changes it. Admin can open anyone's profile from their resource page (Photo and Status). Logged.",
+      "Resource Edit Details: choosing Type Contractor asks for the Contractor Company, picked from the new Admin › Masters › Contractor Companies list (starts with Dyotis and Saltoris). Contractor is locked in Resource Types.",
+      "Attendance Applicable (yes/no) on each resource: people set to No are left out of the Attendance Register and its export, Who's Out, Team Today counts and the attendance part of their Discipline score.",
       "Program Setup wizard: Back, Save and Next at the top of each step as well as the bottom. Next saves the step first (program details, financials, module leads or the grid) and stays on the step if the save fails.",
       "Setup grids: Excel-style fill handle (drag the small square at the bottom-right of a cell up or down to copy it; double-click to fill down), and dropdown cells (Stream, Parent, Module, Lead) are now type-to-filter lists drawn over the page, never clipped, with Up/Down, Enter, Esc and Alt+Down.",
       "Plan Grid: the same fill handle on the selection (drag to copy the selected cells up or down; double-click to fill to the last row).",

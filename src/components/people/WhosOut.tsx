@@ -11,7 +11,7 @@ export async function WhosOutToday({ full = false }: { full?: boolean }) {
   const user = await requireUser();
   if (user.orgRole.startsWith("CUST_")) return null;
   const v = await loadViewer(user);
-  const people = await scopedPeople(v, {});
+  const people = await scopedPeople(v, { attendanceOnly: true });
   const ids = people.map((p) => p.id);
   const today = todayIso();
   const [marks, upcoming] = await Promise.all([
