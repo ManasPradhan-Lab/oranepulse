@@ -10,6 +10,8 @@ import {
 } from "@/lib/people";
 import { asPerson, loadViewer, settingsFor, todayIso } from "@/server/people/context";
 import { performanceOf } from "@/server/people/performance";
+import { teamRollup } from "@/server/people/rollup";
+import { TeamRollup } from "@/components/people/TeamRollup";
 import { releaseFromProgram, saveResourceDetails, setAllocation, setGeneralManagement, setManager, setStaffStatus } from "@/server/people/actions";
 import { DateInput } from "@/components/DateInput";
 import { canHandOver, handoverRights } from "@/lib/handover";
@@ -51,6 +53,11 @@ export default async function ResourcePage({ params, searchParams }: { params: P
   const perf = canSeePerformance(v, person) ? await performanceOf(r.id, r.userId, r.attendanceApplicable) : null;
   const tab: Tab = TABS.includes(sp.tab as Tab) && (sp.tab !== "performance" || perf) ? (sp.tab as Tab) : "profile";
   const href = (t: Tab) => `/resources/${encodeURIComponent(r.id)}?tab=${t}`;
+  const rollup = tab === "performance" ? await teamRollup(r.userId) : null;
+  // Each person's own score in a team list: the person themselves, org-wide roles, or a manager of that program.
+  const showMembers = (programId: string | null) =>
+    v.resourceId === r.id || ["CEO", "CFO", "ADMIN", "PORTFOLIO_MGR"].includes(v.orgRole) ||
+    (!!programId && v.memberships.some((m) => m.programId === programId && ["PROGRAM_MGR", "DELIVERY_MGR", "PORTFOLIO_MGR"].includes(m.role)));
 
   const seePay = canSeePay(user.orgRole);
   const mayEdit = canEditResource(v, person);
@@ -321,6 +328,7 @@ export default async function ResourcePage({ params, searchParams }: { params: P
           </div>
         </section>
       )}
+      {tab === "performance" && perf && rollup && <TeamRollup data={rollup} showMembers={showMembers} />}
     </>
   );
 }
