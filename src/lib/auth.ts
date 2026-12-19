@@ -2,7 +2,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { Role } from "@prisma/client";
-import { readSession, signSession, SESSION_COOKIE, SESSION_HOURS } from "./session";
+import { EMAIL_COOKIE, readSession, sessionHours, signSession, SESSION_COOKIE } from "./session";
 import { db } from "./db";
 import { canOpenProgram, roleIn, type Area, canView } from "./permissions";
 
@@ -30,10 +30,13 @@ export function assertArea(user: CurrentUser, programId: string, area: Area): Ro
   return r;
 }
 
-export async function startSession(user: { id: string; name: string; orgRole: Role; sessionVersion: number }) {
-  const token = await signSession({ uid: user.id, name: user.name, role: user.orgRole, sv: user.sessionVersion });
-  (await cookies()).set(SESSION_COOKIE, token, {
-    httpOnly: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * SESSION_HOURS,
-    secure: process.env.COOKIE_SECURE === "true",
-  });
+export async function startSession(user: { id: string; name: string; email: string; orgRole: Role; sessionVersion: number }, remember = false) {
+  const hours = sessionHours(remember);
+  const token = await signSession({ uid: user.id, name: user.name, role: user.orgRole, sv: user.sessionVersion }, hours);
+  const jar = await cookies();
+  const secure = process.env.COOKIE_SECURE === "true";
+  jar.set(SESSION_COOKIE, token, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * hours, secure });
+  // Remember me: keep the email for next time on this device (the browser's password manager keeps the password).
+  if (remember) jar.set(EMAIL_COOKIE, user.email, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * 24 * 365, secure });
+  else jar.delete(EMAIL_COOKIE);
 }

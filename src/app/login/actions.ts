@@ -36,8 +36,8 @@ export async function signIn(form: FormData) {
     await audit("SIGN_IN_FAILED", { userId: user?.id, entity: "email", entityId: email });
     redirect(`/login?${q({ e: "bad", email, next })}`);
   }
-  await startSession(user!);
-  await audit("SIGN_IN", { userId: user!.id, detail: { method: "password" } });
+  await startSession(user!, form.get("remember") === "on");
+  await audit("SIGN_IN", { userId: user!.id, detail: { method: "password", remember: form.get("remember") === "on" } });
   redirect(next || landingPath(user!.orgRole));
 }
 
@@ -69,8 +69,8 @@ export async function signInWithCode(form: FormData) {
     await audit("OTP_FAILED", { userId: user?.id, entity: "email", entityId: email });
     redirect(`/login?${q({ mode: "code", e: "code", email, sent: "1", next })}`);
   }
-  await startSession(user!);
-  await audit("SIGN_IN", { userId: user!.id, detail: { method: "otp" } });
+  await startSession(user!, form.get("remember") === "on");
+  await audit("SIGN_IN", { userId: user!.id, detail: { method: "otp", remember: form.get("remember") === "on" } });
   redirect(next || landingPath(user!.orgRole));
 }
 

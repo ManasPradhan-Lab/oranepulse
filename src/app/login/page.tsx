@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
+import { EMAIL_COOKIE, rememberDays } from "@/lib/session";
 import { AuthCard } from "@/components/AuthCard";
 import { signIn, sendCode, signInWithCode } from "./actions";
 
@@ -12,7 +14,15 @@ const ERR: Record<string, string> = {
 };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<SP> }) {
-  const { e, next = "", mode, email = "", sent } = await searchParams;
+  const sp = await searchParams;
+  const { e, next = "", mode, sent } = sp;
+  // Remember me: the email comes back from this device's cookie; the browser's password manager fills the password.
+  const saved = (await cookies()).get(EMAIL_COOKIE)?.value ?? "";
+  const email = sp.email ?? saved;
+  const days = rememberDays();
+  const remember = days > 0 && (
+    <label className="check"><input type="checkbox" name="remember" defaultChecked={!!saved} /> Remember me on this device for {days} days</label>
+  );
   const code = mode === "code";
   const tab = (m: "password" | "code", label: string) => (
     <Link className={(m === "code") === code ? "on" : ""} href={`/login?${new URLSearchParams({ ...(m === "code" ? { mode: "code" } : {}), email, next })}`}>{label}</Link>
@@ -22,9 +32,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       <div className="tabs">{tab("password", "Password")}{tab("code", "Email Code")}</div>
       {e && <p className="err">{ERR[e] ?? ERR.bad}</p>}
       {!code && (
-        <form action={signIn}>
-          <label>Work Email<input name="email" type="email" required autoComplete="username" defaultValue={email} /></label>
-          <label>Password<input name="password" type="password" required autoComplete="current-password" /></label>
+        <form action={signIn} autoComplete="on">
+          <label>Work Email<input name="email" type="email" required autoComplete="username" defaultValue={email} autoFocus={!email} /></label>
+          <label>Password<input name="password" type="password" required autoComplete="current-password" autoFocus={!!email} /></label>
+          {remember}
           <input type="hidden" name="next" value={next} />
           <button className="btn primary" type="submit">Sign In</button>
         </form>
@@ -42,6 +53,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <p className="muted small">If {email} has an account, a 6-digit code is on its way. It works once, for 10 minutes.</p>
           <input type="hidden" name="email" value={email} />
           <label>6-Digit Code<input name="code" inputMode="numeric" pattern="\d{6}" maxLength={6} required autoComplete="one-time-code" autoFocus /></label>
+          {remember}
           <input type="hidden" name="next" value={next} />
           <button className="btn primary" type="submit">Sign In</button>
           <Link className="small" href={`/login?${new URLSearchParams({ mode: "code", email, next })}`}>Send a new code</Link>

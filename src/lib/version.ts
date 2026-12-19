@@ -6,7 +6,9 @@ export type Release = { version: string; date: string; title: string; changes: s
 export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
-    changes: [],
+    changes: [
+      "Sign-in: Remember Me keeps you signed in on that device for 30 days (AUTH_REMEMBER_DAYS; 0 hides it) and fills in your email next time; the browser's password manager can save the password. Signing out or a password reset still ends the session.",
+    ],
   },
   {
     version: "1.2.0", date: "2026-12-18", title: "Dependencies, custom fields, Tasks page, Excel export and program setup",
