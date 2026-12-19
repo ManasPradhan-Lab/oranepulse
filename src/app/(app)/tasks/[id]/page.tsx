@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { canOpenProgram, canEditItem, roleIn } from "@/lib/permissions";
+import { canOpenProgram, canEditItem, roleIn, isCustomer } from "@/lib/permissions";
 import { formatDate, isoDate } from "@/lib/dates";
 import { getSetting } from "@/lib/settings";
 import { customValue } from "@/server/grid/data";
@@ -13,6 +13,9 @@ import { pct } from "@/lib/progress";
 import { Lozenge } from "@/components/Shell";
 import { RelationsPanel, type CustDep, type DepRow, type LinkRow, type Place } from "@/components/tasks/Relations";
 import { isOnTask } from "@/lib/assignees";
+import { tagOptions, tagsOf } from "@/server/tags/data";
+import { TagEditor } from "@/components/tags/TagEditor";
+import "@/styles/tags.css";
 
 // Focused task page (Manas, 18 Dec): blockers first ("why it's waiting", what it holds up), a compact
 // Planned/Actual table, everything else under More Details.
@@ -41,13 +44,18 @@ export default async function TaskPage({ params, searchParams }: { params: Promi
   const editable = t.kind !== "SECTION" && !!role && canEditItem(role, "PLAN", isOnTask(t, user.id));
   const today = todayIso();
 
-  const [customerDeps, modules, milestones, autoDefault, fields] = await Promise.all([
+  const [customerDeps, modules, milestones, autoDefault, fields, tagMap, allTags, custTag] = await Promise.all([
     db.dependency.findMany({ where: { status: { not: "CLOSED" }, OR: [{ taskId: t.id }, { tasks: { some: { taskId: t.id } } }] }, orderBy: { neededBy: "asc" } }),
     db.module.findMany({ where: { stream: { programId: p.id } }, select: { id: true, code: true, name: true }, orderBy: { code: "asc" } }),
     db.milestone.findMany({ where: { programId: p.id }, select: { id: true, code: true, name: true }, orderBy: [{ due: "asc" }, { code: "asc" }] }),
     getSetting(p.id, "tasks.autoCompleteDefault"),
     db.customField.findMany({ where: { programId: p.id }, orderBy: { slot: "asc" } }),
+    tagsOf("TASK", [t.id]),
+    tagOptions(),
+    getSetting(p.id, "tags.customersCanTag"),
   ]);
+  // Tags (Manas 19 Dec): anyone who can see the task may tag it; customer users only when the program allows it.
+  const canTag = t.kind !== "SECTION" && !!role && (!isCustomer(role) || custTag);
   const cv = (slot: number) => { const v = customValue(t.custom, slot); return v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? formatDate(new Date(v + "T00:00:00Z")) : v; };
   type O = { id: string; ref: string | null; title: string; status: string; ownerName: string | null; plannedEnd: Date | null; owner: { name: string } | null };
   const dep = (x: { id: string; autoComplete: boolean }, o: O): DepRow => ({
@@ -80,6 +88,7 @@ export default async function TaskPage({ params, searchParams }: { params: Promi
       </div>
       <h1>{t.title} <Lozenge s={t.status} /> {late && <span className="loz late">Late</span>}</h1>
       <p className="muted small">{t.ref ?? ""} · {t.assignees.length > 1 ? t.assignees.map((a) => a.user.name).join(", ") : t.owner?.name ?? t.ownerName ?? "No owner"} · {t.module.code}{t.milestone ? ` · ${t.milestone.code}` : ""} · {pct(t.pctComplete)} complete</p>
+      {t.kind !== "SECTION" && <TagEditor entity="TASK" id={t.id} tags={tagMap.get(t.id) ?? []} options={allTags} canEdit={canTag} />}
 
       <div className="task-top">
         {t.kind !== "SECTION" ? (

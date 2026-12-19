@@ -6,11 +6,12 @@ import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { parsePaste } from "@/lib/masters";
 import { saveList, saveOrgMaster, type MasterSaveResult } from "@/server/masters/actions";
+import { saveTagMaster } from "@/server/tags/actions";
 
 export type MasterGridRow = { id: string; label: string; extra?: string; active: boolean; inUse: number; inUseText?: string };
 type Row = MasterGridRow & { orig?: string; origExtra?: string; origActive?: boolean; key: string };
 type Props = {
-  mode: "list" | "portfolio" | "customer";
+  mode: "list" | "portfolio" | "customer" | "tag";
   listKey?: string;
   rows: MasterGridRow[];
   saved: boolean;
@@ -120,6 +121,8 @@ export function MasterGrid(p: Props) {
       try {
         res = p.mode === "list"
           ? await saveList(p.listKey!, rows.map((r) => ({ id: r.id, label: r.label, active: r.active, orig: r.orig })))
+          : p.mode === "tag"
+          ? await saveTagMaster(rows.map((r) => ({ id: r.id, label: r.label, active: r.active })))
           : await saveOrgMaster(p.mode, rows.map((r) => ({ id: r.id, name: r.label, extra: r.extra ?? "", active: r.active })));
       } catch (e) {
         setMsg({ ok: false, text: e instanceof Error ? e.message : "Could not save." }); return;

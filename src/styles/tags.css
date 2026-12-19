@@ -1,0 +1,13 @@
+/* Tags on tasks and documents (chips, add box) and the /tags search page. Theme tokens only, so Paper White applies. */
+.tag-ed { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.tag-list { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 6px; vertical-align: middle; }
+.tag { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--border); border-radius: 10px; padding: 0 8px; font-size: 12px; line-height: 20px; background: var(--surface); color: var(--text2); white-space: nowrap; }
+.tag a, a.tag { color: inherit; }
+a.tag:hover, .tag a:hover { color: var(--link); text-decoration: none; }
+.tag.off { opacity: .6; text-decoration: line-through; }
+.tag button { border: 0; background: none; color: var(--text2); cursor: pointer; padding: 0 0 0 4px; font-size: 14px; line-height: 1; }
+.tag button:hover { color: var(--text); }
+.tag-in { width: 140px; font-size: 12px; padding: 2px 6px; }
+.tag-cloud { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.tag-cloud .tag.on { border-color: var(--link); color: var(--link); font-weight: 600; }
+.tag-cloud .tag span { margin-left: 4px; opacity: .7; }

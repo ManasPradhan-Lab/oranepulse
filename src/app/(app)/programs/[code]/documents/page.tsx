@@ -10,9 +10,15 @@ import { createFolder, deleteDocument, deleteFolder, updateDocument, updateFolde
 import { Flash, ProgramTabs } from "@/components/delivery/ui";
 import DocExplorer, { DocPreview, PrintButton, type ExplorerItem } from "@/components/delivery/DocExplorer";
 import { previewKind } from "@/server/delivery/docpreview";
+import { getSetting } from "@/lib/settings";
+import { tagKey } from "@/lib/tags";
+import { docExtras, tagOptions, tagsOf } from "@/server/tags/data";
+import { TagEditor } from "@/components/tags/TagEditor";
+import { DocPlaceFields } from "@/components/tags/DocPlaceFields";
+import "@/styles/tags.css";
 
 type Folder = { id: string; parentId: string | null; name: string; vault: string; internal: boolean };
-type SP = { folder?: string; doc?: string; vault?: string; q?: string; e?: string; ok?: string };
+type SP = { folder?: string; doc?: string; vault?: string; q?: string; tag?: string; e?: string; ok?: string };
 
 export default async function DocumentsPage({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<SP> }) {
   const { code } = await params;
@@ -34,15 +40,29 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
   const docOk = doc && doc.programId === program.id && vaults.includes(doc.vault) && visibleFolder(doc.folderId);
   const folder = folders.find((f) => f.id === (docOk ? doc!.folderId : sp.folder)) ?? null;
   const vault = folder?.vault ?? (docOk ? doc!.vault : vaults.includes(sp.vault ?? "") ? sp.vault! : vaults[0]);
-  const q = sp.q?.trim();
+  // Search: title, reference or a tag ("#sap" looks for the tag only); ?tag= lists every document with that exact tag.
+  const tagQ = sp.tag?.trim() ? tagKey(sp.tag) : null;
+  const q = sp.q?.trim() || (tagQ ? `#${sp.tag!.trim()}` : undefined);
+  const qTag = q?.startsWith("#") ? q.slice(1).trim() : null;
+  const tagMatch = (t: string) => ({ tags: { some: { tag: tagQ ? { key: tagQ } : { label: { contains: t, mode: "insensitive" as const } } } } });
   const docs = await db.document.findMany({
     where: q
-      ? { programId: program.id, vault: { in: vaults }, OR: [{ title: { contains: q, mode: "insensitive" } }, { ref: { contains: q, mode: "insensitive" } }] }
+      ? { programId: program.id, vault: { in: vaults }, OR: qTag !== null ? [tagMatch(qTag)] : [{ title: { contains: q, mode: "insensitive" } }, { ref: { contains: q, mode: "insensitive" } }, tagMatch(q)] }
       : { programId: program.id, vault, folderId: folder?.id ?? null },
     include: { versions: { orderBy: { version: "desc" }, take: 1, include: { uploadedBy: { select: { name: true } } } } },
     orderBy: { title: "asc" }, take: 500,
   });
   const shownDocs = docs.filter((d) => visibleFolder(d.folderId));
+  const mayTag = !may.customer || (await getSetting(program.id, "tags.customersCanTag"));
+  const [extras, docTags, allTags, streams, modules, milestones] = await Promise.all([
+    docExtras([...shownDocs.map((d) => d.id), ...(docOk ? [doc!.id] : [])]),
+    docOk ? tagsOf("DOCUMENT", [doc!.id]) : Promise.resolve(new Map()),
+    tagOptions(),
+    db.stream.findMany({ where: { programId: program.id }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    db.module.findMany({ where: { stream: { programId: program.id } }, select: { id: true, code: true, name: true, streamId: true }, orderBy: { code: "asc" } }),
+    db.milestone.findMany({ where: { programId: program.id }, select: { id: true, code: true, name: true }, orderBy: [{ due: "asc" }, { code: "asc" }] }),
+  ]);
+  const places = { streams, modules, milestones };
   const children = folders.filter((f) => f.vault === vault && f.parentId === (folder?.id ?? null));
   const canWrite = canWriteDoc(may, vault, true);
   const crumbs: Folder[] = [];
@@ -86,7 +106,7 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
       <ProgramTabs program={program} may={may} on="documents" />
       <div className="bar-head">
         <h1>Documents</h1>
-        <form className="filters"><input name="q" defaultValue={q} placeholder="Search Documents" aria-label="Search documents" /><button className="btn">Search</button></form>
+        <form className="filters"><input name="q" data-screen-search defaultValue={q} placeholder="Search title, ref or #tag" aria-label="Search documents" /><button className="btn">Search</button></form>
       </div>
       <p className="muted small">
         {may.docs.finView ? "The Financial Vault is visible to CEO, CFO, Admin, Portfolio and Program Managers only." : "Every upload keeps its earlier versions."}
@@ -113,7 +133,9 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
                 {doc!.kind ? DOC_KIND_LABEL[doc!.kind] ?? doc!.kind : "Document"}
                 {linkHref && <> · Linked to <Link href={linkHref}>{doc!.linkedType === "GAP" ? "Gap" : doc!.linkedType?.replace("_", " ").toLowerCase()} record</Link></>}
                 {cur && <> · {cur.fileName} · {fileSize(cur.size)} · uploaded {formatDate(cur.uploadedAt)} by {cur.uploadedBy?.name ?? "–"}</>}
+                {extras.get(doc!.id)?.meta.map((m) => <span key={m.label}> · {m.label}: {m.value}</span>)}
               </p>
+              <TagEditor entity="DOCUMENT" id={doc!.id} tags={docTags.get(doc!.id) ?? []} options={allTags} canEdit={mayTag} />
               {cur && (
                 <div className="form-row" style={{ margin: "8px 0" }}>
                   <Link className="btn" href={folder ? `?folder=${folder.id}` : `?vault=${vault}`}>Back to Folder</Link>
@@ -157,6 +179,7 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
                     <label className="fld">Folder
                       <select name="folderId" defaultValue={doc!.folderId ?? ""}><option value="">(Vault root)</option>{folderOptions.map((f) => <option key={f.id} value={f.id}>{path(f)}</option>)}</select>
                     </label>
+                    <DocPlaceFields {...places} labels streamId={doc!.streamId} moduleId={doc!.moduleId} milestoneId={doc!.milestoneId} />
                     <div><button className="btn">Save</button></div>
                   </form>
                 </div>
@@ -171,7 +194,7 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
           ) : (
             <section className="widget">
               <div className="crumbs">
-                {q ? <>Search results for “{q}” · <Link href="?">Clear</Link></> : <>
+                {q ? <>{qTag !== null ? <>Documents tagged <b>{q}</b></> : <>Search results for “{q}”</>} · <Link href="?">Clear</Link></> : <>
                   <Link href={`?vault=${vault}`}>{vault === "PROJECT" ? "Project Vault" : "Financial Vault"}</Link>
                   {crumbs.map((c) => <span key={c.id}> › <Link href={`?folder=${c.id}`}>{c.name}</Link></span>)}
                 </>}
@@ -188,6 +211,11 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
                     <input type="file" name="file" accept={ACCEPT} required />
                     <input name="title" placeholder="Title (default: the file name)" maxLength={200} />
                     <select name="kind" defaultValue="" aria-label="Type"><option value="">Type (optional)</option>{DOC_KINDS.map((k) => <option key={k} value={k}>{DOC_KIND_LABEL[k]}</option>)}</select>
+                    <DocPlaceFields {...places} />
+                    {mayTag && <>
+                      <input name="tags" list="doc-tag-options" placeholder="Tags (optional, separate with commas)" maxLength={500} aria-label="Tags" />
+                      <datalist id="doc-tag-options">{allTags.map((t) => <option key={t} value={t} />)}</datalist>
+                    </>}
                     <div><button className="btn primary">Upload</button></div>
                   </form>
                   {canWriteDoc(may, vault, false) && (

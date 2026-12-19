@@ -109,6 +109,12 @@ export const SETTINGS = [
     label: "New Dependencies Auto-Complete By Default",
     help: "On (default): when you add \"waiting on\", the Auto box starts ticked, so the task completes itself once everything it waits on is complete. Each dependency can still be switched.",
   },
+  // Tags (Manas 19 Dec: anyone can add, remove or search a tag on a task or document). Whether "anyone" includes customer users was not said.
+  {
+    key: "tags.customersCanTag", module: "Tags", type: "bool", default: false,
+    label: "Customer Users Can Add And Remove Tags",
+    help: "Off (default): customer users see tags and can search by them, but only internal users add or remove them. On: customers can tag the tasks and documents they can see.",
+  },
   { key: "finance.forecastWindowDays", module: "Finance", type: "number", default: 90, min: 14, max: 365, unit: "days", label: "Forecast Finish Uses The Last" },
   // Program setup › Financial (how the customer pays). The billing schedule is built from these by src/lib/billingPlan.ts.
   {
