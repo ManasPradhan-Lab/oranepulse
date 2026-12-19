@@ -7,6 +7,7 @@ import { canImportPlan, roleIn } from "@/lib/permissions";
 import { cancelImport, commitImport } from "@/server/import/actions";
 import type { ParsedProgram } from "@/server/import/eepWorkbook";
 import { SubmitButton } from "@/components/SubmitButton";
+import type { ChangePreview } from "@/server/import/diff";
 
 export const metadata = { title: "Import Preview · Orane Pulse" };
 
@@ -63,9 +64,11 @@ export default async function ImportJobPage({ params }: { params: Promise<{ code
         </section>
       )}
 
+      {parsed?.preview && <ChangesPreview pv={parsed.preview} />}
+
       {parsed && (
         <>
-          <section className="widget">
+          {!parsed.preview && <section className="widget">
             <header>First Rows</header>
             <table>
               <thead><tr><th>Module</th><th>Task</th><th>Owner</th><th>MS</th><th>Planned Start</th><th>Planned End</th><th>%</th><th>Status</th><th>Gaps</th></tr></thead>
@@ -79,7 +82,7 @@ export default async function ImportJobPage({ params }: { params: Promise<{ code
                 ))}
               </tbody>
             </table>
-          </section>
+          </section>}
           <section className="widget">
             <header>Streams and Modules</header>
             <table>
@@ -103,5 +106,43 @@ export default async function ImportJobPage({ params }: { params: Promise<{ code
         </>
       )}
     </>
+  );
+}
+
+const asDate = (v: string) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? formatDate(v) : v);
+const PREVIEW_LABEL = { tasks: "Tasks and Sections", streams: "Streams", modules: "Modules", milestones: "Milestones", team: "Team" } as const;
+
+/** What saving this file would change, row by row (template and whole-programme uploads). Nothing is saved yet. */
+function ChangesPreview({ pv }: { pv: ChangePreview }) {
+  const total = Object.values(pv.counts).reduce((a, c) => a + c.new + c.changed, 0);
+  return (
+    <section className="widget">
+      <header>Changes to Save <span className="muted">({total ? `${total} rows new or changed` : "nothing changes"}; nothing is saved until you confirm)</span></header>
+      <table>
+        <thead><tr><th></th><th>New</th><th>Changed</th><th>Unchanged</th></tr></thead>
+        <tbody>
+          {(Object.keys(PREVIEW_LABEL) as (keyof typeof PREVIEW_LABEL)[]).filter((k) => pv.counts[k].new + pv.counts[k].changed + pv.counts[k].same > 0).map((k) => (
+            <tr key={k}><td>{PREVIEW_LABEL[k]}</td><td>{pv.counts[k].new}</td><td>{pv.counts[k].changed}</td><td>{pv.counts[k].same}</td></tr>
+          ))}
+        </tbody>
+      </table>
+      {pv.notInFile > 0 && <p className="muted small">{pv.notInFile} plan rows in Pulse are not in this file. They stay as they are (nothing is deleted).</p>}
+      {pv.rows.length > 0 && (
+        <table>
+          <thead><tr><th style={{ width: 90 }}></th><th style={{ width: 130 }}>Ref</th><th>Row</th><th>Field</th><th>Now</th><th>In the File</th></tr></thead>
+          <tbody>
+            {pv.rows.flatMap((r, i) => (r.changes.length ? r.changes : [{ field: "", from: "", to: "" }]).map((c, k) => (
+              <tr key={`${i}-${k}`}>
+                {k === 0 && <td rowSpan={Math.max(1, r.changes.length)}><span className={`loz ${r.action === "NEW" ? "done" : "prog"}`}>{r.action === "NEW" ? "New" : "Changed"}</span> <span className="small muted">{r.what}</span></td>}
+                {k === 0 && <td rowSpan={Math.max(1, r.changes.length)} className="small">{r.ref}</td>}
+                {k === 0 && <td rowSpan={Math.max(1, r.changes.length)}>{r.title}</td>}
+                <td className="small">{c.field}</td><td className="small muted">{asDate(c.from)}</td><td className="small"><b>{asDate(c.to)}</b></td>
+              </tr>
+            )))}
+          </tbody>
+        </table>
+      )}
+      {pv.more > 0 && <p className="muted small">…and {pv.more} more new or changed rows, not listed here.</p>}
+    </section>
   );
 }

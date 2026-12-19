@@ -104,6 +104,10 @@ a.btn.primary:hover { text-decoration: none; }
 .form-grid label, .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--text2); }
 .form-grid input, .form-grid select, .form-grid textarea { font: inherit; font-weight: 400; border: 1px solid var(--border); border-radius: 3px; padding: 7px 8px; }
 .form-grid .full { grid-column: 1 / -1; }
+.form-grid fieldset { border: 1px solid var(--border); border-radius: 3px; padding: 8px 12px 10px; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.form-grid fieldset legend { font-size: 12px; font-weight: 600; color: var(--text2); padding: 0 4px; }
+.form-grid fieldset label { flex-direction: row; align-items: center; gap: 8px; font-weight: 400; font-size: 13px; color: var(--text); }
+.form-grid fieldset input { padding: 0; }
 .radio-cards { display: flex; gap: 12px; flex-wrap: wrap; }
 .radio-cards label { border: 1px solid var(--border); border-radius: 3px; padding: 10px 12px; display: flex; gap: 8px; align-items: flex-start; cursor: pointer; max-width: 360px; font-weight: 400; color: var(--text); }
 .radio-cards label:has(input:checked) { border-color: var(--link); background: var(--sel); }
