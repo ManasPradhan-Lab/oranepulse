@@ -50,3 +50,25 @@ describe("closing a program", () => {
     expect(r.map((x) => [x.name, x.pct, x.otherPct, x.toBench])).toEqual([["Asha", 100, 0, true], ["Bala", 50, 50, false], ["Chirag", 100, 0, false], ["Open Position", 100, 0, false]]);
   });
 });
+
+import { closeTaskChange, closeTasksMode, closeWorkLine } from "@/lib/closeWork";
+describe("closing a program's open work", () => {
+  const now = new Date("2026-12-19T00:00:00Z");
+  const t = (status: "NOT_STARTED" | "IN_PROGRESS" | "ON_HOLD" | "COMPLETE", actualEnd: Date | null = null) => ({ status, actualStart: null, actualEnd });
+  it("pauses open tasks by default and leaves finished or paused ones", () => {
+    expect(closeTasksMode(undefined)).toBe("PAUSE");
+    expect(closeTaskChange("PAUSE", t("IN_PROGRESS"), now)).toEqual({ status: "ON_HOLD" });
+    expect(closeTaskChange("PAUSE", t("ON_HOLD"), now)).toBeNull();
+    expect(closeTaskChange("PAUSE", t("COMPLETE"), now)).toBeNull();
+  });
+  it("closes open tasks as Complete without touching % complete", () => {
+    expect(closeTasksMode("CLOSE")).toBe("CLOSE");
+    expect(closeTaskChange("CLOSE", t("NOT_STARTED"), now)).toEqual({ status: "COMPLETE", actualEnd: now });
+    const end = new Date("2026-11-01");
+    expect(closeTaskChange("CLOSE", t("ON_HOLD", end), now)).toEqual({ status: "COMPLETE", actualEnd: end });
+  });
+  it("describes the result in one line", () => {
+    expect(closeWorkLine({ mode: "PAUSE", counts: { tasks: 12, actions: 1, dependencies: 0, tickets: 2 } })).toBe("12 tasks paused (On Hold), 1 meeting action closed, 2 tickets closed");
+    expect(closeWorkLine({ mode: "CLOSE", counts: { tasks: 0, actions: 0, dependencies: 0, tickets: 0 } })).toBe("no open work");
+  });
+});
