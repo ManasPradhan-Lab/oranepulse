@@ -7,6 +7,7 @@ export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
     changes: [
+      "Team pane (top bar Team button): each person's second line now shows their phone and email next to their role; tap to call or email. The name still opens their resource page. Email falls back to their sign-in email; phone comes from the resource Profile.",
       "Resource profile in tabs: Profile, Allocation, Staffing, Attendance and Leave, Timesheets, Performance, under a header with Employee ID, email, People Manager and an allocation bar. Edit Details sets name, Employee ID, email, phone, type, designation, location, joined date, weekly hours and (for roles that see money) salary; every change is logged. Allocation rows can be changed in place (module and %), with the 100% total limit enforced. The Resources import takes optional Employee ID, Weekly Hours and Phone columns.",
       "Task template: required columns are marked * (in red), and new optional master setup sheets (Streams, Modules, Milestones, Team) set up a program in one upload, even with no tasks. Downloaded from a program, they come filled with its current setup to edit and re-import.",
       "Test logins only work when Pulse is opened as localhost, even if the setting is left on.",
