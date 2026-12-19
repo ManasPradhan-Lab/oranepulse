@@ -1,5 +1,6 @@
 "use server";
 // Create a program shell (number, code, portfolio, customer). Its plan comes from Import Plan or the grid.
+import { planCloseRelease } from "@/lib/handover";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -127,12 +128,23 @@ export async function closeProgram(form: FormData) {
   if (String(form.get("confirm") ?? "").trim().toUpperCase() !== program.code.toUpperCase())
     redirect(`/programs/${encodeURIComponent(code)}/settings?e=${encodeURIComponent(`Type ${program.code} to confirm closing.`)}`);
   if (program.closedAt) redirect(`/programs/${encodeURIComponent(code)}/settings`);
-  await db.program.update({ where: { id: program.id }, data: { closedAt: new Date() } });
+  // Every resource on it is released (Manas 19 Dec): allocation to 0%, Bench when nothing is left. History keeps the old %.
+  const people = await db.resource.findMany({ where: { allocations: { some: { programId: program.id } } }, select: { id: true, name: true, status: true, allocations: { select: { programId: true, pct: true } } } });
+  const release = planCloseRelease(people.map((r) => ({ resourceId: r.id, name: r.name, status: r.status, allocations: r.allocations })), program.id);
+  await db.$transaction(async (tx) => {
+    await tx.program.update({ where: { id: program.id }, data: { closedAt: new Date() } });
+    for (const r of release) {
+      await tx.allocation.delete({ where: { resourceId_programId: { resourceId: r.resourceId, programId: program.id } } });
+      if (r.toBench) await tx.resource.update({ where: { id: r.resourceId }, data: { status: "BENCH", benchFrom: new Date(), statusNote: `Released: ${program.code} closed` } });
+      await tx.staffLog.create({ data: { resourceId: r.resourceId, byId: user.id, what: `Released from ${program.code} (was ${r.pct}%, now 0%): program closed.${r.toBench ? " Now on the bench." : ""}` } });
+    }
+  }, { timeout: 60_000 });
   const purged = await purgeProjectLog(program.id);
   // kept outside the Project Log on purpose (kind null), so the close itself is still on record
-  await db.auditLog.create({ data: { action: "PROGRAM_CLOSED", userId: user.id, entity: "Program", entityId: program.id, detail: { purgedLogRows: purged } } });
+  await db.auditLog.create({ data: { action: "PROGRAM_CLOSED", userId: user.id, entity: "Program", entityId: program.id, detail: { purgedLogRows: purged, released: release.map((r) => ({ resourceId: r.resourceId, name: r.name, pct: r.pct, toBench: r.toBench })) } } });
   revalidatePath(`/programs/${code}`);
-  redirect(`/programs/${encodeURIComponent(code)}/settings?closed=${purged}`);
+  revalidatePath("/resources");
+  redirect(`/programs/${encodeURIComponent(code)}/settings?closed=${purged}&released=${release.length}&bench=${release.filter((r) => r.toBench).length}`);
 }
 
 // ---------------------------------------------------------------- milestones (due date and weight)

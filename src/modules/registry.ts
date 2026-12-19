@@ -38,6 +38,7 @@ export const NAV: NavItem[] = [
   { id: "tickets", label: "Tickets", href: "/tickets", area: "TICKETS", customer: true, ready: true },
   { id: "crs", label: "Change Board", href: "/change-board", area: "CHANGE_REQUESTS", customer: true, ready: true },
   { id: "resources", label: "Resources", href: "/resources", area: "RESOURCES", ready: true },
+  { id: "handover", label: "Handover", href: "/handover", roles: ["ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR", "DELIVERY_MGR"], ready: true },
   { id: "attendance", label: "Attendance", href: "/attendance", ready: true },
   { id: "timesheets", label: "Timesheets", href: "/timesheets", roles: ["ADMIN", "CFO", "PROGRAM_MGR", "DELIVERY_MGR", "MODULE_LEAD", "ENGINEER", "CONTRACTOR", "HR_HEAD", "HR_EXEC"], ready: true },
   { id: "hr", label: "HR", href: "/hr", roles: ["CEO", "CFO", "ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR", "DELIVERY_MGR", "MODULE_LEAD", "HR_HEAD", "HR_EXEC"], ready: true },

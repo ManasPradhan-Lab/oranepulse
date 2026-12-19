@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { canManageProgram, roleIn } from "@/lib/permissions";
 import { allSettings } from "@/lib/settings";
+import { planCloseRelease } from "@/lib/handover";
 import { formatDate } from "@/lib/dates";
 import { SubmitButton } from "@/components/SubmitButton";
 import { closeProgram, saveProgramDetails, saveSettings } from "@/server/programs/actions";
@@ -14,15 +15,17 @@ import { getOptions } from "@/server/masters/options";
 
 export const metadata = { title: "Program Settings · Orane Pulse" };
 
-export default async function ProgramSettings({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<{ e?: string; saved?: string; closed?: string }> }) {
+export default async function ProgramSettings({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<{ e?: string; saved?: string; closed?: string; released?: string; bench?: string }> }) {
   const { code } = await params;
-  const { e, saved, closed } = await searchParams;
+  const { e, saved, closed, released, bench } = await searchParams;
   const user = await requireUser();
   const p = await db.program.findUnique({ where: { code: decodeURIComponent(code) } });
   if (!p) notFound();
   const role = roleIn(user, p.id);
   if (!role || !canManageProgram(role)) redirect(`/programs/${p.code}`);
   const settings = await allSettings(p.id);
+  const release = p.closedAt ? [] : planCloseRelease((await db.resource.findMany({ where: { allocations: { some: { programId: p.id } } }, select: { id: true, name: true, status: true, allocations: { select: { programId: true, pct: true } } } }))
+    .map((r) => ({ resourceId: r.id, name: r.name, status: r.status, allocations: r.allocations })), p.id);
   const modules = [...new Set(settings.map((s) => s.def.module))];
   const [portfolios, customers, customer] = await Promise.all([
     db.portfolio.findMany({ where: { OR: [{ active: true }, { id: p.portfolioId }] }, orderBy: [{ sort: "asc" }, { name: "asc" }] }),
@@ -37,7 +40,7 @@ export default async function ProgramSettings({ params, searchParams }: { params
       <p className="muted small">Rules that can differ between programs. Anything not set uses the default shown. Field labels for the Plan Grid are under <Link href={`/programs/${p.code}/fields`}>Custom Fields</Link>.</p>
       {e && <p className="notice err">{e.slice(0, 200)}</p>}
       {saved && <p className="notice ok">{saved === "0" ? "No changes." : `Saved ${saved} change${saved === "1" ? "" : "s"}.`}</p>}
-      {closed && <p className="notice ok">Program closed. {closed} Project Log entries were removed; the program&apos;s data is kept.</p>}
+      {closed && <p className="notice ok">Program closed. {closed} Project Log entries were removed; the program&apos;s data is kept.{released ? ` ${released} resources were released (allocation 0%)${bench && bench !== "0" ? `, ${bench} now on the bench` : ""}.` : ""}</p>}
       <form action={saveProgramDetails} className="widget" id="details">
         <h3>Program Details</h3>
         <input type="hidden" name="program" value={p.code} />
@@ -88,6 +91,15 @@ export default async function ProgramSettings({ params, searchParams }: { params
           <form action={closeProgram} className="form-grid">
             <input type="hidden" name="program" value={p.code} />
             <p className="small full">Closing keeps every task, document and record, and removes this program&apos;s Project Log to save space. This cannot be undone.</p>
+            <div className="full">
+              <p className="small"><b>{release.length ? `These ${release.length} resources are released (allocation becomes 0%):` : "Nobody is allocated to this program, so nobody is released."}</b></p>
+              {release.length > 0 && (
+                <div style={{ maxHeight: 320, overflow: "auto" }}><table data-nosort>
+                  <thead><tr><th>Resource</th><th>Allocation Here</th><th>After Closing</th></tr></thead>
+                  <tbody>{release.map((r) => <tr key={r.resourceId}><td><Link href={`/resources/${encodeURIComponent(r.resourceId)}?tab=allocation`}>{r.name}</Link></td><td>{r.pct}%</td><td>{r.seat ? "Open seat closed" : r.toBench ? "0%, moves to On Bench" : r.otherPct ? `0% here, still ${r.otherPct}% on other programs` : "0%, keeps their current status"}</td></tr>)}</tbody>
+                </table></div>
+              )}
+            </div>
             <label>Type {p.code} to confirm<input name="confirm" autoComplete="off" /></label>
             <div className="full"><SubmitButton className="btn danger">Close Program</SubmitButton></div>
           </form>
