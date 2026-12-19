@@ -43,8 +43,8 @@ export async function writeProgram(programId: string, p: ParsedProgram): Promise
       const found = (s.id ? await tx.stream.findFirst({ where: { programId: pid, id: s.id } }) : null)
         ?? await tx.stream.findFirst({ where: { programId: pid, OR: [{ id: `${pid}.ST-${s.key}` }, { name: s.name }] } });
       const row = found
-        ? await tx.stream.update({ where: { id: found.id }, data: { name: s.name, weightPct: s.weightPct } })
-        : await tx.stream.create({ data: { id: `${pid}.ST-${s.key}`, programId: pid, name: s.name, weightPct: s.weightPct } });
+        ? await tx.stream.update({ where: { id: found.id }, data: { name: s.name, weightPct: s.weightPct, ...(s.description ? { description: s.description } : {}) } })
+        : await tx.stream.create({ data: { id: `${pid}.ST-${s.key}`, programId: pid, name: s.name, weightPct: s.weightPct, description: s.description ?? null } });
       bump(found ? updated : created, "streams");
       streamId.set(s.key, row.id);
     }

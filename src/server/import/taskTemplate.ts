@@ -280,6 +280,8 @@ function readMaster(wb: ExcelJS.Workbook, out: ParsedProgram, streamKey: (name: 
     const k = streamKey(name);
     const row = out.streams.find((x) => x.key === k)!;
     row.weightPct = pctOf(r.weight);
+    const d = s(r.description);
+    if (d) row.description = d.slice(0, 1000);
     const id = s(r.id);
     if (id) row.id = id;
   }

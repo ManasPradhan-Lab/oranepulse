@@ -18,7 +18,7 @@ export type ParsedProgram = {
   /** Change preview made at upload against the program (src/server/import/changes.ts, diff.ts); shown before saving. */
   preview?: import("./diff").ChangePreview;
   // `id` = "Pulse ID" column of a whole-programme export: the stable database id of the record to update.
-  streams: { key: string; name: string; weightPct: number; id?: string }[];
+  streams: { key: string; name: string; weightPct: number; id?: string; description?: string | null }[];
   modules: { code: string; name: string; streamKey: string; sourceSheet: string | null; weightPct: number; leadEmail?: string | null; leadName?: string | null; parentCode?: string | null; id?: string }[];
   milestones: { streamKey: string | null; code: string; name: string; due: string | null; start?: string | null; moduleCode?: string | null; value?: number | null; weightPct?: number | null; id?: string }[];
   /** Program sheet of the master template (Field | Value), keyed like PROGRAM_FIELDS; applied by Program Manager and above. */

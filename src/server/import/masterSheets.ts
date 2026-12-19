@@ -31,7 +31,7 @@ export async function masterRows(programId: string, opts: { money: boolean; team
   const modCode = new Map(streams.flatMap((x) => x.modules.map((m) => [m.id, m.code] as const)));
   return {
     program,
-    Streams: streams.map((x) => ({ id: x.id, name: x.name, weight: x.weightPct || null })),
+    Streams: streams.map((x) => ({ id: x.id, name: x.name, weight: x.weightPct || null, description: x.description ?? null })),
     Modules: streams.flatMap((x) => x.modules.map((m) => ({ id: m.id, stream: x.name, code: m.code, name: m.name, parent: m.parent?.code ?? null, lead: m.leadId ? email.get(m.leadId) ?? null : null, weight: m.weightPct || null }))),
     Milestones: ms.map((m) => ({ id: m.id, ref: m.ref, code: m.code, name: m.name, stream: m.stream?.name ?? null, module: m.module?.code ?? null, start: m.start, end: m.due, value: opts.money && m.value != null ? Number(m.value) : null, weight: m.weightPct })),
     Team: team.map((m) => ({ "Email *": m.user.email, "Role *": ROLE_LABEL[m.role], Name: m.user.name })),

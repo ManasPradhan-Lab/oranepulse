@@ -15,7 +15,8 @@ import { rowsFromMatrix, SETUP_COLUMNS, SETUP_SHEET, type SetupKind, type SetupR
 import { loadWorkbook, sheetRows } from "@/server/import/xlsx";
 
 export type GridRow = SetupRow & { _del?: string };
-export type GridResult = { ok: boolean; message: string; errors: string[]; rows?: GridRow[] };
+/** ids: the saved record's Pulse ID per row sent (same order), so the grid can keep typing on the same records. */
+export type GridResult = { ok: boolean; message: string; errors: string[]; rows?: GridRow[]; ids?: (string | null)[] };
 
 async function manager(code: string) {
   const user = await requireUser();
@@ -64,14 +65,15 @@ export async function saveSetupGrid(code: string, kind: SetupKind, rows: GridRow
   if (errors.length) return { ok: false, message: "Nothing saved. Fix these rows first.", errors };
   const log: string[] = [];
   let created = 0, updated = 0, removed = 0;
+  const ids: (string | null)[] = rows.map(() => null);
   try {
-    if (kind === "streams") ({ created, updated, removed } = await saveStreams(program, rows, errors, log));
-    else if (kind === "modules") ({ created, updated, removed } = await saveModules(program, rows, errors, log));
-    else ({ created, updated, removed } = await saveMilestones(program, rows, errors, log));
+    if (kind === "streams") ({ created, updated, removed } = await saveStreams(program, rows, errors, log, ids));
+    else if (kind === "modules") ({ created, updated, removed } = await saveModules(program, rows, errors, log, ids));
+    else ({ created, updated, removed } = await saveMilestones(program, rows, errors, log, ids));
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : "Could not save.", errors };
   }
-  if (errors.length && !created && !updated && !removed) return { ok: false, message: "Nothing saved.", errors };
+  if (errors.length && !created && !updated && !removed) return { ok: false, message: "Nothing saved.", errors, ids };
   if (created + updated + removed) {
     await audit(`${kind.toUpperCase()}_GRID_UPDATED`, {
       userId: user.id, entity: "Program", entityId: program.id, programId: program.id, ref: String(program.number),
@@ -81,12 +83,12 @@ export async function saveSetupGrid(code: string, kind: SetupKind, rows: GridRow
   revalidatePath(`/programs/${program.code}/setup`);
   revalidatePath(`/programs/${program.code}`);
   const msg = created + updated + removed ? `Saved: ${created} added, ${updated} changed${removed ? `, ${removed} removed` : ""}.` : "No changes.";
-  return { ok: true, message: errors.length ? `${msg} Notes on some rows:` : msg, errors };
+  return { ok: true, message: errors.length ? `${msg} Notes on some rows:` : msg, errors, ids };
 }
 
 type P = { id: string; number: number; code: string };
 
-async function saveStreams(p: P, rows: GridRow[], errors: string[], log: string[]) {
+async function saveStreams(p: P, rows: GridRow[], errors: string[], log: string[], ids: (string | null)[]) {
   let created = 0, updated = 0, removed = 0;
   const have = await db.stream.findMany({ where: { programId: p.id }, include: { _count: { select: { modules: true, milestones: true, deliverables: true } } } });
   const seen = new Set<string>();
@@ -104,15 +106,18 @@ async function saveStreams(p: P, rows: GridRow[], errors: string[], log: string[
     seen.add(name.toLowerCase());
     const w = pctOf(r.weight);
     if (w != null && (isNaN(w) || w < 0)) { errors.push(`Row ${i + 1}: weight "${r.weight}" is not a number.`); continue; }
+    const description = (r.description ?? "").trim().slice(0, 1000) || null;
     if (found) {
-      if (found.name !== name || found.weightPct !== (w ?? 0)) {
-        await db.stream.update({ where: { id: found.id }, data: { name, weightPct: w ?? 0 } });
-        updated++; log.push(`${found.name}${found.name !== name ? ` → ${name}` : ""} weight ${found.weightPct || "–"} → ${w ?? "–"}`);
+      ids[i] = found.id;
+      if (found.name !== name || found.weightPct !== (w ?? 0) || (found.description ?? null) !== description) {
+        await db.stream.update({ where: { id: found.id }, data: { name, weightPct: w ?? 0, description } });
+        updated++; log.push(`${found.name}${found.name !== name ? ` → ${name}` : ""} weight ${found.weightPct || "–"} → ${w ?? "–"}${(found.description ?? null) !== description ? ", description" : ""}`);
       }
     } else {
       let id = `${p.id}.ST-${streamKey(name)}`;
       if (await db.stream.findUnique({ where: { id } })) id = `${id}-${Date.now().toString(36)}`;
-      await db.stream.create({ data: { id, programId: p.id, name, weightPct: w ?? 0 } });
+      await db.stream.create({ data: { id, programId: p.id, name, weightPct: w ?? 0, description } });
+      ids[i] = id;
       created++; log.push(`added ${name}`);
     }
   }
@@ -129,7 +134,7 @@ async function findLead(text: string | undefined, programId: string) {
   return hit?.user.id ?? undefined; // undefined = named but not found
 }
 
-async function saveModules(p: P, rows: GridRow[], errors: string[], log: string[]) {
+async function saveModules(p: P, rows: GridRow[], errors: string[], log: string[], ids: (string | null)[]) {
   let created = 0, updated = 0, removed = 0;
   const streams = await db.stream.findMany({ where: { programId: p.id } });
   const have = await db.module.findMany({ where: { stream: { programId: p.id } }, include: { _count: { select: { tasks: true, frds: true, tickets: true, scopeItems: true, children: true } } } });
@@ -166,6 +171,7 @@ async function saveModules(p: P, rows: GridRow[], errors: string[], log: string[
       await db.module.create({ data: { id, code, ...data, leadId: lead ?? null } });
       created++; log.push(`added ${code}`);
     }
+    ids[i] = id;
     parents.push({ id, parent: (r.parent ?? "").trim().toUpperCase(), row: i + 1, isNew: !found });
   }
   // sub-modules, once every module exists
@@ -188,7 +194,7 @@ async function saveModules(p: P, rows: GridRow[], errors: string[], log: string[
   return { created, updated, removed };
 }
 
-async function saveMilestones(p: P, rows: GridRow[], errors: string[], log: string[]) {
+async function saveMilestones(p: P, rows: GridRow[], errors: string[], log: string[], ids: (string | null)[]) {
   let created = 0, updated = 0, removed = 0;
   const streams = await db.stream.findMany({ where: { programId: p.id } });
   const modules = await db.module.findMany({ where: { stream: { programId: p.id } }, select: { id: true, code: true, streamId: true } });
@@ -220,6 +226,7 @@ async function saveMilestones(p: P, rows: GridRow[], errors: string[], log: stri
     if ((value != null && (isNaN(value) || value < 0)) || (w != null && (isNaN(w) || w < 0 || w > 100))) { errors.push(`Row ${i + 1} (${code}): Value or Weight % is not a valid number.`); continue; }
     const data = { name: (r.name ?? "").trim().slice(0, 200), start, due, value, weightPct: w, streamId: sid, moduleId: mid };
     if (found) {
+      ids[i] = found.id;
       const same = (a: Date | null, b: Date | null) => (a?.getTime() ?? null) === (b?.getTime() ?? null);
       const diff = [found.code !== code && `code ${found.code} → ${code}`, found.name !== data.name && "name", !same(found.start, start) && `start ${found.start ? formatDate(found.start) : "–"} → ${start ? formatDate(start) : "–"}`,
         !same(found.due, due) && `end ${found.due ? formatDate(found.due) : "–"} → ${due ? formatDate(due) : "–"}`, Number(found.value ?? NaN) !== Number(value ?? NaN) && !(found.value == null && value == null) && "value",
@@ -231,6 +238,7 @@ async function saveMilestones(p: P, rows: GridRow[], errors: string[], log: stri
       let ref: string = milestoneRef(p.number, rk, code), id = `${p.id}.MS-${rk ?? "ALL"}-${code}`;
       if (await db.milestone.findFirst({ where: { OR: [{ id }, { ref }] } })) { const x = Date.now().toString(36); id += `-${x}`; ref += `-${x}`; }
       await db.milestone.create({ data: { id, ref, programId: p.id, code, ...data } });
+      ids[i] = id;
       created++; log.push(`added ${ref}`);
     }
   }
@@ -239,7 +247,7 @@ async function saveMilestones(p: P, rows: GridRow[], errors: string[], log: stri
 
 /** Today's rows of a grid, as text cells (shared by the page and the template download). */
 export async function currentRows(programId: string, kind: SetupKind): Promise<GridRow[]> {
-  if (kind === "streams") return (await db.stream.findMany({ where: { programId }, orderBy: { id: "asc" } })).map((s) => ({ id: s.id, name: s.name, weight: s.weightPct ? String(s.weightPct) : "" }));
+  if (kind === "streams") return (await db.stream.findMany({ where: { programId }, orderBy: { id: "asc" } })).map((s) => ({ id: s.id, name: s.name, weight: s.weightPct ? String(s.weightPct) : "", description: s.description ?? "" }));
   if (kind === "modules") {
     const ms = await db.module.findMany({ where: { stream: { programId } }, include: { stream: true, parent: { select: { code: true } } }, orderBy: [{ streamId: "asc" }, { code: "asc" }] });
     const users = new Map((await db.user.findMany({ where: { id: { in: ms.map((m) => m.leadId).filter((x): x is string => !!x) } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));

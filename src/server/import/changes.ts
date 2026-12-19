@@ -46,7 +46,7 @@ export async function prepareTemplateImport(programId: string, p: ParsedProgram)
   for (const s of p.streams) {
     const was = dbStreamOf(s.key);
     if (!was) { pv.counts.streams.new++; addRow(pv, { what: "Stream", ref: "new", title: s.name, action: "NEW", changes: [] }); continue; }
-    const ch = fieldChanges([["Stream", was.name, s.name], ["Weight %", was.weightPct, s.weightPct]]);
+    const ch = fieldChanges([["Stream", was.name, s.name], ["Weight %", was.weightPct, s.weightPct], ...(s.description ? [["Description", was.description, s.description] as [string, unknown, unknown]] : [])]);
     if (!ch.length) pv.counts.streams.same++;
     else { pv.counts.streams.changed++; addRow(pv, { what: "Stream", ref: "", title: was.name, action: "CHANGED", changes: ch }); }
   }

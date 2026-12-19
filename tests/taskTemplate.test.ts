@@ -12,7 +12,7 @@ describe("task template", () => {
     expect(head("Tasks")).toContain("Module Code *");
     expect(head("Tasks")).toContain("Task *");
     expect(head("Tasks")).toContain("Dev ID");
-    expect(head("Modules")).toEqual(["Stream *", "Module Code *", "Module Name *", "Parent Module Code", "Module Lead", "Weight %"]);
+    expect(head("Modules")).toEqual(["Stream *", "Module Name *", "Module Code *", "Parent Module Code", "Module Lead", "Weight %"]);
     expect(head("Milestones")).toEqual(["Milestone Code *", "Milestone Name *", "Stream", "Module Code", "Planned Start", "Planned End", "Value", "Weight %"]);
     expect(head("Resources")[0]).toBe("Name *");
     expect(head("Team")).toEqual(["Email *", "Role *"]);
@@ -22,7 +22,7 @@ describe("task template", () => {
     const wb = await load(await buildTemplate());
     wb.getWorksheet("Tasks")!.spliceRows(2, 1); // drop the example task
     wb.getWorksheet("Streams")!.addRows([["SAP Stabilisation", 60], ["Digital Apps", null]]);
-    wb.getWorksheet("Modules")!.addRows([["SAP Stabilisation", "mm", "Materials Management", null, "ml2@orane.in", null], ["Digital Apps", "SEMS", "", null, null, null]]);
+    wb.getWorksheet("Modules")!.addRows([["SAP Stabilisation", "Materials Management", "mm", null, "ml2@orane.in", null], ["Digital Apps", "", "SEMS", null, null, null]]);
     wb.getWorksheet("Milestones")!.addRows([["M1", "Blueprint Sign-Off", "", "", "0101", "3103", 50000, 30]]);
     wb.getWorksheet("Team")!.addRows([["a@b.com", "Engineer"], ["", "Engineer"]]);
     const p = parseTaskTemplate(wb);
@@ -54,7 +54,7 @@ describe("task template", () => {
     const pg = wb.getWorksheet("Program")!;
     pg.eachRow((r, i) => { if (i === 1) return; const f = String(r.getCell(1).value); if (f === "Contract Value") r.getCell(2).value = 1860000; if (f === "Payment Model") r.getCell(2).value = "One-Time"; if (f === "Customer") r.getCell(2).value = "EEP"; });
     wb.getWorksheet("Streams")!.addRows([["SAP Stabilisation", 40]]);
-    wb.getWorksheet("Modules")!.addRows([["SAP Stabilisation", "", "Project System (PS)", null, "Harshal Sapkale / Ishaan Bhat", 164], ["SAP Stabilisation", "PSAPP", "PS App", "PS", null, null]]);
+    wb.getWorksheet("Modules")!.addRows([["SAP Stabilisation", "Project System (PS)", "", null, "Harshal Sapkale / Ishaan Bhat", 164], ["SAP Stabilisation", "PS App", "PSAPP", "PS", null, null]]);
     wb.getWorksheet("Milestones")!.addRows([["M1", "Design", null, "PS", "04-May-26", "19-Feb-27", null, null]]);
     wb.getWorksheet("Resources")!.addRows([["Umar Aslam", "umar@x.com", "E-101", null, "MM Lead", "Employee", "Addis", null, 40, "PS", 50]]);
     const p = parseTaskTemplate(wb);

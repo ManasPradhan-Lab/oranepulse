@@ -177,6 +177,7 @@ model Stream {
   id           String        @id
   programId    String
   name         String
+  description  String?
   weightPct    Float         @default(0)
   program      Program       @relation(fields: [programId], references: [id], onDelete: Cascade)
   modules      Module[]
