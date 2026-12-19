@@ -249,7 +249,6 @@ export function TeamGrid({ program, mode, members, people, roles }: {
           </tbody>
         </table>
       </div>
-      {bar("bottom")}
     </div>
   );
 }
