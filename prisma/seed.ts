@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { formatRef, milestoneRef, PROJECT_TYPES, type RefCode } from "../src/lib/refs";
+import { objectTitle } from "../src/lib/taskTitle";
 import { seedPeople } from "./seed-people";
 import { seedM6 } from "./seed-m6";
 import { rollup } from "../src/lib/progress";
@@ -159,7 +160,7 @@ async function main() {
       create: {
         id: `DEV-${o.id}`, ref: formatRef(EEP.number, "TSK", ++tsk), moduleId: "MOD-PS", milestoneId: msByCode.get(o.milestone) ?? null,
         kind: "TASK", itemType: "DEV_OBJECT", lifecycleStep: s.code, sourceStatus: o.lifecycle_status,
-        title: `${o.type_name}: ${o.description}`, detail: o.history, ownerName: [o.functional, o.abap].filter(Boolean).join(" / ") || null,
+        title: objectTitle(o.type_name, o.description, o.id), detail: o.history, ownerName: [o.functional, o.abap].filter(Boolean).join(" / ") || null,
         plannedStart: day(o.planned_start), plannedEnd: day(o.planned_end), actualStart: day(o.actual_start), actualEnd: day(o.actual_end),
         pctComplete: o.mgmt_pct ?? s.pct, status: s.status, sortOrder: 100_000 + i, custom: { "1": o.id },
       },
