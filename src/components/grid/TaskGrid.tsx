@@ -382,7 +382,8 @@ export function TaskGrid(p: Props) {
 
   // ---- save: on Save / Ctrl+S, and by itself a moment after the last change (auto = true)
   const save = (auto = false) => {
-    if (!pending || saving) return;
+    if (saving) return;
+    if (!pending) { if (!auto) setMsg({ text: savedAt ? `Saved. All changes are saved (last save ${savedAt}).` : "Saved. There are no unsaved changes." }); return; }
     const isNew = (r: GridRow) => created.has(r.id) && !isBlankRow(r);
     const rowErr: Record<string, string> = {};
     for (const r of rows) if ((dirty.has(r.id) && !created.has(r.id)) || isNew(r)) { const e = rowErrors(r); if (e.length) rowErr[r.id] = e.join(" "); if (r.kind === "TASK" && !r.title.trim()) rowErr[r.id] = "Give the new task a name."; }
@@ -436,6 +437,11 @@ export function TaskGrid(p: Props) {
     });
   };
   const saveRef = useRef(save);
+  // Save button (Manas 19 Dec: clicking Save must save and say so): finish the cell being typed in first
+  const clickSave = () => {
+    if (edit) { if (!commitText(edit.pos, edit.text)) return; closing.current = true; setEdit(null); }
+    setTimeout(() => saveRef.current(false), 0);
+  };
   useEffect(() => { saveRef.current = save; });
   useEffect(() => {
     if (!pending || edit || saving || failedChg === chg) return;
@@ -473,7 +479,7 @@ export function TaskGrid(p: Props) {
   const onKey = (e: React.KeyboardEvent) => {
     if (edit) return;
     const mod = e.metaKey || e.ctrlKey;
-    if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); save(); return; }
+    if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); clickSave(); return; }
     if (e.altKey && e.key === "ArrowDown") { e.preventDefault(); startEdit(); return; }
     if (mod && e.key.toLowerCase() === "d") { e.preventDefault(); fillDown(); return; }
     if (mod && e.key === "Enter") { e.preventDefault(); addRow(); return; }
@@ -729,7 +735,7 @@ export function TaskGrid(p: Props) {
           <button className="btn sm danger" onClick={() => deleteRows()} title="Delete the selected rows (Shift+Delete)">Delete Rows</button>
           <button className="btn sm" onClick={() => indent(-1)} title="Outdent (Alt+Shift+←): subtask → task → section">⇤</button><button className="btn sm" onClick={() => indent(1)} title="Indent (Alt+Shift+→): section → task → subtask">⇥</button></>}
         <button className="btn sm" onClick={discard} disabled={!pending || saving}>Discard</button>
-        <button className="btn primary sm" onClick={() => save()} disabled={!pending || saving} title="Ctrl/Cmd+S. Changes also save on their own a moment after you stop typing.">{saving ? "Saving…" : `Save${pending ? ` (${pending})` : ""}`}</button>
+        <button className="btn primary sm" onClick={clickSave} disabled={saving} title="Ctrl/Cmd+S. Changes also save on their own a moment after you stop typing.">{saving ? "Saving…" : `Save${pending ? ` (${pending})` : ""}`}</button>
       </div>
       {msg && <div className={`tg-msg ${msg.bad ? "bad" : ""}`} role="status">{msg.text}</div>}
       {noModules && (
@@ -847,7 +853,7 @@ export function TaskGrid(p: Props) {
         <span className="grow" />
         {importLinks}
         <button className="btn sm" onClick={discard} disabled={!pending || saving}>Discard</button>
-        <button className="btn primary sm" onClick={() => save()} disabled={!pending || saving}>{saving ? "Saving…" : `Save${pending ? ` (${pending})` : ""}`}</button>
+        <button className="btn primary sm" onClick={clickSave} disabled={saving}>{saving ? "Saving…" : `Save${pending ? ` (${pending})` : ""}`}</button>
         <Link className="btn sm" href={`/programs/${p.code}/timeline`}>Next: Timeline →</Link>
       </div>
       <p className="small muted tg-help">
