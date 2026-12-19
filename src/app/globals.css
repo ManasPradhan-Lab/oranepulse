@@ -544,6 +544,38 @@ html[data-theme="paper"] .tg-cell.st-COMPLETE .loz { background: var(--clay) !im
 .setup-nav { display: flex; gap: 8px; margin-top: 18px; border-top: 1px solid var(--border); padding-top: 12px; }
 .setup-links { padding-left: 18px; line-height: 2; }
 @media (max-width: 800px) { .setup { grid-template-columns: 1fr; } }
+/* Program setup: Tabs or Wizard over Master, Financial, Team, Roles, Settings, Plan */
+.page-head .seg { display: inline-flex; } .page-head .seg .btn { border-radius: 0; margin-left: -1px; }
+.page-head .seg .btn:first-child { border-radius: 3px 0 0 3px; } .page-head .seg .btn:last-child { border-radius: 0 3px 3px 0; }
+.page-head .seg .btn.on { background: var(--sel); color: var(--link); font-weight: 600; }
+.setup-tabs { margin: 12px 0 0; flex-wrap: wrap; }
+.setup-tabs .tab-ok { color: var(--g); font-weight: 700; } .setup-tabs .tab-todo { color: var(--n); }
+.setup-tabbody { margin-top: 12px; }
+.setup-hint { margin: 0 0 4px; }
+.setup-h { margin: 22px 0 8px; font-size: 14px; } .setup-body > .setup-h:first-of-type, .setup-body form > fieldset > .setup-h:first-child { margin-top: 6px; }
+.setup-progress { height: 4px; background: var(--border); border-radius: 2px; margin: 12px 0; overflow: hidden; }
+.setup-progress span { display: block; height: 100%; background: var(--link); }
+fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
+.pay-models { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.pay-model { display: flex; gap: 8px; align-items: flex-start; border: 1px solid var(--border); border-radius: 4px; padding: 10px; cursor: pointer; background: var(--surface); }
+.pay-model:has(input:checked) { border-color: var(--link); background: var(--sel); }
+.pay-model input { margin-top: 3px; }
+.pay-form .one-time { display: none; }
+.pay-form:has(input[value="ONE_TIME"]:checked) .one-time { display: flex; flex-direction: column; gap: 4px; }
+.pay-form:has(input[value="ONE_TIME"]:checked) .pay-terms { display: none; }
+.pay-form:has(input[value="TM"]:checked) .pay-terms, .pay-form:has(input[value="CUSTOM"]:checked) .pay-terms { opacity: .5; }
+.pay-form .form-grid + .btn, .pay-form fieldset > .btn { margin-top: 12px; }
+tr.total td { border-top: 2px solid var(--border); }
+.setup-more { margin-top: 10px; } .setup-more summary { cursor: pointer; color: var(--link); }
+.key-roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
+.key-role { border: 1px solid var(--border); border-radius: 4px; padding: 10px; background: var(--surface); display: grid; gap: 2px; }
+.key-role.open { border-style: dashed; } .key-role.open b { color: var(--r); }
+.form-row.tight { margin: 0; gap: 6px; }
+.table-scroll { overflow-x: auto; }
+.role-matrix th, .role-matrix td { white-space: nowrap; font-size: 12px; }
+.setup-body table select { font: inherit; border: 1px solid var(--border); border-radius: 3px; padding: 4px 6px; background: var(--surface); color: var(--text); }
+.setup-warn { padding-left: 28px; } .setup-warn li { margin: 2px 0; }
+.pay-form { margin-bottom: 18px; }
 
 /* Resource profile (tabs): header card, allocation meter, profile cards. Theme tokens only. */
 .rp-head { display: flex; gap: 16px; align-items: center; overflow: visible; }
