@@ -4,6 +4,7 @@ import "server-only";
 // (src/lib/setupColumns.ts). Manas 19 Dec: "set up everything in one go in Excel and upload it".
 import { db } from "@/lib/db";
 import { ROLE_LABEL } from "@/lib/permissions";
+import { GM_LEVEL, gmLevelOf } from "@/lib/people";
 import { getSetting } from "@/lib/settings";
 import { ONE_TIME_WORDS, PAYMENT_WORDS, type Val } from "./masterSheetDefs";
 
@@ -37,7 +38,7 @@ export async function masterRows(programId: string, opts: { money: boolean; team
     Team: team.map((m) => ({ "Email *": m.user.email, "Role *": ROLE_LABEL[m.role], Name: m.user.name })),
     Resources: alloc.map((a) => ({
       "Name *": a.resource.name, Email: a.resource.email, "Employee ID": a.resource.employeeId, Phone: a.resource.phone, Designation: a.resource.designation, Type: a.resource.resourceType,
-      Location: a.resource.location, "Joined On": a.resource.joinedOn, "Weekly Hours": a.resource.weeklyHours, "Module Code": a.moduleId ? modCode.get(a.moduleId) ?? null : null, "Allocation %": a.pct, "General Management": a.resource.generalManagement ? "Yes" : null,
+      Location: a.resource.location, "Joined On": a.resource.joinedOn, "Weekly Hours": a.resource.weeklyHours, "Module Code": a.moduleId ? modCode.get(a.moduleId) ?? null : null, "Allocation %": a.pct, "General Management": gmLevelOf(a.resource) ? GM_LEVEL[gmLevelOf(a.resource)!].short : null,
     })),
   };
 }

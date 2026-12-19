@@ -5,7 +5,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
-import { canEditResource, canSeeAttendance, canStaff } from "@/lib/people";
+import { canEditResource, canSeeAttendance, canStaff, isOrgOverhead, isProjectOverhead } from "@/lib/people";
 import { planBulk, type BulkPlan, type BulkSet } from "@/lib/bulk";
 import { getOptionsMap } from "@/server/masters/options";
 import { asPerson, loadViewer } from "./context";
@@ -46,7 +46,7 @@ async function plan(ids: string[], raw: BulkSet) {
   const rows = await db.resource.findMany({ where: { id: { in: ids } }, include: { allocations: true }, orderBy: { name: "asc" } });
   const people = rows.filter((r) => canSeeAttendance(v, asPerson(r))).map((r) => ({
     id: r.id, name: r.name, designation: r.designation, resourceType: r.resourceType, contractorCompany: r.contractorCompany, location: r.location,
-    managerId: r.managerId, status: r.status, attendanceApplicable: r.attendanceApplicable, generalManagement: r.generalManagement,
+    managerId: r.managerId, status: r.status, attendanceApplicable: r.attendanceApplicable, orgOverhead: isOrgOverhead(r), projectOverhead: isProjectOverhead(r),
     allocations: r.allocations.map((a) => ({ programId: a.programId, pct: a.pct, moduleId: a.moduleId, projectRole: a.projectRole })),
     canEdit: canEditResource(v, asPerson(r)),
   }));

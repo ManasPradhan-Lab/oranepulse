@@ -2,7 +2,7 @@
 // downloadable template). Parsed into the same ParsedProgram as the EEP workbook, so both share writeProgram().
 import ExcelJS from "exceljs";
 import { formatDate, parseDateInput, isoDate } from "@/lib/dates";
-import { parseYesNo } from "@/lib/people";
+import { parseGm } from "@/lib/people";
 import type { ParsedProgram, TaskStatus } from "./eepWorkbook";
 import { type Cell, d, num, s, sheetRows } from "./xlsx";
 import { addProgramSheet, PROGRAM_FIELDS, RESOURCE_SHEET, setupSheet, setupValues, TEAM_SHEET, type Val } from "./masterSheetDefs";
@@ -348,7 +348,7 @@ function readMaster(wb: ExcelJS.Workbook, out: ParsedProgram, streamKey: (name: 
       designation: s(rs!.get(r, "Designation")), resourceType: s(rs!.get(r, "Type")), location: s(rs!.get(r, "Location")),
       joinedOn: date(rs!.get(r, "Joined On"), issue), weeklyHours: num(rs!.get(r, "Weekly Hours")), moduleCode: s(rs!.get(r, "Module Code"))?.toUpperCase() ?? null,
       pct: pct == null ? 100 : pct > 0 && pct <= 1 ? pct * 100 : pct,
-      generalManagement: parseYesNo(rs!.get(r, "General Management")),
+      generalManagement: parseGm(rs!.get(r, "General Management")),
     });
   }
   const tm = sheet("Team");

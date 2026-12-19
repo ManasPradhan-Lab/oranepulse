@@ -5,11 +5,11 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { isGeneralManagement } from "@/server/people/generalManagement";
+import { changeGmLevel, gmLevelOfId } from "@/server/people/generalManagement";
 import { audit } from "@/lib/audit";
 import { nextRef } from "@/lib/refs";
 import {
-  allocationError, canSetGeneralManagement, CONTRACTOR_TYPE, canChangeAttendance, canEditResource, canSeePay, canDecideLeave, canMarkSelf, canRecommendLeave, canStaff, isAttCode, STAFF_STATUS,
+  allocationError, canSetGeneralManagement, type GmLevel, CONTRACTOR_TYPE, canChangeAttendance, canEditResource, canSeePay, canDecideLeave, canMarkSelf, canRecommendLeave, canStaff, isAttCode, STAFF_STATUS,
   utcDate, workingDays, addDaysIso, type AttCode,
 } from "@/lib/people";
 import { asPerson, loadViewer, todayIso } from "./context";
@@ -175,14 +175,16 @@ export async function setAllocation(form: FormData) {
   const user = await staffUser();
   const resourceId = String(form.get("resourceId"));
   const programId = String(form.get("programId"));
-  const moduleId = String(form.get("moduleId") || "") || null;
+  const gm = await gmLevelOfId(resourceId);
+  // Project-level overhead: allocations carry no module (Manas, 19 Dec).
+  const moduleId = gm === "PROJECT" ? null : String(form.get("moduleId") || "") || null;
   const pct = Number(form.get("pct"));
   const hasRole = form.has("projectRole");
   const projectRole = String(form.get("projectRole") ?? "").trim() || null;
   if (!mayStaffProgram(user, programId)) toTab(resourceId, "allocation", "e=" + encodeURIComponent("You can allocate only in your programs."));
   if (pct > 0 && user.closedProgramIds.includes(programId)) toTab(resourceId, "allocation", "e=" + encodeURIComponent("That program is closed. Nobody can be allocated to it."));
   const cur = await db.allocation.findMany({ where: { resourceId } });
-  const err = allocationError(cur, programId, pct, await isGeneralManagement(resourceId));
+  const err = allocationError(cur, programId, pct, gm === "ORG");
   if (err) toTab(resourceId, "allocation", "e=" + encodeURIComponent(err));
   const p = await db.program.findUnique({ where: { id: programId } });
   if (moduleId && !(await db.module.findFirst({ where: { id: moduleId, stream: { programId } } }))) toTab(resourceId, "allocation", "e=" + encodeURIComponent("That module is not in this program."));
@@ -379,7 +381,7 @@ export async function fillFromBench(form: FormData) {
   if (!["OPEN", "SOURCING"].includes(q.status)) throw new Error("Request is closed");
   if (user.closedProgramIds.includes(q.programId)) redirect("/hr?tab=bench&e=" + encodeURIComponent("That program is closed. Nobody can be allocated to it."));
   const cur = await db.allocation.findMany({ where: { resourceId } });
-  const err = allocationError(cur, q.programId, q.pct, await isGeneralManagement(resourceId));
+  const err = allocationError(cur, q.programId, q.pct, (await gmLevelOfId(resourceId)) === "ORG");
   if (err) redirect("/hr?tab=bench&e=" + encodeURIComponent(err));
   await db.$transaction([
     db.allocation.upsert({ where: { resourceId_programId: { resourceId, programId: q.programId } }, update: { pct: q.pct }, create: { resourceId, programId: q.programId, pct: q.pct } }),
@@ -416,26 +418,24 @@ export async function savePeopleSettings(form: FormData) {
 }
 
 /**
- * General Management on or off (Manas, 19 Dec). On: salary becomes company overhead for all programs, no timesheet, never on
- * the bench, and every program allocation is removed (the user ticks a confirm when there are any). Off: back to normal
- * staffing, not allocated until someone allocates them. Admin, Portfolio Manager and Head of HR only.
+ * General Management (Manas, 19 Dec): level ORG (organization-level overhead: all programs, no allocation; existing
+ * allocations removed after a tick-box confirm), PROJECT (project-level overhead: keeps allocations, no module), or OFF.
+ * Either level: no timesheet, never on the bench. Admin, Portfolio Manager and Head of HR only. Core: changeGmLevel.
  */
 export async function setGeneralManagement(form: FormData) {
   const user = await requireUser();
   const resourceId = String(form.get("resourceId"));
-  const on = form.get("on") === "1";
+  const level = String(form.get("level") ?? "");
+  if (!["ORG", "PROJECT", "OFF"].includes(level)) toTab(resourceId, "allocation", "e=" + encodeURIComponent("Choose Organization-Level or Project-Level Overhead."));
   if (!canSetGeneralManagement(user.orgRole)) toTab(resourceId, "allocation", "e=" + encodeURIComponent("Only Admin, Portfolio Manager or Head of HR set General Management."));
-  const r = await db.resource.findUniqueOrThrow({ where: { id: resourceId }, include: { allocations: { include: { program: true } } } });
-  if (r.generalManagement === on) toTab(resourceId, "allocation", "ok=" + encodeURIComponent("No change."));
-  if (on && r.allocations.length && form.get("confirm") !== "on")
-    toTab(resourceId, "allocation", "e=" + encodeURIComponent(`Tick the box to remove ${r.name}'s ${r.allocations.length} program allocation${r.allocations.length > 1 ? "s" : ""} first.`));
-  await db.$transaction(async (tx) => {
-    if (on) await tx.allocation.deleteMany({ where: { resourceId } });
-    await tx.resource.update({ where: { id: resourceId }, data: on ? { generalManagement: true, status: r.status === "BENCH" ? "ACTIVE" : r.status, benchFrom: null } : { generalManagement: false } });
-    await tx.staffLog.create({ data: { resourceId, byId: user.id, what: on ? `Marked General Management (company overhead, all programs, no timesheet)${r.allocations.length ? `; removed ${r.allocations.map((a) => `${a.program.code} ${a.pct}%`).join(", ")}` : ""}` : "General Management switched off" } });
-  });
-  if (on) for (const a of r.allocations) await audit("ALLOCATION_REMOVED", { userId: user.id, entity: "Resource", entityId: r.id, programId: a.programId, summary: `removed ${r.name}'s ${a.pct}% allocation to ${a.program.code} (moved to General Management)`, detail: { pct: a.pct, projectRole: a.projectRole } });
-  await audit(on ? "GENERAL_MANAGEMENT_ON" : "GENERAL_MANAGEMENT_OFF", { userId: user.id, entity: "Resource", entityId: r.id, summary: on ? `marked ${r.name} as General Management (salary to company overhead, no timesheet)` : `switched off General Management for ${r.name}`, detail: { removed: r.allocations.map((a) => ({ program: a.program.code, pct: a.pct })) } });
+  const r = await db.resource.findUniqueOrThrow({ where: { id: resourceId }, include: { allocations: true } });
+  if (level === "ORG" && r.allocations.length && form.get("confirm") !== "on")
+    toTab(resourceId, "allocation", "e=" + encodeURIComponent(`Organization-Level Overhead takes no program allocation: tick the box to remove ${r.name}'s ${r.allocations.length} allocation${r.allocations.length > 1 ? "s" : ""}, or choose Project-Level Overhead.`));
+  const err = await changeGmLevel(resourceId, level as GmLevel | "OFF", user, { removeAllocations: true });
+  if (err) toTab(resourceId, "allocation", "e=" + encodeURIComponent(err));
   revalidatePath("/resources");
-  toTab(resourceId, "allocation", "ok=" + encodeURIComponent(on ? `${r.name} is now General Management: salary goes to company overhead, no timesheet.` : `${r.name} is back to normal staffing. Allocate them to a program when ready.`));
+  const msg = level === "OFF" ? `${r.name} is back to normal staffing.`
+    : level === "ORG" ? `${r.name} is General Management, Organization-Level Overhead: all programs, no allocation, no timesheet.`
+    : `${r.name} is General Management, Project-Level Overhead: allocated without a module, their program carries the cost, no timesheet.`;
+  toTab(resourceId, "allocation", "ok=" + encodeURIComponent(msg));
 }

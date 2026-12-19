@@ -29,7 +29,7 @@ export type ParsedProgram = {
   /** Program sheet of the master template (Field | Value), keyed like PROGRAM_FIELDS; applied by Program Manager and above. */
   programInfo?: Record<string, string | number | null>;
   /** Resources sheet of the master template: people on this program and their allocation. */
-  resourceRows?: { name: string; email: string | null; employeeId: string | null; phone: string | null; designation: string | null; resourceType: string | null; location: string | null; joinedOn: string | null; weeklyHours: number | null; moduleCode: string | null; pct: number; generalManagement?: boolean }[];
+  resourceRows?: { name: string; email: string | null; employeeId: string | null; phone: string | null; designation: string | null; resourceType: string | null; location: string | null; joinedOn: string | null; weeklyHours: number | null; moduleCode: string | null; pct: number; generalManagement?: "ORG" | "PROJECT" | "OFF" }[];
   /** Team sheet of the task template: existing accounts added to the program (checked against the importer's rights). */
   members?: { email: string; role: string }[];
   customFields: { slot: number; label: string; type: string }[];

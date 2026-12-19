@@ -12,7 +12,8 @@ export type BulkSet = {
 export type BulkPerson = {
   id: string; name: string; designation: string | null; resourceType: string | null; contractorCompany: string | null; location: string | null;
   managerId: string | null; status: string; attendanceApplicable: boolean;
-  /** General Management: no program allocation (company overhead) */ generalManagement?: boolean;
+  /** General Management, organization level: no program allocation */ orgOverhead?: boolean;
+  /** General Management, project level: allocations carry no module */ projectOverhead?: boolean;
   allocations: { programId: string; pct: number; moduleId: string | null; projectRole: string | null }[];
   /** may edit master data (canEditResource) */ canEdit: boolean;
 };
@@ -64,9 +65,9 @@ export function planBulk(people: BulkPerson[], set: BulkSet, rights: BulkRights,
       const cur = p.allocations.find((x) => x.programId === a.programId);
       const pct = a.pct ?? cur?.pct;
       if (pct == null) return fail(`Not in ${labels.programs[a.programId] ?? "that program"} yet: give an Allocation %.`);
-      const err = allocationError(p.allocations, a.programId, pct, p.generalManagement);
+      const err = allocationError(p.allocations, a.programId, pct, p.orgOverhead);
       if (err) return fail(err);
-      const moduleId = a.moduleId !== undefined ? a.moduleId : cur?.moduleId ?? null;
+      const moduleId = p.projectOverhead ? null : a.moduleId !== undefined ? a.moduleId : cur?.moduleId ?? null;
       const projectRole = a.projectRole !== undefined ? a.projectRole : cur?.projectRole ?? null;
       const prog = labels.programs[a.programId] ?? a.programId;
       if (!cur || cur.pct !== pct) out.changes.push({ field: `${prog} Allocation`, from: cur ? `${cur.pct}%` : "not allocated", to: `${pct}%` });

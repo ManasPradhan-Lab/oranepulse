@@ -137,9 +137,10 @@ export const canRecommendLeave = (v: Viewer, p: Person) => v.resourceId !== p.id
 
 // ---------------------------------------------------------------- allocation
 /** Over-allocation block: a person's allocations across programs may not exceed 100%. */
-export function allocationError(current: { programId: string; pct: number }[], programId: string, pct: number, generalManagement = false): string | null {
+/** `orgOverhead`: the person is organization-level General Management, who takes no program allocation. */
+export function allocationError(current: { programId: string; pct: number }[], programId: string, pct: number, orgOverhead = false): string | null {
   if (!(pct >= 0 && pct <= 100)) return "Allocation must be between 0 and 100%.";
-  if (generalManagement && pct > 0) return GM_NO_ALLOC;
+  if (orgOverhead && pct > 0) return GM_NO_ALLOC;
   const others = current.filter((a) => a.programId !== programId).reduce((s, a) => s + a.pct, 0);
   return others + pct > 100 ? `Over-allocated: already ${others}% elsewhere, so at most ${100 - others}% is free.` : null;
 }
@@ -149,17 +150,33 @@ export function allocationError(current: { programId: string; pct: number }[], p
 // They are applicable for all programs across Pulse." So a General Management person takes no program allocation (their
 // time belongs to every program), never fills a timesheet, is never on the bench, and their pay is company overhead,
 // already covered by each program's Company Overhead setting rather than charged to one program.
+// Manas (19 Dec, follow-up): two options. Organization-level overhead = the above. Project-level overhead = allocated to
+// programs as usual, but with no module, no timesheet, and their salary x allocation is that program's overhead cost.
+// Either option hides the module on their allocations.
 export const GM_LABEL = "General Management";
-export const GM_NO_ALLOC = "General Management staff serve all programs as company overhead, so they take no program allocation. Switch General Management off on their Allocation tab first.";
+export type GmLevel = "ORG" | "PROJECT";
+export const GM_LEVEL: Record<GmLevel, { label: string; short: string; help: string }> = {
+  ORG: { label: "Organization-Level Overhead", short: "Organization", help: "serves all programs; salary is company overhead; no program allocation, no timesheet" },
+  PROJECT: { label: "Project-Level Overhead", short: "Project", help: "allocated to programs without a module; salary x allocation is that program's overhead; no timesheet" },
+};
+type GmRes = { generalManagement: boolean; gmLevel?: string | null };
+export const gmLevelOf = (r: GmRes): GmLevel | null => (!r.generalManagement ? null : r.gmLevel === "PROJECT" ? "PROJECT" : "ORG");
+export const isOrgOverhead = (r: GmRes) => gmLevelOf(r) === "ORG";
+export const isProjectOverhead = (r: GmRes) => gmLevelOf(r) === "PROJECT";
+export const GM_NO_ALLOC = "Organization-level overhead staff serve all programs, so they take no program allocation. Change them to Project-Level Overhead, or switch General Management off, on their Allocation tab first.";
 /** Who may switch General Management on or off: it touches every program, so org-wide staffing roles only. */
 export const canSetGeneralManagement = (orgRole: string) => ["ADMIN", "PORTFOLIO_MGR", "HR_HEAD"].includes(orgRole);
-/** "General Management" column of a Resources sheet: Yes / No, blank = leave as it is. */
-export function parseYesNo(v: unknown): boolean | undefined {
-  const s = String(v ?? "").trim().toLowerCase();
-  if (["yes", "y", "true", "1"].includes(s)) return true;
-  if (["no", "n", "false", "0"].includes(s)) return false;
+/** "General Management" column of a Resources sheet: Yes or Organization = organization level, Project = project level,
+ *  No = off, blank = leave as it is. */
+export function parseGm(v: unknown): GmLevel | "OFF" | undefined {
+  const s = String(v ?? "").trim().toLowerCase().replace(/[\s_-]+/g, " ");
+  if (["yes", "y", "true", "1", "org", "organization", "organisation", "organization level", "organisation level", "organization level overhead", "organisation level overhead"].includes(s)) return "ORG";
+  if (["project", "project level", "project level overhead"].includes(s)) return "PROJECT";
+  if (["no", "n", "false", "0"].includes(s)) return "OFF";
   return undefined;
 }
+/** Cell text for the "General Management" column. */
+export const gmCell = (r: GmRes) => { const l = gmLevelOf(r); return l ? `Yes (${GM_LEVEL[l].short})` : ""; };
 
 /** No. of Projects (Manas, 19 Dec): distinct programs where the person's allocations add up to 1% or more. */
 export function projectCount(allocations: { programId: string; pct: number }[]): number {

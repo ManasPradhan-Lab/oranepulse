@@ -53,7 +53,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: P
           <Link key={s} href={`?tab=${tab === "mine" ? "mine" : "all"}&st=${s}`} className="tile"><label>{i + 1}. {TS_LABEL[s]}</label><b>{n(s)}</b><span>{["With the person", "With the Program Manager", "With HR", "With Finance", "Paid or cost posted"][i]}</span></Link>
         ))}
       </div>
-      {tab === "mine" && me?.generalManagement && <p className="muted">You are General Management: no timesheet needed. Your salary is company overhead shared by all programs.</p>}
+      {tab === "mine" && me?.generalManagement && <p className="muted">You are General Management (overhead): no timesheet needed.</p>}
       {tab === "mine" && me && !me.generalManagement && (
         <section className="widget">
           <form action={startTimesheet} className="form-row">

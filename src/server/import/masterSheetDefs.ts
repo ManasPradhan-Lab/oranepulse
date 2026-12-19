@@ -37,7 +37,7 @@ export const RESOURCE_SHEET: [string, string][] = [
   ["Weekly Hours", "Contracted hours a week, e.g. 40."],
   ["Module Code", "Module the person works in on this program."],
   ["Allocation %", "Share of the person's time on this program, e.g. 100. Blank = 100."],
-  ["General Management", "Yes = General Management: salary is company overhead for all programs, no allocation, no timesheet. Blank = unchanged."],
+  ["General Management", "Organization (or Yes) = organization-level overhead: all programs, no allocation. Project = project-level overhead: allocated here without a module, this program carries the cost. Neither fills a timesheet. No = off. Blank = unchanged."],
 ];
 export const TEAM_SHEET: [string, string][] = [
   ["Email *", "Email of an existing Pulse user (others ask through Request Access first)."],

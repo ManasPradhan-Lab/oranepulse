@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { canView, isCustomer } from "@/lib/permissions";
-import { emailOf, canSeePay, GM_LABEL, projectCount, STAFF_STATUS, monthlyCost, type StaffStatus } from "@/lib/people";
+import { emailOf, canSeePay, GM_LABEL, GM_LEVEL, gmCell, isOrgOverhead, projectCount, STAFF_STATUS, monthlyCost, type StaffStatus } from "@/lib/people";
 import { filterOptions, loadViewer, scopedPeople } from "@/server/people/context";
 import { importResources } from "@/server/people/import";
 import { AutoSubmit } from "@/components/people/AutoSubmit";
@@ -75,7 +75,7 @@ export default async function ResourcesPage({ searchParams }: { searchParams: Pr
         </AutoSubmit>
         {bulk && <BulkBar o={bulk} />}
         <table>
-          <thead><tr>{bulk && <th className="bulk-col"><BulkSelectAll /></th>}<th>Name</th><th>Email</th><th>Designation</th><th>Type</th><th>Location</th><th>Allocation (Project Role)</th><th>No. of Projects</th><th>Total</th><th>People Manager</th><th title="Yes = General Management: salary is company overhead for all programs, no timesheet">General Management</th><th>Status</th>{money && <th>Monthly Cost</th>}</tr></thead>
+          <thead><tr>{bulk && <th className="bulk-col"><BulkSelectAll /></th>}<th>Name</th><th>Email</th><th>Designation</th><th>Type</th><th>Location</th><th>Allocation (Project Role)</th><th>No. of Projects</th><th>Total</th><th>People Manager</th><th title="Yes (Organization) = all programs, no allocation. Yes (Project) = allocated without a module, the program carries the cost. Neither fills a timesheet.">General Management</th><th>Status</th>{money && <th>Monthly Cost</th>}</tr></thead>
           <tbody>
             {rows.map((r) => {
               const tot = r.allocations.reduce((a, x) => a + x.pct, 0);
@@ -86,11 +86,11 @@ export default async function ResourcesPage({ searchParams }: { searchParams: Pr
                   <td><Link href={`/resources/${encodeURIComponent(r.id)}`}><b>{r.name}</b></Link></td>
                   <td className="small">{emailOf(r) ? <a href={`mailto:${emailOf(r)}`}>{emailOf(r)}</a> : <span className="muted">–</span>}</td>
                   <td>{r.designation}</td><td>{r.resourceType}</td><td>{r.location}</td>
-                  <td className="small">{r.generalManagement ? <span className="loz prog" title="Company overhead for all programs, no timesheet">{GM_LABEL}</span> : r.allocations.map((a) => `${a.program.code}${a.module ? " " + a.module.code : ""} ${a.pct}%${a.projectRole ? ` (${a.projectRole})` : ""}`).join(" · ")}</td>
+                  <td className="small">{isOrgOverhead(r) ? <span className="loz prog" title={`${GM_LEVEL.ORG.label}: ${GM_LEVEL.ORG.help}`}>{GM_LABEL}</span> : r.allocations.map((a) => `${a.program.code}${a.module ? " " + a.module.code : ""} ${a.pct}%${a.projectRole ? ` (${a.projectRole})` : ""}`).join(" · ")}</td>
                   <td className="num" data-sort={projectCount(r.allocations)}>{projectCount(r.allocations)}</td>
-                  <td data-sort={r.generalManagement ? 100 : tot}>{r.generalManagement ? <span className="loz done" title={`${GM_LABEL}: all programs`}>GM</span> : <span className={`loz ${tot > 100 ? "late" : tot === 0 ? "risk" : tot < 100 ? "prog" : "done"}`}>{tot}%</span>}</td>
+                  <td data-sort={isOrgOverhead(r) ? 100 : tot}>{isOrgOverhead(r) ? <span className="loz done" title={`${GM_LABEL}: all programs`}>GM</span> : <span className={`loz ${tot > 100 ? "late" : tot === 0 ? "risk" : tot < 100 ? "prog" : "done"}`}>{tot}%</span>}</td>
                   <td>{r.manager?.name}</td>
-                  <td>{r.generalManagement ? "Yes" : ""}</td>
+                  <td>{gmCell(r)}</td>
                   <td><span className={`loz ${st.loz}`}>{st.label}</span></td>
                   {money && <td>{r.compAmount ? Math.round(monthlyCost(r.compType, Number(r.compAmount))).toLocaleString("en-IN") : ""}</td>}
                 </tr>
@@ -108,7 +108,7 @@ export default async function ResourcesPage({ searchParams }: { searchParams: Pr
             <button className="btn primary">Import</button>
             <a className="btn" href="/resources/template" download>Download Template</a>
           </form>
-          <p className="muted small">CSV (save the Excel template as CSV). Rows match on Resource ID, else on Email; existing people are updated, new ones added. Allocation over 100% is refused for that row. General Management: Yes or No (blank keeps it); a General Management person gets no program allocation.</p>
+          <p className="muted small">CSV (save the Excel template as CSV). Rows match on Resource ID, else on Email; existing people are updated, new ones added. Allocation over 100% is refused for that row. General Management: Organization (or Yes), Project, or No (blank keeps it). Organization gets no program allocation; Project is allocated without a module.</p>
         </section>
       )}
     </>

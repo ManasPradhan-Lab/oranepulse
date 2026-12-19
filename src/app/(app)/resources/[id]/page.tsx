@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { formatDate } from "@/lib/dates";
 import {
   ATT, band, CONTRACTOR_TYPE, canChangeAttendance, canEditResource, canSeeAttendance, canSeePay, canSeePerformance, canStaff, freeFor, monthDays, monthlyCost,
-  STAFF_STATUS, totals, cellCode, canSetGeneralManagement, GM_LABEL, mainProgram, isAttCode, TS_LABEL, utcDate, type StaffStatus, type TsStatus,
+  STAFF_STATUS, totals, cellCode, canSetGeneralManagement, GM_LABEL, GM_LEVEL, gmLevelOf, type GmLevel, mainProgram, isAttCode, TS_LABEL, utcDate, type StaffStatus, type TsStatus,
 } from "@/lib/people";
 import { asPerson, loadViewer, settingsFor, todayIso } from "@/server/people/context";
 import { performanceOf } from "@/server/people/performance";
@@ -80,6 +80,7 @@ export default async function ResourcePage({ params, searchParams }: { params: P
     ? await db.user.findMany({ where: { active: true, NOT: { orgRole: { in: ["CUST_SPONSOR", "CUST_PM", "CUST_RESOURCE", "CONTRACTOR"] } } }, orderBy: { name: "asc" }, select: { id: true, name: true } })
     : [];
   const cost = seePay && r.compAmount != null ? monthlyCost(r.compType, Number(r.compAmount)) : null;
+  const gm = gmLevelOf(r); // General Management level: ORG (no allocation) or PROJECT (allocated, no module)
   const sub = [r.designation, r.resourceType, r.location].filter(Boolean).join(" · ");
 
   return (
@@ -90,7 +91,7 @@ export default async function ResourcePage({ params, searchParams }: { params: P
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {r.user?.photoKey ? <img src={photoUrl(r.user)!} alt="" className="avatar rp-avatar" /> : <span className="avatar rp-avatar">{initials(r.name)}</span>}
         <div className="rp-who">
-          <h1>{r.name} <span className={`loz ${st.loz}`}>{st.label}</span>{r.generalManagement && <> <span className="loz prog" title="Salary is company overhead for all programs; no timesheet">{GM_LABEL}</span></>}</h1>
+          <h1>{r.name} <span className={`loz ${st.loz}`}>{st.label}</span>{gm && <> <span className="loz prog" title={`${GM_LEVEL[gm].label}: ${GM_LEVEL[gm].help}`}>{GM_LABEL} · {GM_LEVEL[gm].short}</span></>}</h1>
           <div className="muted">{sub || "No designation yet"}</div>
           <div className="rp-chips small">
             <span><b>Employee ID</b> {r.employeeId ?? <span className="muted">Not set</span>}</span>
@@ -101,10 +102,10 @@ export default async function ResourcePage({ params, searchParams }: { params: P
           </div>
         </div>
         <Link href={href("allocation")} className="rp-alloc" title="Open the Allocation tab">
-          <span className="small muted">{r.generalManagement ? GM_LABEL : "Allocated"}</span>
-          <b className={total > 100 ? "rp-over" : ""}>{r.generalManagement ? "Overhead" : `${total}%`}</b>
+          <span className="small muted">{gm === "ORG" ? GM_LABEL : "Allocated"}</span>
+          <b className={total > 100 ? "rp-over" : ""}>{gm === "ORG" ? "Overhead" : `${total}%`}</b>
           <Meter allocs={r.allocations.map((a) => ({ code: a.program.code, pct: a.pct }))} />
-          <span className="small muted">{r.generalManagement ? `${GM_LABEL} · all programs` : r.allocations.length ? `${r.allocations.length} program${r.allocations.length > 1 ? "s" : ""} · ${free}% free` : "Not allocated"}</span>
+          <span className="small muted">{gm === "ORG" ? `${GM_LABEL} · all programs` : r.allocations.length ? `${r.allocations.length} program${r.allocations.length > 1 ? "s" : ""} · ${free}% free` : "Not allocated"}</span>
         </Link>
       </section>
 
@@ -206,12 +207,12 @@ export default async function ResourcePage({ params, searchParams }: { params: P
 
       {tab === "allocation" && (
         <section className="widget">
-          <header>Allocation <span className="wright small muted">{r.generalManagement ? `${GM_LABEL} · company overhead` : `${total}% of 100% used · ${free}% free`}</span></header>
-          {r.generalManagement && <GeneralManagement r={r} canSet={canSetGeneralManagement(user.orgRole)} />}
-          {!r.generalManagement && <>
+          <header>Allocation <span className="wright small muted">{gm === "ORG" ? `${GM_LEVEL.ORG.label} · company overhead` : `${gm ? `${GM_LEVEL[gm].label} · ` : ""}${total}% of 100% used · ${free}% free`}</span></header>
+          {gm && <GeneralManagement r={r} level={gm} canSet={canSetGeneralManagement(user.orgRole)} />}
+          {gm !== "ORG" && <>
           <Meter allocs={r.allocations.map((a) => ({ code: a.program.code, pct: a.pct }))} big />
           <table>
-            <thead><tr><th>Program</th><th title="The role this person plays on that program. Designation (HR title) is on Profile.">Project Role</th><th>Module</th><th style={{ width: 120 }}>Allocation</th><th style={{ width: 90 }} /></tr></thead>
+            <thead><tr><th>Program</th><th title="The role this person plays on that program. Designation (HR title) is on Profile.">Project Role</th>{!gm && <th>Module</th>}<th style={{ width: 120 }}>Allocation</th><th style={{ width: 90 }} /></tr></thead>
             <tbody>
               {r.allocations.map((a, i) => {
                 const can = myStaffProgs.some((p) => p.id === a.programId);
@@ -222,14 +223,14 @@ export default async function ResourcePage({ params, searchParams }: { params: P
                     <td>{can
                       ? <MasterSelect name="projectRole" form={fid} className="rp-mod" options={projectRoles} current={a.projectRole} blank="Not set" aria-label="Project Role" />
                       : (a.projectRole ?? <span className="muted">–</span>)}</td>
-                    <td>
+                    {!gm && <td>
                       {can ? (
                         <select name="moduleId" form={fid} className="rp-mod" defaultValue={a.moduleId ?? ""} aria-label="Module">
                           <option value="">No Module</option>
                           {modsOf(a.programId).map((m) => <option key={m.id} value={m.id}>{m.code}{m.name ? ` · ${m.name}` : ""}</option>)}
                         </select>
                       ) : (a.module?.code ?? <span className="muted">–</span>)}
-                    </td>
+                    </td>}
                     <td className="rp-pctcell">{can ? <><input name="pct" form={fid} type="number" min={0} max={freeFor(r.allocations, a.programId)} step={5} defaultValue={a.pct} className="rp-pct" aria-label="Allocation %" /> %</> : `${a.pct}%`}</td>
                     <td>{can && <form id={fid} action={setAllocation}><input type="hidden" name="resourceId" value={r.id} /><input type="hidden" name="programId" value={a.programId} /><button className="btn sm">Save</button></form>}</td>
                   </tr>
@@ -243,7 +244,7 @@ export default async function ResourcePage({ params, searchParams }: { params: P
             <>
               <h3>Add to a Program</h3>
               {free > 0 ? (
-                <AddAllocationForm action={setAllocation} resourceId={r.id} free={free} projectRoles={projectRoles}
+                <AddAllocationForm action={setAllocation} resourceId={r.id} free={free} projectRoles={projectRoles} hideModule={!!gm}
                   programs={myStaffProgs.filter((p) => !p.closedAt && !r.allocations.some((a) => a.programId === p.id)).map((p) => ({
                     id: p.id, label: `${p.number} · ${p.code}`,
                     modules: p.streams.flatMap((s) => s.modules).map((m) => ({ id: m.id, label: m.name ? `${m.code} · ${m.name}` : m.code })),
@@ -254,7 +255,7 @@ export default async function ResourcePage({ params, searchParams }: { params: P
           <p className="muted small">Project Role is what the person does on that program (from Admin › Masters › Project Roles); it does not change what they can do in Pulse. The total can never go over 100% across programs; Pulse refuses the change and says how much is free. Changes are logged.</p>
           </>}
 
-          {!r.generalManagement && mayStaff && r.allocations.some((a) => myStaffProgs.some((p) => p.id === a.programId)) && (
+          {gm !== "ORG" && mayStaff && r.allocations.some((a) => myStaffProgs.some((p) => p.id === a.programId)) && (
             <details className="rp-details">
               <summary><b>Release From a Program</b> <span className="muted small">goes to the bench when no allocation is left</span></summary>
               <form action={releaseFromProgram} className="stack">
@@ -266,7 +267,7 @@ export default async function ResourcePage({ params, searchParams }: { params: P
               </form>
             </details>
           )}
-          {!r.generalManagement && <GeneralManagement r={r} canSet={canSetGeneralManagement(user.orgRole)} />}
+          {!gm && <GeneralManagement r={r} level={null} canSet={canSetGeneralManagement(user.orgRole)} />}
         </section>
       )}
 
@@ -276,7 +277,7 @@ export default async function ResourcePage({ params, searchParams }: { params: P
       {tab === "timesheets" && (
         <section className="widget">
           <header>Timesheets <span className="wright small"><Link href="/timesheets">All Timesheets</Link></span></header>
-          {r.generalManagement && <p className="muted small">{GM_LABEL}: no timesheet needed. Their salary is company overhead, not booked to a program.</p>}
+          {r.generalManagement && <p className="muted small">{GM_LABEL} ({gm ? GM_LEVEL[gm].label : ""}): no timesheet needed. Their salary is overhead{gm === "PROJECT" ? " of the programs they are allocated to" : " for all programs"}.</p>}
           <table>
             <thead><tr><th>Ref</th><th>Program</th><th>Week</th><th>Hours</th><th>Status</th></tr></thead>
             <tbody>
@@ -430,21 +431,45 @@ async function AttendanceTab({ r }: { r: Res }) {
   );
 }
 
-/** General Management (Manas, 19 Dec): salary to company overhead, all programs, no timesheet. Admin, Portfolio Manager, Head of HR switch it. */
-function GeneralManagement({ r, canSet }: { r: { id: string; name: string; generalManagement: boolean; allocations: { programId: string; pct: number; program: { code: string } }[] }; canSet: boolean }) {
-  if (!r.generalManagement && !canSet) return null;
-  if (r.generalManagement) return (
+/**
+ * General Management (Manas, 19 Dec): two options. Organization-Level Overhead = all programs, salary is company overhead,
+ * no program allocation. Project-Level Overhead = allocated to programs without a module, salary x allocation is that
+ * program's overhead. Either: no timesheet, no Module on allocations. Admin, Portfolio Manager, Head of HR switch it.
+ */
+function GeneralManagement({ r, level, canSet }: { r: { id: string; name: string; allocations: { programId: string; pct: number; program: { code: string } }[] }; level: GmLevel | null; canSet: boolean }) {
+  if (!level && !canSet) return null;
+  const allocTxt = r.allocations.map((a) => `${a.program.code} ${a.pct}%`).join(", ");
+  const options = (
+    <>
+      {(["ORG", "PROJECT"] as GmLevel[]).filter((l) => l !== level).map((l) => (
+        <label key={l} className="rp-gmopt"><input type="radio" name="level" value={l} defaultChecked={level ? true : l === "ORG"} required /> <b>{GM_LEVEL[l].label}</b> <span className="muted small">{GM_LEVEL[l].help}</span></label>
+      ))}
+      {level !== "ORG" && r.allocations.length > 0 && <label className="small"><input type="checkbox" name="confirm" /> For Organization-Level: remove their program allocations ({allocTxt}). Program access and roles stay.</label>}
+    </>
+  );
+  if (level) return (
     <div className="rp-gm">
-      <p><b>{GM_LABEL}.</b> {r.name} serves all programs across Pulse. Their salary is company overhead (each program&apos;s Company Overhead in Program Settings), not charged to one program. No program allocation, no timesheet, never on the bench.</p>
-      {canSet && <form action={setGeneralManagement}><input type="hidden" name="resourceId" value={r.id} /><input type="hidden" name="on" value="0" /><button className="btn sm">Switch Off General Management</button></form>}
+      {level === "ORG"
+        ? <p><b>{GM_LABEL}, {GM_LEVEL.ORG.label}.</b> {r.name} serves all programs across Pulse. Their salary is company overhead (each program&apos;s Company Overhead in Program Settings), not charged to one program. No program allocation, no timesheet, never on the bench.</p>
+        : <p><b>{GM_LABEL}, {GM_LEVEL.PROJECT.label}.</b> {r.name} is allocated to programs below without a module. Each program carries their salary times their allocation as overhead (P&amp;L line &quot;Project-level overhead staff&quot;). No timesheet, never on the bench.</p>}
+      {canSet && (
+        <div className="rp-gmrow">
+          <form action={setGeneralManagement} className="form-row">
+            <input type="hidden" name="resourceId" value={r.id} />
+            {options}
+            <button className="btn sm">Change</button>
+          </form>
+          <form action={setGeneralManagement}><input type="hidden" name="resourceId" value={r.id} /><input type="hidden" name="level" value="OFF" /><button className="btn sm">Switch Off General Management</button></form>
+        </div>
+      )}
     </div>
   );
   return (
     <details className="rp-details">
-      <summary><b>Mark as {GM_LABEL}</b> <span className="muted small">salary goes to company overhead, no timesheet, all programs</span></summary>
-      <form action={setGeneralManagement} className="stack">
-        <input type="hidden" name="resourceId" value={r.id} /><input type="hidden" name="on" value="1" />
-        {r.allocations.length > 0 && <label><input type="checkbox" name="confirm" required /> Remove their program allocations ({r.allocations.map((a) => `${a.program.code} ${a.pct}%`).join(", ")}). Program access and roles stay.</label>}
+      <summary><b>Mark as {GM_LABEL}</b> <span className="muted small">overhead at organization or project level, no timesheet, no module</span></summary>
+      <form action={setGeneralManagement} className="stack rp-gmform">
+        <input type="hidden" name="resourceId" value={r.id} />
+        {options}
         <div><button className="btn primary">Mark as {GM_LABEL}</button></div>
       </form>
     </details>
