@@ -45,7 +45,7 @@ export async function commitImport(form: FormData) {
   if (claimed.count !== 1) redirect(`/programs/${encodeURIComponent(program.code)}/import/${id}`);
   try {
     const parsed = job.parsed as unknown as ParsedProgram;
-    const result = await writeProgram(program.id, parsed);
+    const result = await writeProgram(program.id, parsed, user.id);
     if (parsed.members?.length) result.team = await addTeam(user, program.id, parsed.members);
     // master template: Program sheet (details, financials) and Resources sheet
     const role = roleIn(user, program.id)!;

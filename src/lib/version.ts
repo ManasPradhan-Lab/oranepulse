@@ -7,6 +7,7 @@ export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
     changes: [
+      "Open positions (Manas): \"Open Position\" rows are vacancies, not people, so they no longer show in Resources, the register or Team. Imports (programme workbook, master template, Resources CSV) now raise each one as an open Resource Request in HR instead, with its designation, % and module; re-importing doesn't raise them twice. scripts/move-open-positions.ts moves the ones already saved (dry run by default, --apply writes, one Project Log row per program).",
       "Security: npm audit now reports 0 known vulnerabilities (was 17, 11 high). Nodemailer 7 → 10 (SMTP and header injection fixes; ships its own types), Firebase 12 → 13 (patched gRPC). exceljs, Prisma CLI and their zip/glob helpers get patched sub-dependencies through package.json overrides; exceljs is no longer bundled by Next (serverExternalPackages).",
       "Install as an app (PWA): the app manifest now has 192 and 512 px icons plus a maskable one and an Apple touch icon (the old 32 px icon was too small for Chrome to offer Install), and they load before sign-in. Push alerts wait for the service worker to be active before asking Firebase for a token, and a failed service worker registration is logged in the browser console. The empty fetch handler was removed from sw.js.",
       "Resources list (Manas): new \"No. of Projects\" column, the number of programs where the person is allocated 1% or more. Click the header to sort.",

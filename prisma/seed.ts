@@ -16,6 +16,8 @@ import { seedPeople } from "./seed-people";
 import { seedM6 } from "./seed-m6";
 import { rollup } from "../src/lib/progress";
 import { seedAms } from "./seed-ams";
+import { isPlaceholder } from "../src/lib/personSync";
+import { ensureOpenSeats } from "../src/server/people/openSeats";
 
 const db = new PrismaClient();
 const d = JSON.parse(fs.readFileSync(path.join(__dirname, "seed-data/eep-sample.json"), "utf8"));
@@ -209,12 +211,20 @@ async function main() {
     });
 
   // ---------------------------------------------------------------- resources and allocation (money left empty: no real pay data)
-  for (const r of d.resource)
+  // Open positions are vacancies, not people: open Resource Requests instead (Manas, 19 Dec).
+  type SeedRes = { id: string; name: string; designation: string | null };
+  type SeedAlloc = { resource_id: string; program_id: string; pct: number | null };
+  const resList = d.resource as SeedRes[], allocList = d.allocation as SeedAlloc[];
+  const seatIds = new Set(resList.filter((r) => isPlaceholder(r.name)).map((r) => r.id));
+  for (const programId of new Set(allocList.filter((a) => seatIds.has(a.resource_id)).map((a) => a.program_id)))
+    await ensureOpenSeats(db, programId, allocList.filter((a) => a.program_id === programId && seatIds.has(a.resource_id))
+      .map((a) => ({ designation: resList.find((r) => r.id === a.resource_id)?.designation, pct: a.pct })));
+  for (const r of d.resource.filter((x: SeedRes) => !seatIds.has(x.id)))
     await db.resource.upsert({
       where: { id: r.id }, update: {},
       create: { id: r.id, name: r.name, userId: userByName.get(r.name.toLowerCase()) ?? null, resourceType: r.resource_type, designation: r.designation, location: r.location, compType: r.comp_type },
     });
-  for (const a of d.allocation)
+  for (const a of d.allocation.filter((x: SeedAlloc) => !seatIds.has(x.resource_id)))
     await db.allocation.upsert({ where: { resourceId_programId: { resourceId: a.resource_id, programId: a.program_id } }, update: {}, create: { resourceId: a.resource_id, programId: a.program_id, pct: a.pct ?? 100 } });
 
   // ---------------------------------------------------------------- contrast programs (small, so lists and scope checks have more than one program)
