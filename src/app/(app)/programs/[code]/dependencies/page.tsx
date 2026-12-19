@@ -35,12 +35,8 @@ export default async function DependenciesPage({ params, searchParams }: { param
 
   return (
     <>
-      <ProgramTabs program={program} may={may} on="dependencies" />
-      <div className="bar-head">
-        <h1>Dependencies</h1>
-        {may.dep.edit && <ImportBox action={importDependencies} programId={program.id} kind="dependencies" label="dependencies" />}
-      </div>
-      <p className="muted small">Everything the plan is waiting on. Late items climb the escalation matrix by days past Needed By (as of {formatDate(today)}). “Est.” means no date was given: raised + {lead} days.</p>
+      <ProgramTabs program={program} may={may} on="dependencies" actions={<>{may.dep.edit && <ImportBox action={importDependencies} programId={program.id} kind="dependencies" label="dependencies" />}</>}
+        hint={`Everything the plan is waiting on. Late items climb the escalation matrix by days past Needed By (as of ${formatDate(today)}). “Est.” means no date was given: raised + ${lead} days.`} />
       <Flash e={sp.e} ok={sp.ok} />
       <div className="tiles">
         {SIDES.map((s) => {

@@ -28,12 +28,8 @@ export default async function RisksPage({ params, searchParams }: { params: Prom
 
   return (
     <>
-      <ProgramTabs program={program} may={may} on="risks" />
-      <div className="bar-head">
-        <h1>Risks</h1>
-        {may.risk.edit && <ImportBox action={importRisks} programId={program.id} kind="risks" label="risks" />}
-      </div>
-      <p className="muted small">{may.settings.customersSeeRisks ? "Customer users can read this register (Settings)." : "Internal register: customer users do not see it."} Severity comes from likelihood × impact (15+ High, 8+ Medium).</p>
+      <ProgramTabs program={program} may={may} on="risks" actions={<>{may.risk.edit && <ImportBox action={importRisks} programId={program.id} kind="risks" label="risks" />}</>}
+        hint={`${may.settings.customersSeeRisks ? "Customer users can read this register (Settings)." : "Internal register: customer users do not see it."} Severity comes from likelihood × impact (15+ High, 8+ Medium).`} />
       <Flash e={sp.e} ok={sp.ok} />
       <div className="cols" style={{ gridTemplateColumns: "1fr 320px" }}>
         <div className="tiles" style={{ margin: 0, alignContent: "start" }}>

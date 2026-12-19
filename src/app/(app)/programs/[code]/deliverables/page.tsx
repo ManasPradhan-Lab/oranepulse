@@ -27,11 +27,7 @@ export default async function DeliverablesPage({ params, searchParams }: { param
   }
   return (
     <>
-      <ProgramTabs program={program} may={may} on="deliverables" />
-      <div className="bar-head">
-        <h1>Deliverables</h1>
-        {may.deliverable.edit && <ImportBox action={importDeliverables} programId={program.id} kind="deliverables" label="deliverables" />}
-      </div>
+      <ProgramTabs program={program} may={may} on="deliverables" actions={<>{may.deliverable.edit && <ImportBox action={importDeliverables} programId={program.id} kind="deliverables" label="deliverables" />}</>} />
       <Flash e={sp.e} ok={sp.ok} />
       <div className="tiles">
         <div className="tile"><label>Deliverables</label><b>{all.length}</b><span>{all.filter((d) => d.buildStatus === "Delivered").length} delivered</span></div>
