@@ -7,6 +7,8 @@ import { canOpenProgram, canImportPlan, canManageProgram, canCloneProgram, roleI
 import { canSeeProjectLog } from "@/lib/projectLog";
 import { DeliveryLinks } from "@/components/delivery/ui";
 import { rollup, rag, pct } from "@/lib/progress";
+import { milestoneProgress, milestoneRag } from "@/lib/milestoneProgress";
+import { getSetting } from "@/lib/settings";
 import { Rag, Bar } from "@/components/Shell";
 
 export default async function ProgramPage({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<{ cloned?: string }> }) {
@@ -28,6 +30,7 @@ export default async function ProgramPage({ params, searchParams }: { params: Pr
   const canManage = !!role && canManageProgram(role);
   const canLog = await canSeeProjectLog(user, p.id);
   const asOf = p.reportDate ?? new Date();
+  const msMode = await getSetting(p.id, "milestone.progressSource");
   const all = p.streams.flatMap((s) => s.modules.flatMap((m) => m.tasks));
   const r = rollup(all, asOf);
   const R = (a: number, e: number) => rag(a, e, p.ragGreen, p.ragAmber);
@@ -96,11 +99,12 @@ export default async function ProgramPage({ params, searchParams }: { params: Pr
           <thead><tr><th>Code</th><th>Milestone</th><th>Stream</th><th>Due</th><th>Progress</th><th>Health</th></tr></thead>
           <tbody>
             {p.milestones.map((m) => {
-              const mr = rollup(m.tasks, asOf);
+              const mr = milestoneProgress(m, asOf, msMode, p.start);
+              const href = `/programs/${p.code}/milestones/${m.id}`;
               return (
                 <tr key={m.id}>
-                  <td>{m.code}</td><td>{m.name}</td><td>{m.stream?.name}</td><td>{formatDate(m.due)}</td>
-                  <td>{m.tasks.length ? pct(mr.actual) : "–"}</td><td><Rag r={m.tasks.length ? R(mr.actual, mr.expected) : "N"} /></td>
+                  <td><Link href={href}>{m.code}</Link></td><td><Link href={href}>{m.name}</Link></td><td>{m.stream?.name}</td><td>{formatDate(m.due)}</td>
+                  <td>{mr.source ? pct(mr.actual) : "–"}{mr.source === "MANUAL" && <span className="small muted"> typed</span>}</td><td><Rag r={milestoneRag(mr, p.ragGreen, p.ragAmber)} /></td>
                 </tr>
               );
             })}
