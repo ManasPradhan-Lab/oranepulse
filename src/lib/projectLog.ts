@@ -49,8 +49,8 @@ export async function canSeeProjectLog(user: U, programId: string) {
 }
 
 /** Program ids whose log this user may read. */
-export async function logPrograms(user: U) {
-  const programs = await db.program.findMany({ select: { id: true } });
+export async function logPrograms(user: U & { focusProgramId?: string | null }) {
+  const programs = await db.program.findMany({ where: user.focusProgramId ? { id: user.focusProgramId } : {}, select: { id: true } });
   const ok = await Promise.all(programs.map(async (p) => ((await canSeeProjectLog(user, p.id)) ? p.id : null)));
   return ok.filter((x): x is string => !!x);
 }

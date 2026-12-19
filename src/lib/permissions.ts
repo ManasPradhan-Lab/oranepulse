@@ -75,14 +75,23 @@ export const canEditItem = (role: Role, area: Area, ownsItem: boolean) =>
 export const ownOnly = (role: Role, area: Area) => level(role, area) === "O";
 
 // ---------------------------------------------------------------- program scope
-type U = { orgRole: Role; memberships: { programId: string; role: Role }[] };
+type U = { orgRole: Role; memberships: { programId: string; role: Role }[]; focusProgramId?: string | null };
 
-/** Program ids the user may open, or "ALL". */
-export function programScope(u: U): string[] | "ALL" {
+/** Every program id the user may open, or "ALL", ignoring the top-bar program switcher. Use for access checks. */
+export function accessScope(u: U): string[] | "ALL" {
   return isOrgWide(u.orgRole) ? "ALL" : u.memberships.map((m) => m.programId);
 }
+/**
+ * Program ids whose data the screens list, or "ALL". When the user has picked one program in the top-bar switcher
+ * (Manas 19 Dec), this is just that program, so every list, dashboard and search follows it; "All Programs" = accessScope.
+ */
+export function programScope(u: U): string[] | "ALL" {
+  const s = accessScope(u);
+  const f = u.focusProgramId;
+  return f && (s === "ALL" || s.includes(f)) ? [f] : s;
+}
 export function canOpenProgram(u: U, programId: string) {
-  const s = programScope(u);
+  const s = accessScope(u);
   return s === "ALL" || s.includes(programId);
 }
 /** The role that applies inside one program: the membership role, else the org role for org-wide users, else null (no access). */

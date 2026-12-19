@@ -17,6 +17,7 @@ export default async function DashboardTab({ params, searchParams }: { params: P
   const { tab } = await params;
   const sp = await searchParams;
   const user = await requireUser();
+  if (!sp.p && user.focusProgramCode) sp.p = user.focusProgramCode; // top-bar program switcher
   const tabs = dashTabs(user.orgRole, user.memberships.map((m) => m.role));
   if (!tabs.length) redirect("/");
   if (!(tab in DASH_LABEL)) notFound();

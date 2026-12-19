@@ -37,6 +37,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: P
     : tab === "hr" ? { status: "PM_APPROVED" }
     : tab === "fin" ? { status: "HR_VERIFIED" }
     : { ...progWhere, ...(sp.st ? { status: sp.st } : {}) };
+  if (user.focusProgramId) where.programId = user.focusProgramId; // top-bar program switcher
   const sheets = await db.timesheet.findMany({ where, include: { resource: true, program: true, lines: true }, orderBy: [{ weekStart: "desc" }, { ref: "asc" }], take: 300 });
   const counts = await db.timesheet.groupBy({ by: ["status"], where: tab === "mine" ? { resourceId: me?.id ?? "-", ...(sp.st ? { status: sp.st } : {}) } : progWhere, _count: true });
   const n = (s: string) => counts.find((c) => c.status === s)?._count ?? 0;

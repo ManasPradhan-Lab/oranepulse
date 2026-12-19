@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canApprove, canEdit, canEditItem, canGrant, canSeeMoney, canView, programScope, roleIn } from "@/lib/permissions";
+import { accessScope, canApprove, canEdit, canEditItem, canGrant, canOpenProgram, canSeeMoney, canView, programScope, roleIn } from "@/lib/permissions";
 import { navFor } from "@/modules/registry";
 
 describe("permission matrix", () => {
@@ -42,6 +42,15 @@ describe("program scope", () => {
   it("org-wide roles see every program", () => {
     expect(programScope({ orgRole: "CEO", memberships: [] })).toBe("ALL");
     expect(roleIn({ orgRole: "CFO", memberships: [] }, "X")).toBe("CFO");
+  });
+  it("the top-bar program switcher narrows lists to one program but not access", () => {
+    expect(programScope({ ...pm, focusProgramId: "B" })).toEqual(["B"]);
+    expect(programScope({ orgRole: "CEO", memberships: [], focusProgramId: "Z" })).toEqual(["Z"]);
+    expect(accessScope({ ...pm, focusProgramId: "B" })).toEqual(["A", "B"]);
+    expect(canOpenProgram({ ...pm, focusProgramId: "B" }, "A")).toBe(true);
+    // A program the user can't open is ignored (All Programs).
+    expect(programScope({ ...pm, focusProgramId: "C" })).toEqual(["A", "B"]);
+    expect(programScope({ ...pm, focusProgramId: null })).toEqual(["A", "B"]);
   });
 });
 
