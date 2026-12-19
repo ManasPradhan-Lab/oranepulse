@@ -753,3 +753,11 @@ a.btn.mp-status { display: inline-flex; }
 .login-card .links.links-center { justify-content: center; gap: 6px; }
 @media (min-width: 901px) { .auth-split .login-card .brand { display: none; } }
 .arn small.arn-mail { color: var(--text2); }
+/* Resources bulk update */
+.bulk-col { width: 28px; }
+.bulk-bar { border-color: var(--link); background: var(--surface); }
+.bulk-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 14px; }
+.bulk-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--text2); }
+.bulk-grid select, .bulk-grid input { font: inherit; font-weight: 400; border: 1px solid var(--border); border-radius: 3px; padding: 5px 8px; }
+.bulk-preview { margin-top: 10px; max-height: 320px; overflow: auto; border-top: 1px solid var(--row); }
+.bulk-skip td { color: var(--muted); }

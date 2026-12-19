@@ -7,6 +7,10 @@ import { filterOptions, loadViewer, scopedPeople } from "@/server/people/context
 import { importResources } from "@/server/people/import";
 import { AutoSubmit } from "@/components/people/AutoSubmit";
 import { WhosOutToday } from "@/components/people/WhosOut";
+import { BulkBar, BulkSelectAll } from "@/components/people/BulkBar";
+import { getOptionsMap } from "@/server/masters/options";
+import { db } from "@/lib/db";
+import { canStaff } from "@/lib/people";
 
 export const metadata = { title: "Resources · Orane Pulse" };
 type SP = { p?: string; s?: string; mod?: string; q?: string; st?: string; e?: string; ok?: string };
@@ -29,6 +33,20 @@ export default async function ResourcesPage({ searchParams }: { searchParams: Pr
   const modules = (streams.find((s) => s.id === sp.s)?.modules) ?? streams.flatMap((s) => s.modules);
   const count = (st: string) => all.filter((r) => r.status === st).length;
   const over = all.filter((r) => r.allocations.reduce((a, x) => a + x.pct, 0) > 100).length;
+  // Bulk update (Manas, 19 Dec): for those who can edit people or allocate.
+  const mayStaff = roles.some(canStaff);
+  const canBulk = mayStaff || ["ADMIN", "HR_HEAD", "HR_EXEC", "PORTFOLIO_MGR"].includes(user.orgRole);
+  const canManager = ["ADMIN", "HR_HEAD", "HR_EXEC", "PORTFOLIO_MGR", "PROGRAM_MGR"].includes(user.orgRole);
+  const bulk = canBulk ? {
+    ...(await getOptionsMap(["designation", "resourceType", "location", "contractorCompany", "projectRole"])),
+    managers: canManager ? await db.user.findMany({ where: { active: true, NOT: { orgRole: { in: ["CUST_SPONSOR", "CUST_PM", "CUST_RESOURCE", "CONTRACTOR"] } } }, orderBy: { name: "asc" }, select: { id: true, name: true } }) : [],
+    statuses: Object.entries(STAFF_STATUS).map(([value, x]) => ({ value, label: x.label })),
+    programs: !mayStaff ? [] : (await db.program.findMany({
+      where: ["ADMIN", "PORTFOLIO_MGR", "HR_HEAD"].includes(user.orgRole) ? {} : { id: { in: user.memberships.filter((m) => m.role === "PROGRAM_MGR" || m.role === "PORTFOLIO_MGR").map((m) => m.programId) } },
+      orderBy: { number: "asc" }, select: { id: true, number: true, code: true, streams: { select: { modules: { select: { id: true, code: true }, orderBy: { code: "asc" } } } } },
+    })).map((p) => ({ id: p.id, label: `${p.number} · ${p.code}`, modules: p.streams.flatMap((s) => s.modules) })),
+    canManager, canStatus: mayStaff,
+  } : null;
   return (
     <>
       <div className="crumbs">People › Resources</div>
@@ -51,14 +69,16 @@ export default async function ResourcesPage({ searchParams }: { searchParams: Pr
           <input name="q" defaultValue={sp.q ?? ""} placeholder="Find a Person or Role" />
           <button className="btn">Apply</button>
         </AutoSubmit>
+        {bulk && <BulkBar o={bulk} />}
         <table>
-          <thead><tr><th>Name</th><th>Email</th><th>Designation</th><th>Type</th><th>Location</th><th>Allocation (Project Role)</th><th>Total</th><th>People Manager</th><th>Status</th>{money && <th>Monthly Cost</th>}</tr></thead>
+          <thead><tr>{bulk && <th className="bulk-col"><BulkSelectAll /></th>}<th>Name</th><th>Email</th><th>Designation</th><th>Type</th><th>Location</th><th>Allocation (Project Role)</th><th>Total</th><th>People Manager</th><th>Status</th>{money && <th>Monthly Cost</th>}</tr></thead>
           <tbody>
             {rows.map((r) => {
               const tot = r.allocations.reduce((a, x) => a + x.pct, 0);
               const st = STAFF_STATUS[r.status as StaffStatus] ?? STAFF_STATUS.ACTIVE;
               return (
                 <tr key={r.id}>
+                  {bulk && <td className="bulk-col"><input type="checkbox" className="bulk-pick" value={r.id} aria-label={`Select ${r.name}`} /></td>}
                   <td><Link href={`/resources/${encodeURIComponent(r.id)}`}><b>{r.name}</b></Link></td>
                   <td className="small">{emailOf(r) ? <a href={`mailto:${emailOf(r)}`}>{emailOf(r)}</a> : <span className="muted">–</span>}</td>
                   <td>{r.designation}</td><td>{r.resourceType}</td><td>{r.location}</td>
@@ -70,7 +90,7 @@ export default async function ResourcesPage({ searchParams }: { searchParams: Pr
                 </tr>
               );
             })}
-            {!rows.length && <tr><td colSpan={10} className="muted">Nobody matches.</td></tr>}
+            {!rows.length && <tr><td colSpan={11} className="muted">Nobody matches.</td></tr>}
           </tbody>
         </table>
       </section>
