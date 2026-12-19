@@ -1121,3 +1121,63 @@ html[data-theme="paper"] .tp-bar { background: var(--bg); }
 .req-nofrd > summary::before { content: "▸"; margin-right: 4px; } .req-nofrd[open] > summary::before { content: "▾"; }
 .req-nofrd > summary .n { margin-left: auto; text-transform: none; }
 .req-nofrd a.req-tree-row { display: flex; padding: 4px 8px; border-left: 0; } .req-nofrd a.req-tree-row:hover span { color: var(--link); }
+
+/* Requirements as one grid (Manas 19 Dec): the FRD list folds away, Gap and FRD panes slide over the grid. */
+.req-lib.no-tree { grid-template-columns: minmax(0, 1fr); }
+.req-lib.no-tree.with-pane:not(.grid-mode) { grid-template-columns: minmax(0, 1fr) minmax(400px, 38%); }
+.req-lib.grid-mode.with-pane > .req-pane:not(.full) { position: fixed; top: 0; right: 0; bottom: 0; width: min(600px, 92vw); max-height: none; z-index: 50; border-radius: 0; box-shadow: -8px 0 24px rgba(9,30,66,.18); margin: 0; }
+.req-list-head .grow { flex: 1; }
+.req-list-head > b { max-width: none; flex: 0 1 auto; min-width: 0; }
+.importbox[open] > .req-pop.req-del { left: 0; right: auto; width: 300px; color: var(--text); }
+/* grid toolbar: search, wrap, reset */
+.gg-bar { justify-content: flex-start; }
+.gg-bar .grow { flex: 1; }
+.gg-search { font: inherit; border: 1px solid var(--border); border-radius: 3px; padding: 5px 8px; width: 320px; max-width: 100%; }
+.gg-help { margin: 0 0 6px; }
+.col-opts { display: inline-flex; align-items: center; gap: 8px; }
+.col-opts label { display: inline-flex; gap: 4px; align-items: center; color: var(--text2); }
+.gg-table { table-layout: fixed; width: auto; }
+.gg-table th { position: sticky; overflow: hidden; text-overflow: ellipsis; }
+.col-rs { position: absolute; top: 0; right: 0; width: 7px; height: 100%; cursor: col-resize; z-index: 2; }
+.col-rs:hover, body.col-resizing .col-rs:active { background: var(--link); opacity: .5; }
+body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-select: none !important; }
+.gg-table td input { text-overflow: ellipsis; }
+.gg-table.wrap td { vertical-align: top; }
+.gg-table textarea.gg-ta { display: block; width: 100%; box-sizing: border-box; border: 0; padding: 5px 6px; font: inherit; background: transparent; resize: none; overflow: hidden; min-height: 28px; line-height: 1.35; }
+.gg-table textarea.gg-ta:focus { outline: 2px solid var(--link); outline-offset: -2px; background: var(--surface); }
+.gg-table td[data-hit] { background: #fff7d6 !important; }
+.gg-table tr.on td { box-shadow: inset 0 1px 0 var(--link), inset 0 -1px 0 var(--link); }
+.gg-table td.gg-open { text-align: center; background: var(--row); } .gg-table td.gg-open a { display: block; padding: 4px 0; font-weight: 700; }
+.gg-table td.gg-info { padding: 4px 6px; background: #fafbfc; color: var(--text2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gg-table.wrap td.gg-info { white-space: normal; }
+.gg-table td.gg-none { padding: 14px; }
+.tg-th { position: relative; }
+.tg-box.wrap .tg-cell { white-space: normal; line-height: 1.3; padding-top: 4px; padding-bottom: 4px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; text-overflow: clip; }
+.req-live { display: inline-flex; align-items: center; gap: 8px; }
+.req-live input { font: inherit; border: 1px solid var(--border); border-radius: 3px; padding: 5px 8px; width: 300px; max-width: 100%; }
+.req-gaps tr.lf-hide { display: none; }
+@media (max-width: 1280px) { .req-lib.no-tree.with-pane:not(.grid-mode) { grid-template-columns: minmax(0, 1fr); } }
+/* Requirements top strip (Manas 19 Dec): module, stage, search, totals, List | Grid on one slim line */
+.req-strip { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 10px; }
+.req-strip .grow { flex: 1; }
+.req-pick { display: inline-flex; align-items: center; gap: 6px; }
+.req-pick select { font: inherit; max-width: 360px; padding: 4px 6px; }
+.req-strip .req-live input { width: 280px; }
+.req-strip .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 3px; overflow: hidden; }
+.req-strip .seg a { padding: 4px 12px; font-size: 13px; color: var(--text2); } .req-strip .seg a + a { border-left: 1px solid var(--border); }
+.req-strip .seg a.on { background: var(--link); color: #fff; font-weight: 600; } .req-strip .seg a:hover { text-decoration: none; }
+.req-kpis { display: inline-flex; gap: 14px; color: var(--text2); white-space: nowrap; }
+.req-kpis b { color: var(--text); font-size: 14px; margin-left: 2px; }
+.req-frd-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.req-list-head { margin-bottom: 6px; }
+.gg-count.on { color: var(--link); font-weight: 600; }
+.req-form .cbx-input, .req-form .req-mod select { width: 100% !important; box-sizing: border-box; display: block; }
+.req-pick .cbx-input { width: 300px !important; max-width: 32vw; }
+.req-pick.stage .cbx-input, .req-pick.stage select { width: 180px !important; }
+.req-strip { gap: 10px; } .req-strip .req-live input { width: 230px; } .req-kpis { gap: 10px; font-size: 12px; }
+.req-pop { position: relative; }
+.req-pop > .pop-x, form.req-pop > .pop-x { position: absolute; top: 6px; right: 6px; z-index: 2; padding: 0 8px; font-size: 16px; line-height: 22px; }
+.req-pop > .pop-x + * { margin-top: 4px; }
+.req-pop .req-form { padding-right: 0; }
+.req-pop > .req-form > :first-child, .req-pop > form > :first-child { margin-right: 36px; }
+.req-pick > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

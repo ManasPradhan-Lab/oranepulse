@@ -16,6 +16,7 @@ import { isoDate, shortDate } from "@/lib/dates";
 import { splitOwners } from "@/lib/assignees";
 import { RelationDialog, type Mode, type Place } from "@/components/tasks/Relations";
 import { TaskPane } from "./TaskPane";
+import { ColOptions, ColResize, useColPrefs } from "./colPrefs";
 import { deleteView, saveGrid, saveView, setDefaultView, type SavePayload, type ViewConfig } from "@/server/grid/actions";
 
 type Stream = { id: string; name: string; modules: { id: string; code: string; name: string }[] };
@@ -36,12 +37,15 @@ type Pick = { value: string; label: string; tip?: string };
 const BLANK = "blank:";
 const AUTOSAVE_MS = 1500;
 
-const ROW_H = 30;
 const OVERSCAN = 12;
 let tempSeq = 0;
 
 export function TaskGrid(p: Props) {
   const router = useRouter();
+  // Column widths (drag a header edge), Word Wrap and Reset to Default, kept per user (Manas 19 Dec).
+  // Rows stay one height so the sheet can scroll 10,000 rows; Word Wrap makes them two lines tall.
+  const prefs = useColPrefs(`plan:${p.code}:${p.userId}`);
+  const ROW_H = prefs.wrap ? 46 : 30;
   const [rows, setRows] = useState<GridRow[]>(p.rows);
   const [dirty, setDirty] = useState<Map<string, Set<ColKey>>>(new Map());
   const [created, setCreated] = useState<Set<string>>(new Set());
@@ -702,7 +706,7 @@ export function TaskGrid(p: Props) {
   const first = Math.max(0, Math.floor(scroll / ROW_H) - OVERSCAN);
   const last = Math.min(total, Math.ceil((scroll + height) / ROW_H) + OVERSCAN);
   const { r0, r1, c0, c1 } = range();
-  const widths = cols.map((c) => c.width);
+  const widths = cols.map((c) => prefs.widthOf(c.key, c.width));
   const tmpl = `36px ${widths.map((w) => `${w}px`).join(" ")}`;
   const modules = cfg.streamId ? p.streams.find((s) => s.id === cfg.streamId)?.modules ?? [] : p.streams.flatMap((s) => s.modules);
   const noModules = moduleOf.size === 0; const hasMsg = !!msg;
@@ -803,6 +807,7 @@ export function TaskGrid(p: Props) {
             {!p.customFields.length && <p className="small muted">No custom fields yet. Add them in Program Settings › Custom Fields.</p>}
           </div>
         </details>
+        <ColOptions wrap={prefs.wrap} setWrap={prefs.setWrap} reset={prefs.reset} changed={prefs.changed} />
         <span className="grow" />
         <span className="small muted">{real.length.toLocaleString()} rows</span>
         <a className="btn sm" href={`/api/grid/export?program=${encodeURIComponent(p.code)}&cfg=${encodeURIComponent(JSON.stringify(cfg))}`}
@@ -824,13 +829,14 @@ export function TaskGrid(p: Props) {
           <Link href={`/programs/${p.code}/setup?mode=wizard&step=streams`}>Add streams, modules and milestones in Program Setup</Link>, then come back to type tasks here{p.canImport ? <>, or <Link href={`/programs/${p.code}/import`}>import the task template</Link></> : null}.
         </div>)}
 
-      <div className="tg-box" ref={box} tabIndex={0} style={boxH ? { height: boxH } : undefined} onKeyDown={onKey} onScroll={(e) => setScroll(e.currentTarget.scrollTop)}
+      <div className={`tg-box${prefs.wrap ? " wrap" : ""}`} ref={box} tabIndex={0} style={boxH ? { height: boxH } : undefined} onKeyDown={onKey} onScroll={(e) => setScroll(e.currentTarget.scrollTop)}
         role="grid" aria-rowcount={total} aria-colcount={cols.length} aria-label="Task sheet">
         <div className="tg-head" style={{ gridTemplateColumns: tmpl }} role="row">
           <div className="tg-num" />
           {cols.map((c) => (
             <button key={c.key} role="columnheader" className="tg-th" onClick={() => sortBy(c.key)} aria-sort={cfg.sort?.col === c.key ? (cfg.sort.dir === "asc" ? "ascending" : "descending") : "none"}>
               {c.label}{cfg.sort?.col === c.key ? (cfg.sort.dir === "asc" ? " ▲" : " ▼") : ""}
+              <ColResize width={prefs.widthOf(c.key, c.width)} label={c.label} onResize={(w) => prefs.setWidth(c.key, w)} />
             </button>
           ))}
         </div>
@@ -839,7 +845,7 @@ export function TaskGrid(p: Props) {
             const ri = first + i; const dk = dirty.get(r.id); const isNew = created.has(r.id); const blank = isBlank(r);
             return (
               <div key={r.id} role="row" aria-rowindex={ri + 1} className={`tg-row ${r.kind === "SECTION" ? "sec" : blank ? "" : r.depth ? "sub" : "task"} ${errors[r.id] ? "err" : ""} ${isNew ? "new" : ""} ${blank ? "blank" : ""}`}
-                style={{ top: ri * ROW_H, gridTemplateColumns: tmpl }} title={errors[r.id]}>
+                style={{ top: ri * ROW_H, height: ROW_H, gridTemplateColumns: tmpl }} title={errors[r.id]}>
                 <div className="tg-num" title="Click to select the row, Shift+click to select several; then Delete removes them"
                   onMouseDown={(e) => { e.preventDefault(); pickRows(ri, e.shiftKey); if (e.button === 0) startDrag("rows"); }}
                   onMouseEnter={() => { if (dragging.current === "rows") setSel({ r: ri, c: cols.length - 1 }); }} onContextMenu={(e) => { if (!(ri >= r0 && ri <= r1)) pickRows(ri, false); openMenu(e, ri, r); }}>{ri + 1}</div>
