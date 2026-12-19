@@ -10,6 +10,7 @@ import { rollup, rag, pct } from "@/lib/progress";
 import { milestoneProgress, milestoneRag } from "@/lib/milestoneProgress";
 import { getSetting } from "@/lib/settings";
 import { Rag, Bar } from "@/components/Shell";
+import { ProgramMore } from "@/components/ProgramMore";
 
 export default async function ProgramPage({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<{ cloned?: string }> }) {
   const { code } = await params;
@@ -44,14 +45,7 @@ export default async function ProgramPage({ params, searchParams }: { params: Pr
           <Link className="btn" href={`/programs/${p.code}/grid`}>Plan Grid</Link>
           <Link className="btn" href={`/programs/${p.code}/timeline`}>Timeline</Link>
           <Link className="btn" href={`/programs/${p.code}/milestones`}>Milestones</Link>
-          {canImport && <a className="btn" href={`/api/import/export?program=${encodeURIComponent(p.code)}`} download title="Excel of the whole plan with dropdowns, to edit and upload with Update Plan">Download Whole Programme</a>}
-          {canImport && <Link className="btn" href={`/programs/${p.code}/update`} title="Upload the edited plan: it is checked and you approve the changes before saving">Update Plan</Link>}
-          {canImport && <Link className="btn" href={`/programs/${p.code}/import`}>Import Plan</Link>}
-          {canLog && <Link className="btn" href={`/programs/${p.code}/log`}>Project Log</Link>}
-          {canManage && <Link className="btn" href={`/programs/${p.code}/setup`}>Setup</Link>}
-          {canManage && <Link className="btn" href={`/programs/${p.code}/fields`}>Custom Fields</Link>}
-          {canManage && <Link className="btn" href={`/programs/${p.code}/settings`}>Settings</Link>}
-          {canCloneProgram(user.orgRole) && <Link className="btn" href={`/programs/${p.code}/clone`}>Clone Program</Link>}
+          <ProgramMore code={p.code} number={p.number} canImport={canImport} canManage={canManage} canLog={canLog} canClone={canCloneProgram(user.orgRole)} />
         </span>
       </div>
       {cloned && <p className="notice ok">Cloned from {cloned.slice(0, 20)}. Check Setup and Settings, then the Plan Grid.</p>}
