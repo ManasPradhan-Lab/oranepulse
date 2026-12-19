@@ -1,9 +1,9 @@
 "use client";
 // Team button in the top bar (Manas, 18 Dec): opens the Team pane with each teammate's attendance today
 // (office, home icon for WFH, leave icon, client site, absent) and a green dot when they are on Pulse now.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
-type Mate = { id: string; name: string; role: string; boss: boolean; status: string; online: boolean };
+type Mate = { id: string; name: string; role: string; boss: boolean; status: string; online: boolean; phone?: string; email?: string };
 const STATUS: Record<string, { icon: string; label: string; color: string }> = {
   WFO: { icon: "🏢", label: "In Office", color: "#22a06b" },
   WFH: { icon: "🏠", label: "Working From Home", color: "#0c66e4" },
@@ -55,15 +55,21 @@ export function TeamButton() {
               const s = STATUS[m.status] ?? STATUS[""];
               return (
                 <li key={m.id}>
-                  <a href={`/resources/${encodeURIComponent(m.id)}`}>
-                    <span className={`pdot${m.online ? " on" : ""}`} title={m.online ? "On Pulse now" : "Not on Pulse"} aria-label={m.online ? "On Pulse now" : "Offline"} />
-                    <span className="tname">{m.name}{m.boss && <em> · People Manager</em>}<small>{m.role}</small></span>
-                    <span className="tstat" title={s.label} style={{ color: s.color }}><span aria-hidden>{s.icon}</span> {s.label}</span>
-                  </a>
+                  <span className={`pdot${m.online ? " on" : ""}`} title={m.online ? "On Pulse now" : "Not on Pulse"} aria-label={m.online ? "On Pulse now" : "Offline"} />
+                  <span className="tname">
+                    <a href={`/resources/${encodeURIComponent(m.id)}`}>{m.name}</a>{m.boss && <em> · People Manager</em>}
+                    <small>
+                      {[m.role && <span key="r">{m.role}</span>,
+                        m.phone && <a key="p" href={`tel:${m.phone.replace(/[^+\d]/g, "")}`} title={`Call ${m.name}`}>📞 {m.phone}</a>,
+                        m.email && <a key="e" href={`mailto:${m.email}`} title={`Email ${m.name}`}>✉️ {m.email}</a>,
+                      ].filter(Boolean).reduce<ReactNode[]>((acc, x, i) => (i ? [...acc, " · ", x] : [x]), [])}
+                    </small>
+                  </span>
+                  <span className="tstat" title={s.label} style={{ color: s.color }}><span aria-hidden>{s.icon}</span> {s.label}</span>
                 </li>
               );
             })}
-            {team && !team.length && <li className="muted small" style={{ padding: 10 }}>No team found. Your People Manager or Program Manager links you to a module in Resources.</li>}
+            {team && !team.length && <li className="muted small" style={{ padding: 10, display: "block" }}>No team found. Your People Manager or Program Manager links you to a module in Resources.</li>}
           </ul>
           <footer><a href="/attendance">Attendance Register</a> · <a href="/attendance?tab=out">Who&apos;s Out Today</a></footer>
         </div>

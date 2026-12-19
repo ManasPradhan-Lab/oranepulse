@@ -30,9 +30,11 @@ export async function teamOf(user: CurrentUser) {
   const code = new Map(marks.map((m) => [m.resourceId, m.code]));
   const online = new Set(seen.map((s) => s.userId));
   const today = utcDate(todayIso());
+  const mail = new Map((await db.user.findMany({ where: { id: { in: userIds } }, select: { id: true, email: true } })).map((u) => [u.id, u.email]));
   return team.map((t) => ({
     id: t.id, name: t.name, role: t.designation ?? "", boss: t.userId != null && t.userId === me?.managerId,
     status: code.get(t.id) ?? (t.status === "LONG_LEAVE" && t.leaveFrom && t.leaveTo && t.leaveFrom <= today && t.leaveTo >= today ? "L" : ""),
     online: t.userId ? online.has(t.userId) : false,
+    phone: t.phone ?? "", email: t.email ?? (t.userId ? mail.get(t.userId) ?? "" : ""),
   })).sort((a, b) => Number(b.boss) - Number(a.boss) || Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
 }
