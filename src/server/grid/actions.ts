@@ -9,7 +9,7 @@ import { Prisma } from "@prisma/client";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { canEdit, canEditItem, canManageProgram, canView, roleIn } from "@/lib/permissions";
-import { formatRef, reserveRefs } from "@/lib/refs";
+import { formatRef, nextRef, reserveRefs } from "@/lib/refs";
 import { CF_SLOTS, isCf, MAX_DEPTH, parseCustom, rowErrors, STATUS_LABEL, type GridStatus } from "@/lib/grid";
 import { formatDate } from "@/lib/dates";
 import { isOnTask, splitOwners } from "@/lib/assignees";
@@ -25,7 +25,7 @@ const SaveZ = z.object({
   program: z.string(),
   updates: z.array(z.object({ id: z.string(), patch: PatchZ })).max(20000),
   creates: z.array(z.object({ tempId: z.string(), moduleId: z.string(), parentId: z.string().nullable(), kind: z.enum(["TASK", "SECTION"]), depth: z.number().int().min(0).max(MAX_DEPTH), patch: PatchZ })).max(2000),
-  moves: z.array(z.object({ id: z.string(), parentId: z.string().nullable(), depth: z.number().int().min(0).max(MAX_DEPTH) })).max(20000),
+  moves: z.array(z.object({ id: z.string(), parentId: z.string().nullable(), depth: z.number().int().min(0).max(MAX_DEPTH), kind: z.enum(["TASK", "SECTION"]).optional() })).max(20000),
   order: z.record(z.string(), z.array(z.string())),
   deletes: z.array(z.string()).max(5000),
 });
@@ -137,7 +137,7 @@ export async function saveGrid(input: SavePayload): Promise<SaveResult> {
   for (const m of v.moves) if (!byId.has(m.id) && !newIds.has(m.id)) errs[m.id] = "Row no longer exists.";
   for (const id of v.deletes) {
     const t = byId.get(id);
-    if (t && !t.parentId && t.kind === "SECTION" && tasks.some((x) => x.parentId === id && !v.deletes.includes(x.id))) errs[id] = `Delete the rows under "${t.title.slice(0, 40)}" first.`;
+    if (t && !t.parentId && t.kind === "SECTION" && tasks.some((x) => x.parentId === id && !v.deletes.includes(x.id) && !v.moves.some((m) => m.id === x.id && m.parentId !== id))) errs[id] = `Delete the rows under "${t.title.slice(0, 40)}" first.`;
   }
   if (Object.keys(errs).length) return { ok: false, error: `${Object.keys(errs).length} row(s) could not be saved. Nothing was saved.`, rowErrors: errs };
 
@@ -172,9 +172,13 @@ export async function saveGrid(input: SavePayload): Promise<SaveResult> {
       }
       for (const m of v.moves) {
         const id = resolve(m.id)!;
-        await tx.task.update({ where: { id }, data: { parentId: resolve(m.parentId), depth: m.depth } });
         const t = byId.get(id);
-        if (t && t.depth !== m.depth) logs.push({ kind: "UPDATE", ref: t.ref, entityId: id, summary: `${m.depth > t.depth ? "indented" : "outdented"} ${t.ref ?? `"${t.title.slice(0, 40)}"`}` });
+        // Section <-> Task by indent/outdent (Manas 19 Dec); a section that becomes a task gets a task number
+        const kindChange = m.kind && t && m.kind !== (t.kind === "SECTION" ? "SECTION" : "TASK") ? m.kind : undefined;
+        const ref = kindChange === "TASK" && !t?.ref ? await nextRef(tx, program.id, "TSK") : undefined;
+        await tx.task.update({ where: { id }, data: { parentId: resolve(m.parentId), depth: m.depth, ...(kindChange ? { kind: kindChange } : {}), ...(ref ? { ref } : {}) } });
+        if (t && kindChange) logs.push({ kind: "UPDATE", ref: ref ?? t.ref, entityId: id, summary: `made "${t.title.slice(0, 40)}" a ${kindChange === "SECTION" ? "section" : "task"}` });
+        else if (t && t.depth !== m.depth) logs.push({ kind: "UPDATE", ref: t.ref, entityId: id, summary: `${m.depth > t.depth ? "indented" : "outdented"} ${t.ref ?? `"${t.title.slice(0, 40)}"`}` });
       }
       for (const [moduleId, ids] of Object.entries(v.order)) {
         if (!modules.has(moduleId)) continue;

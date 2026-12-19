@@ -877,3 +877,13 @@ html[data-theme="paper"] .xp-tile { text-decoration: none; } html[data-theme="pa
 .more-menu a:hover, .more-menu button:hover, .more-menu a:focus-visible, .more-menu button:focus-visible { background: var(--hover, rgba(9,30,66,.06)); }
 .more-dlg { padding: 14px 18px; } .more-dlg footer { gap: 8px; }
 .more-kinds { display: grid; gap: 6px; margin-bottom: 8px; }
+/* Plan Grid levels (Manas 19 Dec): Section, Task, Subtask each look different, with a small icon before the name */
+.tg-ico { display: inline-block; flex: none; margin-right: 7px; vertical-align: 0; }
+.tg-ico.sec { width: 10px; height: 10px; border-radius: 2px; background: var(--link); }
+.tg-ico.task { width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--link); }
+.tg-ico.sub { width: 10px; color: var(--muted); font-style: normal; font-size: 12px; } .tg-ico.sub::before { content: "↳"; }
+.tg-row.sec .tg-cell.title { color: var(--link); font-weight: 700; text-transform: uppercase; letter-spacing: .02em; font-size: 12.5px; }
+.tg-row.task .tg-cell.title { font-weight: 600; }
+.tg-row.sub .tg-cell.title { color: var(--text2); font-size: 12.5px; }
+html[data-theme="paper"] .tg-ico.sec { background: var(--text); } html[data-theme="paper"] .tg-ico.task { border-color: var(--text); }
+html[data-theme="paper"] .tg-row.sec .tg-cell.title { color: var(--text); }
