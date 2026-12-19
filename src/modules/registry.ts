@@ -34,6 +34,7 @@ export const NAV: NavItem[] = [
   { id: "deliverables", label: "Deliverables", href: "/deliverables", area: "PLAN", customer: true, ready: true },
   { id: "meetings", label: "Meetings", href: "/meetings", area: "MEETINGS", customer: true, ready: true },
   { id: "documents", label: "Documents", href: "/documents", area: "PROJECT_VAULT", customer: true, ready: true },
+  { id: "tags", label: "Tags", href: "/tags", area: "PLAN", customer: true, ready: true },
   { id: "tickets", label: "Tickets", href: "/tickets", area: "TICKETS", customer: true, ready: true },
   { id: "crs", label: "Change Board", href: "/change-board", area: "CHANGE_REQUESTS", customer: true, ready: true },
   { id: "resources", label: "Resources", href: "/resources", area: "RESOURCES", ready: true },

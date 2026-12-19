@@ -25,13 +25,14 @@ export default async function MastersPage({ searchParams }: { searchParams: Prom
   const user = await requireUser();
   if (!canViewMasters(user.orgRole)) redirect("/");
   const { m = "portfolios" } = await searchParams;
-  const [portfolios, customers, counts] = await Promise.all([
+  const [portfolios, customers, counts, tagCount] = await Promise.all([
     db.portfolio.findMany({ orderBy: [{ sort: "asc" }, { name: "asc" }], include: { _count: { select: { programs: true } } } }),
     db.customer.findMany({ orderBy: { name: "asc" }, include: { _count: { select: { programs: true, users: true } } } }),
     Promise.all(MASTER_LISTS.map((l) => getOptions(l.key))),
+    db.tag.count({ where: { active: true } }),
   ]);
   const countOf = Object.fromEntries(MASTER_LISTS.map((l, i) => [l.key, counts[i].length]));
-  const sel = m === "portfolios" || m === "customers" || m === "system" || masterList(m) ? m : "portfolios";
+  const sel = m === "portfolios" || m === "customers" || m === "system" || m === "tags" || masterList(m) ? m : "portfolios";
 
   const navLink = (key: string, label: string, n?: number) => (
     <Link key={key} href={`/masters?m=${key}`} className={sel === key ? "on" : ""}>{label}{n !== undefined && <span>{n}</span>}</Link>
@@ -43,6 +44,7 @@ export default async function MastersPage({ searchParams }: { searchParams: Prom
           <h4>{g}</h4>
           {g === "Organisation" && <>{navLink("portfolios", "Portfolios", portfolios.filter((p) => p.active).length)}{navLink("customers", "Customers", customers.filter((c) => c.active).length)}</>}
           {MASTER_LISTS.filter((l) => l.group === g).map((l) => navLink(l.key, l.label, countOf[l.key]))}
+          {g === "Delivery" && navLink("tags", "Tags", tagCount)}
           {ELSEWHERE.filter((e) => e.group === g && (!e.admin || user.orgRole === "ADMIN")).map((e) => (
             <Link key={e.label} href={e.href} className="ext" title={`Opens ${e.note}`}>{e.label}<span>{e.note} ↗</span></Link>
           ))}
@@ -71,6 +73,16 @@ export default async function MastersPage({ searchParams }: { searchParams: Prom
         <p className="small muted">Offered when you create or set up a program. Untick Active to stop offering a customer; its programs and customer users keep it.</p>
         <MasterGrid key="customers" mode="customer" saved canEdit={canEditOrgMasters(user.orgRole)} labelHeader="Customer" extraHeader="Short Name" inUseHeader="Programs"
           rows={customers.map((c) => ({ id: c.id, label: c.name, extra: c.short ?? "", active: c.active, inUse: c._count.programs, inUseText: `${c._count.programs} programs, ${c._count.users} customer users` }))} />
+      </section>
+    );
+  } else if (sel === "tags") {
+    const tags = await db.tag.findMany({ orderBy: [{ active: "desc" }, { sort: "asc" }, { label: "asc" }], include: { _count: { select: { tasks: true, documents: true } } } });
+    body = (
+      <section className="widget">
+        <header>Tags</header>
+        <p className="small muted">Tags on tasks and documents. Anyone can add a new tag where they work, take one off, or search by it (<Link href="/tags">Tags</Link>); this list is where Admin tidies them. Renaming a tag renames it on every task and document. Untick Active (or remove a tag that is in use) to retire it: it stays on its records but is no longer offered.</p>
+        <MasterGrid key="tags" mode="tag" saved canEdit={canEditLists(user.orgRole)} labelHeader="Tag" inUseHeader="Tasks + Docs"
+          rows={tags.map((t) => ({ id: t.id, label: t.label, active: t.active, inUse: t._count.tasks + t._count.documents, inUseText: `${t._count.tasks} tasks, ${t._count.documents} documents` }))} />
       </section>
     );
   } else if (sel === "system") {

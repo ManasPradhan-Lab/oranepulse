@@ -7,6 +7,8 @@ export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
     changes: [
+      "Documents: Upload and Details take an optional Stream, Module and Milestone (picking a module fills in its stream), shown on the document. DB: three optional columns on Document (additive).",
+      "Tags on tasks and documents: anyone who can see a task or document can add tags (type to pick an existing one, or type a new one), take one off, or click one to see everything tagged with it. Tags can also be typed at upload. The new Tags page (sidebar) lists every tag in use with counts; ⌘K finds tags, tagged tasks and documents (now also searched); the Tasks list and Documents search match tags (\"#sap\" = tag only) and the task Excel export has a Tags column. Admin tidies the list in Masters › Tags (rename everywhere, retire, order). Per-program setting: Customer Users Can Add And Remove Tags (off). Logged. DB: Tag, TaskTag, DocumentTag tables (additive).",
       "My Profile (click your name in the top bar): change your own photo, phone and location, and set today's status (In Office, Work From Home, Onsite; Apply Leave opens a leave request). Email stays the sign-in and only Admin changes it. Admin can open anyone's profile from their resource page (Photo and Status). Logged.",
       "Resource Edit Details: choosing Type Contractor asks for the Contractor Company, picked from the new Admin › Masters › Contractor Companies list (starts with Dyotis and Saltoris). Contractor is locked in Resource Types.",
       "Attendance Applicable (yes/no) on each resource: people set to No are left out of the Attendance Register and its export, Who's Out, Team Today counts and the attendance part of their Discipline score.",
