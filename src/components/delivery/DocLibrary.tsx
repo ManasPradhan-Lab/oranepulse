@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowDown, ArrowUp, Download, ExternalLink, FolderPlus, Info, LayoutGrid, List, Maximize2, PanelRight, Printer, Upload, X,
+  ArrowDown, ArrowUp, Download, ExternalLink, FolderOpen, FolderPlus, Info, LayoutGrid, List, Maximize2, Printer, Upload, X,
 } from "lucide-react";
 import { tagHref } from "@/lib/tags";
 import { TagEditor } from "@/components/tags/TagEditor";
@@ -18,7 +18,7 @@ import { DocPreview, FileIcon, ext, fileUrl, fmtDate, fmtSize, previewUrl, print
 
 type View = "icons" | "details";
 type SortKey = "name" | "ref" | "type" | "version" | "updated" | "by" | "size";
-type Panel = "item" | "upload" | "folder";
+type Panel = "item" | "upload" | "folder" | null;
 type Tab = "preview" | "details" | "versions";
 
 export type LibraryContext = {
@@ -50,10 +50,12 @@ export default function DocLibrary({ items, emptyText, search, selected, ctx }: 
 }) {
   const router = useRouter();
   const [view, setView] = useState<View>("details");
-  const [pane, setPane] = useState(true);
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "name", dir: 1 });
   const [selId, setSelId] = useState<string | null>(selected ?? null);
-  const [panel, setPanel] = useState<Panel>(selected ? "item" : ctx.canUpload ? "upload" : "item");
+  // The right-hand panel opens for a selected item, Upload or New Folder, and is closed otherwise (no empty panel).
+  const [panel, setPanel] = useState<Panel>(selected ? "item" : null);
+  const [dropFiles, setDropFiles] = useState<FileList | null>(null);
+  const [dragOver, setDragOver] = useState(false);
   const [tab, setTab] = useState<Tab>("preview");
   const [pop, setPop] = useState<ExplorerItem | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
@@ -61,7 +63,6 @@ export default function DocLibrary({ items, emptyText, search, selected, ctx }: 
 
   useEffect(() => {
     setView(readPref<View>("pulse-docs-view", ["icons", "details"], "details"));
-    setPane(readPref("pulse-docs-pane", ["on", "off"], "on") === "on");
     setTab(readPref<Tab>("pulse-docs-tab", ["preview", "details", "versions"], "preview"));
   }, []);
   // A new page (folder, saved form) may select another document.
@@ -69,7 +70,6 @@ export default function DocLibrary({ items, emptyText, search, selected, ctx }: 
   useEffect(() => { if (selected) document.getElementById(`xp-${selected}`)?.scrollIntoView({ block: "nearest" }); }, [selected]);
 
   const chooseView = (v: View) => { setView(v); localStorage.setItem("pulse-docs-view", v); };
-  const showPane = (on: boolean) => { setPane(on); localStorage.setItem("pulse-docs-pane", on ? "on" : "off"); };
   const chooseTab = (t: Tab) => { setTab(t); localStorage.setItem("pulse-docs-tab", t); };
 
   const sorted = useMemo(() => {
@@ -96,12 +96,12 @@ export default function DocLibrary({ items, emptyText, search, selected, ctx }: 
   /** Select an item and keep it in the address, without reloading the page. */
   const select = useCallback((it: ExplorerItem | null) => {
     setSelId(it?.id ?? null);
-    setPanel(it ? "item" : ctx.canUpload ? "upload" : "item");
+    setPanel(it ? "item" : null);
     const u = new URL(window.location.href);
     u.searchParams.delete("e"); u.searchParams.delete("ok");
     if (it?.kind === "doc") u.searchParams.set("doc", it.id); else u.searchParams.delete("doc");
     window.history.replaceState(window.history.state, "", u);
-  }, [ctx.canUpload]);
+  }, []);
 
   const viewable = (it: ExplorerItem | null) => !!it && it.kind === "doc" && !!it.versionId && !!it.preview && it.preview !== "none";
   const open = useCallback((it: ExplorerItem) => {
@@ -140,7 +140,7 @@ export default function DocLibrary({ items, emptyText, search, selected, ctx }: 
     else if (e.key === "Home") move(-sorted.length);
     else if (e.key === "End") move(sorted.length);
     else if (e.key === "Enter" && sel) { e.preventDefault(); open(sel); }
-    else if (e.key === " " && sel) { e.preventDefault(); showPane(true); chooseTab("preview"); }
+    else if (e.key === " " && sel) { e.preventDefault(); setPanel("item"); chooseTab("preview"); }
     else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "p" && viewable(sel)) { e.preventDefault(); print(sel); }
   };
 
@@ -161,7 +161,10 @@ export default function DocLibrary({ items, emptyText, search, selected, ctx }: 
 
   const menuItem = menu ? sorted.find((i) => i.id === menu.id) : null;
   const showTags = items.some((i) => i.tags?.length);
-  const openPanel = (p: Panel) => { setPanel(p); showPane(true); };
+  const openPanel = (p: Panel) => { setPanel(p); if (p !== "item") { setSelId(null); const u = new URL(window.location.href); u.searchParams.delete("doc"); window.history.replaceState(window.history.state, "", u); } };
+  const pane = panel !== null && (panel !== "item" || !!sel);
+  const canDrop = ctx.canUpload && !search;
+  const isDoc = sel?.kind === "doc";
 
   return (
     <div className="xp dl" ref={boxRef}>
@@ -176,21 +179,16 @@ export default function DocLibrary({ items, emptyText, search, selected, ctx }: 
             <Upload size={14} aria-hidden /> Upload
           </button>
         )}
-        {(ctx.canFolders || ctx.canUpload) && !search && <span className="dl-sep" aria-hidden />}
-        <button type="button" className="btn sm" disabled={!sel} onClick={() => sel && open(sel)} title="Open (Enter or double-click)">Open</button>
-        <button type="button" className="btn sm" disabled={!viewable(sel)} onClick={() => sel && setPop(sel)} title="Pop out the preview to full screen">
-          <Maximize2 size={14} aria-hidden /> Pop Out
-        </button>
-        <button type="button" className="btn sm" disabled={sel?.kind !== "doc" || !sel.versionId} onClick={() => download(sel)}>
-          <Download size={14} aria-hidden /> Download
-        </button>
-        <button type="button" className="btn sm" disabled={!viewable(sel)} onClick={() => print(sel)} title={viewable(sel) || !sel ? "Print (Ctrl/Cmd+P)" : "This file type can't be printed from Pulse. Download it and print from its app."}>
-          <Printer size={14} aria-hidden /> Print
-        </button>
-        <button type="button" className={`btn sm${pane && panel === "item" && sel?.kind === "doc" && tab === "details" ? " on" : ""}`} disabled={sel?.kind !== "doc"}
-          onClick={() => { setPanel("item"); showPane(true); chooseTab("details"); }} title="Edit the document's details">
-          <Info size={14} aria-hidden /> Details
-        </button>
+        {sel && <span className="dl-sep" aria-hidden />}
+        {sel && <button type="button" className="btn sm" onClick={() => open(sel)} title="Open (Enter or double-click)">Open</button>}
+        {viewable(sel) && <button type="button" className="btn sm" onClick={() => setPop(sel)} title="Pop out the preview to full screen"><Maximize2 size={14} aria-hidden /> Pop Out</button>}
+        {isDoc && sel!.versionId && <button type="button" className="btn sm" onClick={() => download(sel)}><Download size={14} aria-hidden /> Download</button>}
+        {viewable(sel) && <button type="button" className="btn sm" onClick={() => print(sel)} title="Print (Ctrl/Cmd+P)"><Printer size={14} aria-hidden /> Print</button>}
+        {isDoc && (
+          <button type="button" className={`btn sm${pane && panel === "item" && tab === "details" ? " on" : ""}`} onClick={() => { setPanel("item"); chooseTab("details"); }} title="Edit the document's details">
+            <Info size={14} aria-hidden /> Details
+          </button>
+        )}
         <span className="xp-gap" />
         <div className="xp-seg" role="group" aria-label="View">
           <button type="button" className={`btn sm${view === "details" ? " on" : ""}`} aria-pressed={view === "details"} onClick={() => chooseView("details")} title="List">
@@ -200,14 +198,20 @@ export default function DocLibrary({ items, emptyText, search, selected, ctx }: 
             <LayoutGrid size={14} aria-hidden /> Tiles
           </button>
         </div>
-        <button type="button" className={`btn sm${pane ? " on" : ""}`} aria-pressed={pane} onClick={() => showPane(!pane)} title="Show or hide the right-hand panel">
-          <PanelRight size={14} aria-hidden /> Panel
-        </button>
       </div>
 
       <div className={`xp-body${pane ? " with-pane" : ""}`}>
-        <div className="xp-list" tabIndex={0} onKeyDown={onKey} aria-label="Files and folders" onClick={(e) => { if (e.target === e.currentTarget) select(null); }}>
-          {!sorted.length && <p className="muted" style={{ padding: 12 }}>{emptyText}</p>}
+        <div className={`xp-list${dragOver ? " dl-dragover" : ""}`} tabIndex={0} onKeyDown={onKey} aria-label="Files and folders" onClick={(e) => { if (e.target === e.currentTarget) select(null); }}
+          onDragOver={canDrop ? (e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragOver(true); } } : undefined}
+          onDragLeave={canDrop ? (e) => { if (e.currentTarget === e.target) setDragOver(false); } : undefined}
+          onDrop={canDrop ? (e) => { e.preventDefault(); setDragOver(false); if (e.dataTransfer.files.length) { setDropFiles(e.dataTransfer.files); openPanel("upload"); } } : undefined}>
+          {!sorted.length && (
+            <div className="dl-emptylist">
+              <FolderOpen size={44} strokeWidth={1.2} aria-hidden />
+              <b>{emptyText}</b>
+              {canDrop && <span className="muted small">Drag files here, or use Upload above.</span>}
+            </div>
+          )}
           {view === "icons" ? (
             <div className="xp-icons" role="listbox" aria-label="Files and folders">
               {sorted.map((it) => (
@@ -258,23 +262,18 @@ export default function DocLibrary({ items, emptyText, search, selected, ctx }: 
 
         {pane && (
           <aside className="xp-pane dl-panel" aria-label="Details panel">
-            <button type="button" className="dl-x" onClick={() => showPane(false)} title="Close the panel" aria-label="Close the panel"><X size={16} /></button>
-            {panel === "upload" && ctx.canUpload && !search ? <UploadPanel ctx={ctx} />
+            <button type="button" className="dl-x" onClick={() => setPanel(null)} title="Close the panel" aria-label="Close the panel"><X size={16} /></button>
+            {panel === "upload" && ctx.canUpload && !search ? <UploadPanel ctx={ctx} files={dropFiles} />
               : panel === "folder" && ctx.canFolders && !search ? <FolderPanel ctx={ctx} />
               : sel?.kind === "doc" ? (
                 <DocPanel key={sel.id} it={sel} ctx={ctx} tab={tab} setTab={chooseTab}
-                  onPop={() => setPop(sel)} onNewTab={() => newTab(sel)} onDownload={() => download(sel)} onPrint={() => print(sel)} viewable={viewable(sel)} />
+                  onPop={() => setPop(sel)} onNewTab={() => newTab(sel)} viewable={viewable(sel)} />
               ) : sel?.kind === "folder" ? (
                 <div className="dl-sec">
                   <div className="xp-pane-head"><FileIcon item={sel} size={28} /><div><b className="xp-pane-title">{sel.name}</b><div className="muted small">Folder · {sel.count ?? 0} files{sel.internal ? " · Internal" : ""}</div></div></div>
                   <div className="xp-pane-actions"><button type="button" className="btn sm primary" onClick={() => open(sel)}>Open Folder</button></div>
                 </div>
-              ) : (
-                <div className="dl-empty muted">
-                  <p>Select a file to see its preview and details.</p>
-                  {ctx.canUpload && !search && <button type="button" className="btn primary" onClick={() => setPanel("upload")}><Upload size={14} aria-hidden /> Upload Document</button>}
-                </div>
-              )}
+              ) : null}
           </aside>
         )}
       </div>
@@ -292,8 +291,8 @@ export default function DocLibrary({ items, emptyText, search, selected, ctx }: 
           {viewable(menuItem) && <li><button type="button" role="menuitem" onClick={() => { setMenu(null); newTab(menuItem); }}>Open in New Tab</button></li>}
           {menuItem.kind === "doc" && menuItem.versionId && <li><button type="button" role="menuitem" onClick={() => { setMenu(null); download(menuItem); }}>Download</button></li>}
           {viewable(menuItem) && <li><button type="button" role="menuitem" onClick={() => { setMenu(null); print(menuItem); }}>Print</button></li>}
-          {menuItem.kind === "doc" && <li><button type="button" role="menuitem" onClick={() => { setMenu(null); setPanel("item"); showPane(true); chooseTab("details"); }}>Details</button></li>}
-          {menuItem.kind === "doc" && <li><button type="button" role="menuitem" onClick={() => { setMenu(null); setPanel("item"); showPane(true); chooseTab("versions"); }}>Versions</button></li>}
+          {menuItem.kind === "doc" && <li><button type="button" role="menuitem" onClick={() => { setMenu(null); setPanel("item"); chooseTab("details"); }}>Details</button></li>}
+          {menuItem.kind === "doc" && <li><button type="button" role="menuitem" onClick={() => { setMenu(null); setPanel("item"); chooseTab("versions"); }}>Versions</button></li>}
         </ul>
       )}
 
@@ -315,8 +314,17 @@ function FolderSelect({ ctx, value }: { ctx: LibraryContext; value?: string | nu
   return <select name="folderId" defaultValue={value ?? ""}><option value="">({ctx.vaultLabel} root)</option>{ctx.folderOptions.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}</select>;
 }
 
-function UploadPanel({ ctx }: { ctx: LibraryContext }) {
+function UploadPanel({ ctx, files }: { ctx: LibraryContext; files: FileList | null }) {
   const [fileName, setFileName] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
+  // A file dropped on the list arrives here: put it in the form's file box.
+  useEffect(() => {
+    if (!files?.length || !fileRef.current) return;
+    const dt = new DataTransfer();
+    dt.items.add(files[0]);
+    fileRef.current.files = dt.files;
+    setFileName(files[0].name);
+  }, [files]);
   return (
     <div className="dl-sec">
       <h2 className="dl-h">Upload Document</h2>
@@ -327,7 +335,7 @@ function UploadPanel({ ctx }: { ctx: LibraryContext }) {
         <label className={`dl-drop${fileName ? " has" : ""}`}>
           <Upload size={20} aria-hidden />
           <span>{fileName || "Choose a file or drop it here"}</span>
-          <input type="file" name="file" accept={ctx.accept} required onChange={(e) => setFileName(e.target.files?.[0]?.name ?? "")} />
+          <input ref={fileRef} type="file" name="file" accept={ctx.accept} required onChange={(e) => setFileName(e.target.files?.[0]?.name ?? "")} />
         </label>
         <F label="Title"><input name="title" placeholder={fileName ? fileName.replace(/\.[^.]+$/, "") : "Default: the file name"} maxLength={200} /></F>
         <div className="dl-two">
@@ -375,9 +383,9 @@ function FolderPanel({ ctx }: { ctx: LibraryContext }) {
   );
 }
 
-function DocPanel({ it, ctx, tab, setTab, onPop, onNewTab, onDownload, onPrint, viewable }: {
+function DocPanel({ it, ctx, tab, setTab, onPop, onNewTab, viewable }: {
   it: ExplorerItem; ctx: LibraryContext; tab: Tab; setTab: (t: Tab) => void;
-  onPop: () => void; onNewTab: () => void; onDownload: () => void; onPrint: () => void; viewable: boolean;
+  onPop: () => void; onNewTab: () => void; viewable: boolean;
 }) {
   const d = it.info;
   const [confirmDel, setConfirmDel] = useState(false);
@@ -391,12 +399,12 @@ function DocPanel({ it, ctx, tab, setTab, onPop, onNewTab, onDownload, onPrint, 
           <div className="muted small">{[it.ref, it.version && `v${it.version}`, fmtSize(it.size), fmtDate(it.updated), it.by].filter(Boolean).join(" · ")}</div>
         </div>
       </div>
-      <div className="xp-pane-actions">
-        {viewable && <button type="button" className="btn sm primary" onClick={onPop} title="Full screen"><Maximize2 size={13} aria-hidden /> Pop Out</button>}
-        {viewable && <button type="button" className="btn sm" onClick={onNewTab}><ExternalLink size={13} aria-hidden /> New Tab</button>}
-        <button type="button" className={`btn sm${viewable ? "" : " primary"}`} onClick={onDownload}><Download size={13} aria-hidden /> Download</button>
-        {viewable && <button type="button" className="btn sm" onClick={onPrint}><Printer size={13} aria-hidden /> Print</button>}
-      </div>
+      {viewable && (
+        <div className="dl-head-tools">
+          <button type="button" className="dl-x" onClick={onNewTab} title="Open in a new tab" aria-label="Open in a new tab"><ExternalLink size={15} /></button>
+          <button type="button" className="dl-x" onClick={onPop} title="Pop out to full screen" aria-label="Pop out to full screen"><Maximize2 size={15} /></button>
+        </div>
+      )}
       <div className="dl-tabs" role="tablist">
         {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>)}
       </div>

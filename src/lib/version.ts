@@ -7,6 +7,7 @@ export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
     changes: [
+      "Documents tidied (Manas): the vault counts are right (a Project Vault file no longer shows as a count on the Financial Vault), the right-hand panel only opens for a selected file, Upload or New Folder (no empty panel, no second Upload button), the intro text moved under the folder tree, the library title sits above a command bar that shows Open, Pop Out, Download, Print and Details only when something is selected, the panel is narrower, and you can drag files onto the list to upload them.",
       "Plan Grid FRD and Gap ID (Manas): an FRD column with a type-to-search pick list, then a Gap ID list limited to that FRD (several gaps allowed, comma separated); the description shows as a tooltip. FRD Document Title and Gap ID Title are columns you can show or hide under Columns (hidden by default). New Task.frdId (additive migration).",
       "Plan Grid header is one line (Programs / code / number · Plan Grid), and sections, tasks and subtasks look more distinct (section band, bold task, smaller italic subtask).",
       "Grids show dates as DD-MM-YY and use a narrower font one point smaller, so more text fits (Manas): Plan Grid, setup grids, Team grid and list tables; /tasks due dates too. Typing dates is unchanged (DDMM, DD-MM-YY).",

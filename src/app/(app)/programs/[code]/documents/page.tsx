@@ -30,7 +30,10 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
   const hidden = hideInternal ? internalFolderIds(folders) : new Set<string>();
   folders = folders.filter((f) => !hidden.has(f.id));
   const visibleFolder = (id: string | null) => !id || folders.some((f) => f.id === id);
-  const counts = new Map((await db.document.groupBy({ by: ["folderId"], where: { programId: program.id, vault: { in: vaults } }, _count: true })).map((g) => [g.folderId, g._count]));
+  // Files per folder, and per vault in all (one vault's root files must not show on the other vault).
+  const groups = await db.document.groupBy({ by: ["vault", "folderId"], where: { programId: program.id, vault: { in: vaults } }, _count: true });
+  const counts = new Map(groups.filter((g) => g.folderId).map((g) => [g.folderId, g._count]));
+  const vaultTotal = (v: string) => groups.filter((g) => g.vault === v && visibleFolder(g.folderId)).reduce((n, g) => n + g._count, 0);
 
   const doc = sp.doc ? await db.document.findUnique({ where: { id: sp.doc }, select: { id: true, programId: true, vault: true, folderId: true } }) : null;
   const docOk = doc && doc.programId === program.id && vaults.includes(doc.vault) && visibleFolder(doc.folderId);
@@ -120,31 +123,31 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
         <h1>Documents</h1>
         <form className="filters"><input name="q" data-screen-search defaultValue={q} placeholder="Search title, ref or #tag" aria-label="Search documents" /><button className="btn">Search</button></form>
       </div>
-      <p className="muted small">
-        {may.docs.finView ? "The Financial Vault is visible to CEO, CFO, Admin, Portfolio and Program Managers only." : "Every upload keeps its earlier versions."}
-        {may.customer ? "" : may.settings.hideInternalFolders ? " Folders marked Internal are hidden from customer users." : " Internal folders are visible to customers in this program (Settings)."}
-      </p>
       <Flash e={sp.e} ok={sp.ok} />
       <div className="split xp-split dl-split">
-        <section className="widget tree">
+        <section className="widget tree dl-tree">
           {vaults.map((v) => (
             <div key={v}>
               <Link href={`?vault=${v}`} className={!folder && !docOk && vault === v && !q ? "on" : ""}><span className="ic">▾</span><b>{v === "PROJECT" ? "Project Vault" : "Financial Vault"}</b>
-                <span className="muted small" style={{ marginLeft: "auto" }}>{v === vault ? counts.get(null) ?? "" : ""}</span></Link>
+                <span className="muted small" style={{ marginLeft: "auto" }}>{vaultTotal(v) || ""}</span></Link>
               {tree(v, null, 1)}
             </div>
           ))}
+          <p className="muted dl-tree-note">
+            {may.docs.finView ? "Financial Vault: CEO, CFO, Admin, Portfolio and Program Managers only. " : ""}
+            {may.customer ? "" : may.settings.hideInternalFolders ? "Internal folders are hidden from customers." : "Internal folders are visible to customers here (Settings)."}
+          </p>
         </section>
 
         <section className="widget dl-wrap">
-          <div className="crumbs">
+          <div className="crumbs dl-title">
             {q ? <>{qTag !== null ? <>Documents tagged <b>{q}</b></> : <>Search results for “{q}”</>} · <Link href="?">Clear</Link></> : <>
               <Link href={`?vault=${vault}`}>{vaultLabel(vault)}</Link>
               {crumbs.map((c) => <span key={c.id}> › <Link href={`?folder=${c.id}`}>{c.name}</Link></span>)}
             </>}
           </div>
           <DocLibrary items={items} search={!!q} selected={docOk ? doc!.id : null} ctx={ctx}
-            emptyText={q ? "No document matches." : canWrite ? "This folder is empty. Use Upload to add a document." : "This folder is empty."} />
+            emptyText={q ? "No document matches." : "This folder is empty."} />
         </section>
       </div>
     </>
