@@ -160,6 +160,37 @@ export function TaskGrid(p: Props) {
     applyPatches(merge(patches));
   };
 
+  // Excel-style fill handle (Manas 19 Dec): drag the small square at the bottom-right of the selection up or down to
+  // copy the selected cells into the rows dragged over; double-click it to fill down to the last row of the sheet.
+  const fillRows = (src: number, from: number, to: number, c0: number, c1: number) => {
+    const patches: { id: string; patch: Patch }[] = [];
+    for (let c = c0; c <= c1; c++) {
+      const col = cols[c]; const text = cellText(view[src], col.key);
+      for (let r = from; r <= to; r++) {
+        const row = view[r]; if (!row || r === src || !editable(row, col.key) || col.key === "title") continue;
+        const res = parseCell(col.key, text, undefined, col.type); if ("patch" in res) patches.push({ id: row.id, patch: res.patch });
+      }
+    }
+    applyPatches(merge(patches));
+    if (patches.length) setMsg({ text: `Filled ${patches.length} cell(s). Save to keep them.` });
+  };
+  const startFill = (e: React.MouseEvent) => {
+    e.preventDefault(); e.stopPropagation();
+    const { r0, r1, c0, c1 } = range();
+    const rowAt = (ev: MouseEvent) => { const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>("[role=row][aria-rowindex]"); return el ? Number(el.getAttribute("aria-rowindex")) - 1 : null; };
+    let to = r1;
+    const move = (ev: MouseEvent) => {
+      const r = rowAt(ev); if (r == null) return; to = r;
+      setAnchor({ r: Math.min(r0, r), c: c0 }); setSel({ r: Math.max(r1, r), c: c1 });
+    };
+    const up = () => {
+      document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up);
+      if (to > r1) fillRows(r1, r1 + 1, to, c0, c1); else if (to < r0) fillRows(r0, to, r0 - 1, c0, c1);
+    };
+    document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);
+  };
+  const fillToEnd = () => { const { r1, c0, c1 } = range(); fillRows(r1, r1 + 1, view.length - 1, c0, c1); setSel({ r: view.length - 1, c: c1 }); };
+
   const copy = () => {
     const { r0, r1, c0, c1 } = range(); const out: string[][] = [];
     for (let r = r0; r <= r1; r++) { const row = view[r]; if (!row) continue; out.push(cols.slice(c0, c1 + 1).map((c) => cellText(row, c.key))); }
@@ -505,6 +536,8 @@ export function TaskGrid(p: Props) {
                       style={c.key === "title" ? { paddingLeft: 8 + r.depth * 18 } : undefined}
                       onMouseDown={(e) => { if (edit) { if (!commitText(edit.pos, edit.text)) return; setEdit(null); } if (e.shiftKey) setAnchor((a) => a ?? sel); else setAnchor(null); setSel({ r: ri, c: ci }); box.current?.focus(); }}
                       onDoubleClick={() => startEdit()} onContextMenu={(e) => { if (!isEdit) { setSel({ r: ri, c: ci }); openMenu(e, ri, r); } }}>
+                      {!isEdit && !edit && ri === r1 && ci === c1 && !ro && (
+                        <span className="tg-fill" title="Drag up or down to copy; double-click to fill down" onMouseDown={startFill} onDoubleClick={(e) => { e.stopPropagation(); fillToEnd(); }} />)}
                       {isEdit ? (
                         <input ref={input} className="tg-input" value={edit.text} list={c.key === "owner" ? "tg-people" : c.key === "status" ? "tg-status" : undefined}
                           placeholder={DATE_COLS.includes(c.key) ? "DDMM" : undefined}

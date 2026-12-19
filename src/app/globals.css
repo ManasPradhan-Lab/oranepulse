@@ -677,3 +677,17 @@ td.rag-G { color: var(--g); font-weight: 700; } td.rag-A { color: #a77b00; font-
 .sg-table td.sg-has-add { position: relative; } .sg-table td.sg-has-add input { padding-right: 76px; }
 .sg-addmod { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); font: inherit; font-size: 11px; padding: 1px 6px; border: 1px solid var(--border); border-radius: 3px; background: var(--bg); color: var(--link); cursor: pointer; }
 .sg-addmod:hover { background: var(--sel); }
+/* Setup grids: Excel-style fill handle */
+.sg-table td { position: relative; }
+.sg-table td.sg-cur { box-shadow: inset 0 0 0 2px var(--link); }
+.sg-fill { position: absolute; right: -4px; bottom: -4px; width: 8px; height: 8px; background: var(--link); border: 1px solid var(--surface); cursor: crosshair; z-index: 3; }
+.sg-table td.sg-filling { box-shadow: inset 0 0 0 1px var(--link); background: var(--sel); }
+/* Wizard: Back / Save / Next at the top as well */
+.setup-body > header + .setup-nav { margin: 0 0 12px; padding: 0 0 10px; border-top: 0; border-bottom: 1px solid var(--border); }
+/* Setup grids: dropdown cells (type to filter, Up/Down, Enter, Esc) */
+.sg-combo { position: fixed; z-index: 80; margin: 0; padding: 4px 0; list-style: none; max-height: 260px; overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 6px 20px rgba(9,30,66,.18); font-size: 13px; }
+.sg-combo li { padding: 6px 10px; cursor: pointer; white-space: nowrap; }
+.sg-combo li.on { background: var(--sel); color: var(--link); }
+.sg-caret { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); border: 0; background: transparent; color: var(--text2); cursor: pointer; font-size: 11px; padding: 2px 4px; }
+.sg-table td:has(.sg-caret) input { padding-right: 20px; }
+.tg-fill { position: absolute; right: 0; bottom: 0; width: 7px; height: 7px; background: var(--link); border: 1px solid var(--surface); cursor: crosshair; z-index: 2; }
