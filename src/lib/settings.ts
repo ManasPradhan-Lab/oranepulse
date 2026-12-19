@@ -115,6 +115,18 @@ export const SETTINGS = [
     label: "Customer Users Can Add And Remove Tags",
     help: "Off (default): customer users see tags and can search by them, but only internal users add or remove them. On: customers can tag the tasks and documents they can see.",
   },
+  // Performance roll-up (Manas 19 Dec: an engineer's tasks roll up to the Module Lead, then Program, Delivery and Portfolio Manager).
+  {
+    key: "perf.rollupMethod", module: "Performance", type: "select", default: "TASKS",
+    label: "How A Team Score Is Averaged",
+    help: "Each Task Counts Once (default): all the team's tasks are pooled, so 10 tasks across 3 engineers are the lead's 10 tasks. Each Person Counts Once: every engineer is scored on their own tasks and the scores are averaged.",
+    options: [{ value: "TASKS", label: "Each Task Counts Once" }, { value: "PEOPLE", label: "Each Person Counts Once" }],
+  },
+  {
+    key: "perf.leadSubModules", module: "Performance", type: "bool", default: true,
+    label: "Module Lead Includes Sub-Modules",
+    help: "On (default): a Module Lead's roll-up also takes the tasks of every sub-module under their module. Off: only the modules they lead themselves.",
+  },
   { key: "finance.forecastWindowDays", module: "Finance", type: "number", default: 90, min: 14, max: 365, unit: "days", label: "Forecast Finish Uses The Last" },
   // Program setup › Financial (how the customer pays). The billing schedule is built from these by src/lib/billingPlan.ts.
   {

@@ -4,18 +4,48 @@ import "server-only";
 import { db } from "@/lib/db";
 import { addDaysIso, disciplineScore, productivityScore, utcDate, weekday, workingDays, isoDay } from "@/lib/people";
 import { todayIso } from "./context";
-import { assignedTo } from "@/lib/assignees";
+import { isOnTask } from "@/lib/assignees";
+import type { Attendance, Holiday, LeaveRequest, Prisma, Task } from "@prisma/client";
 
 export async function performanceOf(resourceId: string, userId: string | null, attendance = true) {
+  return (await performanceMany([{ resourceId, userId, attendance }])).get(resourceId)!;
+}
+
+/** The same profile for many people at once (team roll-up): five queries in all, not five per person. */
+export async function performanceMany(people: { resourceId: string; userId: string | null; attendance?: boolean }[]) {
   const today = todayIso();
   const from = addDaysIso(today, -91);
-  const [att, hols, leaves, sheets, tasks] = await Promise.all([
-    db.attendance.findMany({ where: { resourceId, date: { gte: utcDate(from), lt: utcDate(today) } } }),
+  const rids = people.map((p) => p.resourceId);
+  const uids = people.map((p) => p.userId).filter((u): u is string => !!u);
+  const [attAll, hols, leavesAll, sheetsAll, tasksAll] = await Promise.all([
+    db.attendance.findMany({ where: { resourceId: { in: rids }, date: { gte: utcDate(from), lt: utcDate(today) } } }),
     db.holiday.findMany({ where: { date: { gte: utcDate(from), lt: utcDate(today) } } }),
-    db.leaveRequest.findMany({ where: { resourceId, createdAt: { gte: utcDate(from) }, type: "LEAVE", status: { in: ["APPROVED", "PENDING"] } } }),
-    db.timesheet.findMany({ where: { resourceId, weekStart: { gte: utcDate(from) } }, include: { lines: true, log: { where: { action: "SUBMIT" }, orderBy: { at: "asc" }, take: 1 } } }),
-    userId ? db.task.findMany({ where: { ...assignedTo(userId), kind: "TASK", plannedEnd: { gte: utcDate(from), lt: utcDate(today) } } }) : Promise.resolve([]),
+    db.leaveRequest.findMany({ where: { resourceId: { in: rids }, createdAt: { gte: utcDate(from) }, type: "LEAVE", status: { in: ["APPROVED", "PENDING"] } } }),
+    db.timesheet.findMany({ where: { resourceId: { in: rids }, weekStart: { gte: utcDate(from) } }, include: { lines: true, log: { where: { action: "SUBMIT" }, orderBy: { at: "asc" }, take: 1 } } }),
+    uids.length
+      ? db.task.findMany({
+          where: { OR: [{ ownerId: { in: uids } }, { coOwnerId: { in: uids } }, { assignees: { some: { userId: { in: uids } } } }], kind: "TASK", plannedEnd: { gte: utcDate(from), lt: utcDate(today) } },
+          include: { assignees: { select: { userId: true } } },
+        })
+      : Promise.resolve([]),
   ]);
+  const out = new Map<string, Profile>();
+  for (const p of people) {
+    const att = attAll.filter((a) => a.resourceId === p.resourceId);
+    const leaves = leavesAll.filter((l) => l.resourceId === p.resourceId);
+    const sheets = sheetsAll.filter((s) => s.resourceId === p.resourceId);
+    const tasks = p.userId ? tasksAll.filter((t) => isOnTask(t, p.userId!)) : [];
+    out.set(p.resourceId, profile(from, today, p.attendance ?? true, att, hols, leaves, sheets, tasks));
+  }
+  return out;
+}
+
+type Profile = ReturnType<typeof profile>;
+type Sheet = Prisma.TimesheetGetPayload<{ include: { lines: true; log: true } }>;
+function profile(
+  from: string, today: string, attendance: boolean,
+  att: Attendance[], hols: Holiday[], leaves: LeaveRequest[], sheets: Sheet[], tasks: Task[],
+) {
   const days = workingDays(from, addDaysIso(today, -1), new Set(hols.map((h) => isoDay(h.date))));
   const leaveDays = att.filter((a) => a.code === "L").length;
   const marked = !attendance ? null : days.length ? att.filter((a) => a.source !== "MANAGER").length / Math.max(1, days.length - leaveDays) : null;
