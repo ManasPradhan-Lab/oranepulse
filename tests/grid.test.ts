@@ -42,3 +42,30 @@ describe("tree order", () => {
     expect(out.map((x) => x.id)).toEqual(["z", "a", "c", "b"]);
   });
 });
+
+import { codeOf, filterPicks, isBlankRow, milestonesFor } from "../src/lib/grid";
+describe("grid pick lists", () => {
+  const ms = [
+    { id: "a", code: "M1", name: "Blueprint", due: null, streamId: null },
+    { id: "b", code: "M2", name: "Build", due: null, streamId: "s" },
+    { id: "c", code: "M2", name: "Build other", due: null, streamId: "s2" },
+    { id: "d", code: "M3", name: "Module only", due: null, streamId: "s", moduleId: "other" },
+  ];
+  it("offers program, stream and own-module milestones only", () => {
+    expect(milestonesFor(ms, { streamId: "s", moduleId: "m" }).map((m) => m.id)).toEqual(["a", "b"]);
+    expect(milestonesFor(ms, { streamId: "s", moduleId: "other" }).map((m) => m.id)).toEqual(["a", "b", "d"]);
+  });
+  it("reads the code from a pick label", () => {
+    expect(codeOf("m1 · Blueprint")).toBe("M1");
+    expect(codeOf(" m2 ")).toBe("M2");
+  });
+  it("filters by typed text, exact and starts-with first", () => {
+    const items = [{ label: "Ramesh" }, { label: "Ram" }, { label: "Sriram" }];
+    expect(filterPicks(items, "ram").map((x) => x.label)).toEqual(["Ram", "Ramesh", "Sriram"]);
+    expect(filterPicks(items, "")).toHaveLength(3);
+  });
+  it("knows an untouched new row", () => {
+    expect(isBlankRow(row({ title: "" , plannedStart: null, plannedEnd: null }))).toBe(true);
+    expect(isBlankRow(row({ title: "", owner: "Umar", plannedStart: null, plannedEnd: null }))).toBe(false);
+  });
+});

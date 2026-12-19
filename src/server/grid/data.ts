@@ -23,7 +23,7 @@ export async function gridData(programId: string) {
     linkedTo: t.links.length ? t.links.map((l) => l.placeId) : undefined,
     ...Object.fromEntries(customFields.map((f) => [cfKey(f.slot), customValue(t.custom, f.slot)])),
   } as GridRow))));
-  const milestones = await db.milestone.findMany({ where: { programId }, orderBy: [{ due: "asc" }, { code: "asc" }], select: { id: true, code: true, name: true, due: true, streamId: true } });
+  const milestones = await db.milestone.findMany({ where: { programId }, orderBy: [{ due: "asc" }, { code: "asc" }], select: { id: true, code: true, name: true, due: true, streamId: true, moduleId: true } });
   const people = await db.user.findMany({ where: { active: true, memberships: { some: { programId } } }, select: { name: true }, orderBy: { name: "asc" } });
   const resources = await db.resource.findMany({ select: { name: true }, orderBy: { name: "asc" } }).catch(() => [] as { name: string }[]);
   return {
