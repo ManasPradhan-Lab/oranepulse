@@ -127,6 +127,8 @@ export function landingPath(r: Role): string {
 /** Create programs (Admin, Portfolio Manager, Program Manager). */
 export const canCreateProgram = (orgRole: Role) => ["ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR"].includes(orgRole);
 /** Replace or update a whole plan by import (role inside the program). */
+/** Clone a program from its program page (Manas 19 Dec: "admin can clone a program"). */
+export const canCloneProgram = (orgRole: Role) => orgRole === "ADMIN";
 export const canImportPlan = (role: Role) => ["ADMIN", "PORTFOLIO_MGR", "PROGRAM_MGR", "DELIVERY_MGR"].includes(role);
 
 /** Program Settings and closing a program: Program Manager and above inside the program. */
