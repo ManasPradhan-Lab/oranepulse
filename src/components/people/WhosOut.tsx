@@ -4,7 +4,7 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { formatDate } from "@/lib/dates";
-import { ATT, addDaysIso, utcDate, type AttCode } from "@/lib/people";
+import { ATT, addDaysIso, emailOf, utcDate, type AttCode } from "@/lib/people";
 import { loadViewer, scopedPeople, todayIso } from "@/server/people/context";
 
 export async function WhosOutToday({ full = false }: { full?: boolean }) {
@@ -47,9 +47,9 @@ export async function WhosOutToday({ full = false }: { full?: boolean }) {
       <section className="widget">
         <header>Out or Remote Today · {formatDate(today)} <span className="muted">({out.length})</span></header>
         <table>
-          <thead><tr><th>Person</th><th>Status</th><th>Note</th></tr></thead>
+          <thead><tr><th>Person</th><th>Email</th><th>Status</th><th>Note</th></tr></thead>
           <tbody>
-            {out.map((x) => <tr key={x.id + x.code}><td><Link href={`/resources/${encodeURIComponent(x.id)}`}>{x.name}</Link></td><td>{chip(x)}</td><td className="muted small">{x.when}</td></tr>)}
+            {out.map((x) => <tr key={x.id + x.code}><td><Link href={`/resources/${encodeURIComponent(x.id)}`}>{x.name}</Link></td><td className="small">{byId.get(x.id) ? emailOf(byId.get(x.id)!) : ""}</td><td>{chip(x)}</td><td className="muted small">{x.when}</td></tr>)}
             {!out.length && <tr><td colSpan={3} className="muted">Everyone in your teams is in office or not marked yet.</td></tr>}
           </tbody>
         </table>
@@ -57,9 +57,9 @@ export async function WhosOutToday({ full = false }: { full?: boolean }) {
       <section className="widget">
         <header>Approved Leave, Next 14 Days</header>
         <table>
-          <thead><tr><th>Person</th><th>From</th><th>To</th><th>Cover</th></tr></thead>
+          <thead><tr><th>Person</th><th>Email</th><th>From</th><th>To</th><th>Cover</th></tr></thead>
           <tbody>
-            {upcoming.map((l) => <tr key={l.id}><td><Link href={`/resources/${encodeURIComponent(l.resourceId)}`}>{l.resource.name}</Link></td><td>{formatDate(l.from)}</td><td>{formatDate(l.to)}</td><td>{l.cover?.name}</td></tr>)}
+            {upcoming.map((l) => <tr key={l.id}><td><Link href={`/resources/${encodeURIComponent(l.resourceId)}`}>{l.resource.name}</Link></td><td className="small">{byId.get(l.resourceId) ? emailOf(byId.get(l.resourceId)!) : l.resource.email ?? ""}</td><td>{formatDate(l.from)}</td><td>{formatDate(l.to)}</td><td>{l.cover?.name}</td></tr>)}
             {!upcoming.length && <tr><td colSpan={4} className="muted">None.</td></tr>}
           </tbody>
         </table>

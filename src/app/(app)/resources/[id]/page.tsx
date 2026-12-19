@@ -15,7 +15,7 @@ import { DateInput } from "@/components/DateInput";
 import { photoUrl } from "@/lib/photo";
 import { TypeCompanyFields } from "@/components/people/TypeCompanyFields";
 import { MasterSelect } from "@/components/masters/MasterSelect";
-import { getOptionsMap } from "@/server/masters/options";
+import { getOptions, getOptionsMap } from "@/server/masters/options";
 
 const pctTxt = (x: number | null) => (x == null ? "No Data" : `${Math.round(x * 100)}%`);
 const initials = (n: string) => n.split(" ").filter(Boolean).map((p) => p[0]).slice(0, 2).join("").toUpperCase();
@@ -51,6 +51,7 @@ export default async function ResourcePage({ params, searchParams }: { params: P
   const seePay = canSeePay(user.orgRole);
   const mayEdit = canEditResource(v, person);
   const editing = mayEdit && sp.edit === "1";
+  const projectRoles = tab === "allocation" ? await getOptions("projectRole") : [];
   const opts = editing ? await getOptionsMap(["resourceType", "designation", "location", "contractorCompany"]) : { resourceType: [], designation: [], location: [], contractorCompany: [] };
   const staffRoles = [user.orgRole, ...user.memberships.map((m) => m.role)];
   const mayStaff = staffRoles.some(canStaff);
@@ -196,7 +197,7 @@ export default async function ResourcePage({ params, searchParams }: { params: P
           <header>Allocation <span className="wright small muted">{total}% of 100% used · {free}% free</span></header>
           <Meter allocs={r.allocations.map((a) => ({ code: a.program.code, pct: a.pct }))} big />
           <table>
-            <thead><tr><th>Program</th><th>Module</th><th style={{ width: 120 }}>Allocation</th><th style={{ width: 90 }} /></tr></thead>
+            <thead><tr><th>Program</th><th title="The role this person plays on that program. Designation (HR title) is on Profile.">Project Role</th><th>Module</th><th style={{ width: 120 }}>Allocation</th><th style={{ width: 90 }} /></tr></thead>
             <tbody>
               {r.allocations.map((a, i) => {
                 const can = myStaffProgs.some((p) => p.id === a.programId);
@@ -204,6 +205,9 @@ export default async function ResourcePage({ params, searchParams }: { params: P
                 return (
                   <tr key={a.programId}>
                     <td><i className="rp-dot" style={{ background: SEGS[i % SEGS.length] }} /> <Link href={`/programs/${a.program.code}`}>{a.program.number} · {a.program.code}</Link> <span className="muted small">{a.program.name}</span></td>
+                    <td>{can
+                      ? <MasterSelect name="projectRole" form={fid} className="rp-mod" options={projectRoles} current={a.projectRole} blank="Not set" aria-label="Project Role" />
+                      : (a.projectRole ?? <span className="muted">–</span>)}</td>
                     <td>
                       {can ? (
                         <select name="moduleId" form={fid} className="rp-mod" defaultValue={a.moduleId ?? ""} aria-label="Module">
@@ -217,7 +221,7 @@ export default async function ResourcePage({ params, searchParams }: { params: P
                   </tr>
                 );
               })}
-              {!r.allocations.length && <tr><td colSpan={4} className="muted">Not allocated{r.status === "BENCH" && r.benchFrom ? `, on the bench since ${formatDate(r.benchFrom)}` : ""}.</td></tr>}
+              {!r.allocations.length && <tr><td colSpan={5} className="muted">Not allocated{r.status === "BENCH" && r.benchFrom ? `, on the bench since ${formatDate(r.benchFrom)}` : ""}.</td></tr>}
             </tbody>
           </table>
 
@@ -234,13 +238,14 @@ export default async function ResourcePage({ params, searchParams }: { params: P
                       <optgroup key={p.id} label={`${p.number} · ${p.code}`}>{p.streams.flatMap((s) => s.modules).map((m) => <option key={m.id} value={m.id}>{m.code}</option>)}</optgroup>
                     ))}
                   </select>
+                  <MasterSelect name="projectRole" options={projectRoles} current={null} blank="Project Role" aria-label="Project Role" />
                   <input name="pct" type="number" min={5} max={free} step={5} defaultValue={free} className="rp-pct" aria-label="Allocation %" /> %
                   <button className="btn primary">Allocate</button>
                 </form>
               ) : <p className="muted small">Fully allocated. Lower another program first to free some time.</p>}
             </>
           )}
-          <p className="muted small">The total can never go over 100% across programs; Pulse refuses the change and says how much is free. Changes are logged.</p>
+          <p className="muted small">Project Role is what the person does on that program (from Admin › Masters › Project Roles); it does not change what they can do in Pulse. The total can never go over 100% across programs; Pulse refuses the change and says how much is free. Changes are logged.</p>
 
           {mayStaff && r.allocations.some((a) => myStaffProgs.some((p) => p.id === a.programId)) && (
             <details className="rp-details">

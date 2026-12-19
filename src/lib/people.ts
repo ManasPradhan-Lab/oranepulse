@@ -163,6 +163,17 @@ export function canEditResource(v: Pick<Viewer, "orgRole" | "memberships">, p: P
 }
 /** The Resource Type whose people belong to a Contractor Company (locked in Masters). */
 export const CONTRACTOR_TYPE = "Contractor";
+/** Suggested access role for a Project Role (only a suggestion when adding someone; the two stay separate). */
+export function suggestAccessRole(projectRole: string | null | undefined): Role | null {
+  const p = (projectRole ?? "").toLowerCase();
+  if (!p) return null;
+  if (p.includes("program manager")) return "PROGRAM_MGR";
+  if (p.includes("project manager") || p.includes("delivery manager")) return "DELIVERY_MGR";
+  if (p.includes("module lead") || p.includes("team lead") || p.includes("architect")) return "MODULE_LEAD";
+  return "ENGINEER";
+}
+/** A person's email for lists: the resource's own, else their Pulse login's. */
+export const emailOf = (r: { email?: string | null; user?: { email: string } | null }) => r.email || r.user?.email || "";
 /** Allocation still free for one program row: 100 minus every other program's share. */
 export const freeFor = (current: { programId: string; pct: number }[], programId: string) =>
   Math.max(0, 100 - current.filter((a) => a.programId !== programId).reduce((s, a) => s + a.pct, 0));

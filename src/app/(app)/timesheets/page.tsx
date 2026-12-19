@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { formatDate } from "@/lib/dates";
 import { isCustomer } from "@/lib/permissions";
-import { billableHours, sheetHours, TS_APPROVERS, TS_FINANCE, TS_HR, TS_LABEL, utcDate, weekStart, type TsStatus } from "@/lib/people";
+import { billableHours, emailOf, sheetHours, TS_APPROVERS, TS_FINANCE, TS_HR, TS_LABEL, utcDate, weekStart, type TsStatus } from "@/lib/people";
 import { startTimesheet } from "@/server/timesheets/actions";
 import { todayIso } from "@/server/people/context";
 
@@ -38,7 +38,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: P
     : tab === "fin" ? { status: "HR_VERIFIED" }
     : { ...progWhere, ...(sp.st ? { status: sp.st } : {}) };
   if (user.focusProgramId) where.programId = user.focusProgramId; // top-bar program switcher
-  const sheets = await db.timesheet.findMany({ where, include: { resource: true, program: true, lines: true }, orderBy: [{ weekStart: "desc" }, { ref: "asc" }], take: 300 });
+  const sheets = await db.timesheet.findMany({ where, include: { resource: { include: { user: { select: { email: true } } } }, program: true, lines: true }, orderBy: [{ weekStart: "desc" }, { ref: "asc" }], take: 300 });
   const counts = await db.timesheet.groupBy({ by: ["status"], where: tab === "mine" ? { resourceId: me?.id ?? "-", ...(sp.st ? { status: sp.st } : {}) } : progWhere, _count: true });
   const n = (s: string) => counts.find((c) => c.status === s)?._count ?? 0;
   const thisWeek = weekStart(todayIso());
@@ -65,12 +65,13 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: P
       )}
       <section className="widget">
         <table>
-          <thead><tr><th>Ref</th><th>Person</th><th>Program</th><th>Week</th><th>Hours</th><th>Billable</th><th>Status</th></tr></thead>
+          <thead><tr><th>Ref</th><th>Person</th><th>Email</th><th>Program</th><th>Week</th><th>Hours</th><th>Billable</th><th>Status</th></tr></thead>
           <tbody>
             {sheets.map((s) => (
               <tr key={s.id}>
                 <td><Link href={`/timesheets/${s.id}`}>{s.ref}</Link></td>
                 <td><Link href={`/resources/${encodeURIComponent(s.resourceId)}`}>{s.resource.name}</Link></td>
+                <td className="small">{emailOf(s.resource)}</td>
                 <td>{s.program.code}</td><td>{formatDate(s.weekStart)}</td>
                 <td>{sheetHours(s.lines)}</td><td>{billableHours(s.lines)}</td>
                 <td><span className={`loz ${LOZ[s.status]}`}>{TS_LABEL[s.status as TsStatus]}</span>{s.payBatch && <span className="muted small"> {s.payBatch}</span>}</td>

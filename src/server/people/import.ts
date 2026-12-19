@@ -55,7 +55,8 @@ export async function importResources(form: FormData) {
         const err = allocationError(await db.allocation.findMany({ where: { resourceId: id } }), prog.id, pct);
         if (err) { errors.push(`Row ${i + 2} (${name}): ${err}`); continue; }
         const mod = get(r, "Module Code") ? await db.module.findFirst({ where: { code: get(r, "Module Code"), stream: { programId: prog.id } } }) : null;
-        await db.allocation.upsert({ where: { resourceId_programId: { resourceId: id, programId: prog.id } }, update: { pct, moduleId: mod?.id ?? null }, create: { resourceId: id, programId: prog.id, pct, moduleId: mod?.id ?? null } });
+        const projectRole = get(r, "Project Role") || undefined;
+        await db.allocation.upsert({ where: { resourceId_programId: { resourceId: id, programId: prog.id } }, update: { pct, moduleId: mod?.id ?? null, ...(projectRole ? { projectRole } : {}) }, create: { resourceId: id, programId: prog.id, pct, moduleId: mod?.id ?? null, projectRole: projectRole ?? null } });
       }
     } catch (e) {
       errors.push(`Row ${i + 2} (${name}): ${e instanceof Error ? e.message.split("\n").pop() : "failed"}`);

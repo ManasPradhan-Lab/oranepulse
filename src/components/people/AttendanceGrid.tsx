@@ -6,7 +6,7 @@ import { ATT, type AttCode, type CellCode } from "@/lib/people";
 import { clearAttendance, setAttendance } from "@/server/people/actions";
 
 export type GridRow = {
-  id: string; name: string; sub: string; href: string;
+  id: string; name: string; email?: string; sub: string; href: string;
   cells: { code: CellCode; changed: boolean; note?: string }[];
   /** Which codes the viewer may set per day ("" = not editable). "ALL" for managers, "SELF" for own today. */
   edit: ("ALL" | "SELF" | "")[];
@@ -50,7 +50,7 @@ export function AttendanceGrid({ days, rows }: { days: GridDay[]; rows: GridRow[
           <tbody>
             {rows.map((r) => (
               <tr key={r.id}>
-                <td className="arn"><a href={r.href}>{r.name}</a><small>{r.sub}</small></td>
+                <td className="arn"><a href={r.href}>{r.name}</a>{r.email && <small className="arn-mail">{r.email}</small>}<small>{r.sub}</small></td>
                 {days.map((d, i) => {
                   const c = r.cells[i];
                   const s = c.code ? STYLE[c.code] : null;
