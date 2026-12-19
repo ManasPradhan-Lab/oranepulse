@@ -1191,6 +1191,11 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .req-pop .req-form { padding-right: 0; }
 .req-pop > .req-form > :first-child, .req-pop > form > :first-child { margin-right: 36px; }
 .req-pick > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* One program header everywhere (Manas 19 Dec): number · code label and sub-page title */
+.phead-prog::after { content: none; }
+.phead-title { font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; }
+.phead-actions .seg { display: inline-flex; gap: 0; }
 /* Requirements list Columns picker (Manas 19 Dec) */
 .req-list-tools { margin: 0 0 4px; } .req-list-tools .grow { flex: 1; }
 .req-cols-pop { width: 240px !important; max-height: 60vh; overflow: auto; display: flex; flex-direction: column; gap: 2px; }

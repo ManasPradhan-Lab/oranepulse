@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ProgramTabs } from "@/components/delivery/ui";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -22,8 +23,7 @@ export default async function ImportPage({ params, searchParams }: { params: Pro
   const taskCount = await db.task.count({ where: { module: { stream: { programId: p.id } } } });
   return (
     <>
-      <div className="crumbs"><Link href="/programs">Programs</Link> › <Link href={`/programs/${p.code}`}>{p.code}</Link> › Import Plan</div>
-      <h1>Import Plan into {p.number} · {p.name}</h1>
+      <ProgramTabs program={p} title="Import Plan" />
       {e && <p className="notice bad">{e.slice(0, 300)}</p>}
       {(
         <section className="widget">

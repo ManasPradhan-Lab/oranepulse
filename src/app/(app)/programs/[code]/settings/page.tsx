@@ -1,4 +1,5 @@
 import { ShortCodeInput } from "@/components/ShortCodeInput";
+import { ProgramTabs } from "@/components/delivery/ui";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
@@ -38,8 +39,7 @@ export default async function ProgramSettings({ params, searchParams }: { params
   const currencies = await getOptions("currency");
   return (
     <>
-      <div className="crumbs"><Link href="/programs">Programs</Link> / <Link href={`/programs/${p.code}`}>{p.code}</Link> / Settings</div>
-      <div className="page-head"><h1>{p.number} · {p.name} · Settings</h1></div>
+      <ProgramTabs program={p} on="settings" />
       <p className="muted small">Rules that can differ between programs. Anything not set uses the default shown. Field labels for the Plan Grid are under <Link href={`/programs/${p.code}/fields`}>Custom Fields</Link>.</p>
       {e && <p className="notice err">{e.slice(0, 200)}</p>}
       {saved && <p className="notice ok">{saved === "0" ? "No changes." : `Saved ${saved} change${saved === "1" ? "" : "s"}.`}</p>}

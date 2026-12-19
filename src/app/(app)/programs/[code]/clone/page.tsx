@@ -1,4 +1,5 @@
 import { ShortCodeInput } from "@/components/ShortCodeInput";
+import { ProgramTabs } from "@/components/delivery/ui";
 import { suggestCode } from "@/lib/programCode";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -41,8 +42,7 @@ export default async function CloneProgramPage({ params, searchParams }: { param
 
   return (
     <>
-      <div className="crumbs"><Link href="/programs">Programs</Link> › <Link href={`/programs/${p.code}`}>{p.code}</Link> › Clone</div>
-      <div className="page-head"><h1>Clone {p.number} · {p.name}</h1></div>
+      <ProgramTabs program={p} title="Clone Program" />
       <section className="widget">
         {q.e && <p className="notice err">{q.e.slice(0, 200)}</p>}
         <p className="small">
