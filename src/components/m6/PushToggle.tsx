@@ -14,7 +14,9 @@ export function PushToggle() {
     try {
       if (!("serviceWorker" in navigator) || !("Notification" in window)) { setMsg("This browser does not support push. On iPhone, add Pulse to the Home Screen first."); return; }
       if ((await Notification.requestPermission()) !== "granted") { setMsg("Alerts were blocked in the browser settings."); return; }
-      const reg = await navigator.serviceWorker.register("/sw.js");
+      await navigator.serviceWorker.register("/sw.js");
+      // Push needs an active worker; a fresh registration is still installing, so wait for it.
+      const reg = await navigator.serviceWorker.ready;
       const { initializeApp, getApps } = await import("firebase/app");
       const { getMessaging, getToken } = await import("firebase/messaging");
       const app = getApps()[0] ?? initializeApp(JSON.parse(cfg!));
