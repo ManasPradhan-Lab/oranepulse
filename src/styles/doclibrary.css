@@ -85,3 +85,16 @@ html[data-theme="paper"] .dl-tabs button.on { color: var(--text); border-color: 
 /* The folder tree is short; give the library the room. */
 .xp-split.dl-split { grid-template-columns: minmax(160px, 200px) minmax(0, 1fr); }
 @media (max-width: 900px) { .xp-split.dl-split { grid-template-columns: minmax(0, 1fr); } }
+/* Tidy-up (Manas 19 Dec "fix this wireframe"): library title, contextual commands, no empty panel, drop target. */
+.dl-wrap > .crumbs.dl-title { font-size: 16px; font-weight: 600; color: var(--text); margin: 0 0 8px; }
+.dl-title a { color: var(--text); } .dl-title a:hover { color: var(--link); }
+.dl-tree { padding: 10px 8px; }
+.dl-tree-note { font-size: 11px; line-height: 1.4; margin: 12px 6px 2px; padding-top: 8px; border-top: 1px solid var(--row); }
+.dl-emptylist { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 280px; height: 100%; color: var(--muted); text-align: center; }
+.dl-emptylist b { color: var(--text2); font-weight: 600; }
+.dl .xp-list.dl-dragover { outline: 2px dashed var(--link); outline-offset: -6px; background: var(--sel); }
+.dl .xp-body.with-pane { grid-template-columns: minmax(0, 1fr) clamp(320px, 34%, 480px); }
+/* Pop-out and new-tab icons sit beside the panel's close button (the command bar has Download and Print). */
+.dl-head-tools { position: absolute; top: 0; right: 30px; display: flex; gap: 2px; }
+.dl-head-tools .dl-x { position: static; }
+.dl-doc .xp-pane-head { padding-right: 90px; }
