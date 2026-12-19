@@ -4,6 +4,7 @@
 // writeProgram() saves. Pure: no database, so it can be tested on a workbook file.
 import type ExcelJS from "exceljs";
 import { type Cell, type Row, d, get, header, num, s, sheetRows } from "./xlsx";
+import { objectTitle } from "@/lib/taskTitle";
 
 export type TaskStatus = "NOT_STARTED" | "IN_PROGRESS" | "ON_HOLD" | "COMPLETE";
 
@@ -397,7 +398,7 @@ export function parseEepWorkbook(wb: ExcelJS.Workbook, source = "workbook.xlsx")
       out.tasks.push({
         key: `RICEFW-${safe(rid)}`, parentKey: null, moduleCode: mod, kind: "TASK", srcRowNo: 100_000 + ++n, activityCode: rid,
         gapCodes: gapCode && gaps.has(gapCode) ? [gapCode] : [], milestoneCode: msKey(streamKey, s(get(r, h, "Milestone"))),
-        title: `${s(get(r, h, "Type name")) ?? "Object"}: ${s(get(r, h, "Description")) ?? rid}`.slice(0, 200), detail: s(get(r, h, "History Log")),
+        title: objectTitle(s(get(r, h, "Type name")), s(get(r, h, "Description")), rid), detail: s(get(r, h, "History Log")),
         ownerName: [s(get(r, h, "Functional Consultant")), s(get(r, h, "ABAP Consultant"))].filter(Boolean).join(" / ") || null,
         plannedStart: d(get(r, h, "Planned Start")), plannedEnd: d(get(r, h, "Plan End")), actualStart: d(get(r, h, "Actual Start")), actualEnd: d(get(r, h, "Actual End")),
         pct: Math.max(0, Math.min(1, mg ?? stepPct ?? 0)), status, sourceStatus: stepText, custom: { [String(slot.get("RICEFW ID") ?? 1)]: rid },
