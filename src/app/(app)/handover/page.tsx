@@ -24,7 +24,7 @@ export default async function HandoverPage({ searchParams }: { searchParams: Pro
         <p className="muted">Only Admin, a Portfolio Manager, or a program&apos;s Program or Delivery Manager can hand over work. Ask one of them.</p>
       </>
     );
-  const programs = await db.program.findMany({ where: rights.all ? {} : { id: { in: rights.programs } }, orderBy: { number: "asc" }, select: { id: true, number: true, code: true, name: true } });
+  const programs = await db.program.findMany({ where: rights.all ? { closedAt: null } : { closedAt: null, id: { in: rights.programs } }, orderBy: { number: "asc" }, select: { id: true, number: true, code: true, name: true } });
   const people = (await db.resource.findMany({ select: { id: true, name: true, designation: true, status: true }, orderBy: { name: "asc" } }))
     .filter((r) => !isPlaceholder(r.name))
     .map((r) => ({ id: r.id, label: [r.name, r.designation, r.status !== "ACTIVE" ? STAFF_STATUS[r.status as StaffStatus]?.label : null].filter(Boolean).join(" · ") }));

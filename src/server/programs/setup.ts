@@ -50,6 +50,7 @@ export async function saveTeam(code: string, rows: TeamRow[]): Promise<TeamSaveR
   if (!program) return { ok: false, message: "Program not found.", errors: [], done: [] };
   const role = roleIn(user, program.id);
   if (!role || !canManageProgram(role)) return { ok: false, message: "Only the Program Manager, Portfolio Manager or Admin can set up a program.", errors: [], done: [] };
+  if (program.closedAt) return { ok: false, message: "This program is closed. Its team can't be changed or allocated.", errors: [], done: [] };
   const granter: Role = role === "CEO" ? "ADMIN" : role;
   const errors: string[] = [];
   const done: number[] = [];

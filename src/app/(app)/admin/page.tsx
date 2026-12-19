@@ -37,7 +37,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const allTabs = [["users", "Users"], ["contacts", "Resource Contacts"], ["permissions", "Permission Matrix"], ["settings", "Settings"], ["ai", "AI Assistant"], ["numbering", "Numbering"], ["system", "System"], ["audit", "Audit Log"]] as const;
   const tabs = allTabs.filter(([k]) => k !== "contacts" || isAdmin);
   const tab = tabs.some(([k]) => k === sp.tab) ? sp.tab! : "users";
-  const programs = await db.program.findMany({ select: { id: true, code: true, number: true, name: true }, orderBy: { number: "asc" } });
+  const programs = await db.program.findMany({ select: { id: true, code: true, number: true, name: true, closedAt: true }, orderBy: { number: "asc" } });
 
   let body: React.ReactNode = null;
   if (tab === "users") {
@@ -55,7 +55,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       }),
       Promise.all([db.user.count({ where: { customerId: null } }), db.user.count({ where: { customerId: { not: null } } })]),
       db.customer.findMany({ select: { id: true, name: true, active: true }, orderBy: { name: "asc" } }),
-      db.program.findMany({ select: { code: true, number: true, name: true, customer: { select: { name: true } } }, orderBy: { number: "asc" } }),
+      db.program.findMany({ where: { closedAt: null }, select: { code: true, number: true, name: true, customer: { select: { name: true } } }, orderBy: { number: "asc" } }),
     ]);
     const [userTotal, resourceTotal, noLogin] = editor ? await Promise.all([
       db.user.count(), db.resource.count(),
@@ -128,7 +128,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                 {editor && (
                   <form action={setMembership} className="form-row" style={{ marginTop: 8 }}>
                     <input type="hidden" name="userId" value={sel.id} />
-                    <select name="programId" className="m6-input" aria-label="Program">{programs.map((p) => <option key={p.id} value={p.id}>{p.number} · {p.code}</option>)}</select>
+                    <select name="programId" className="m6-input" aria-label="Program">{programs.filter((p) => !p.closedAt).map((p) => <option key={p.id} value={p.id}>{p.number} · {p.code}</option>)}</select>
                     <select name="role" className="m6-input" aria-label="Role" defaultValue={sel.orgRole}>{roleOpts(isCustomer(sel.orgRole)).map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>
                     <button className="btn">Add / Change Role</button>
                   </form>

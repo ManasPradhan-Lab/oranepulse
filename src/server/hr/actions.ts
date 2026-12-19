@@ -64,13 +64,15 @@ export async function moveCandidate(form: FormData) {
       const err = allocationError([], q.programId, q.pct);
       if (err) back("pipeline", err, false);
     }
+    // A closed program takes no one (Manas 19 Dec): the new joiner is added without an allocation.
+    const qClosed = q ? !!(await db.program.findUnique({ where: { id: q.programId }, select: { closedAt: true } }))?.closedAt : false;
     await db.$transaction(async (tx) => {
       await tx.resource.upsert({
         where: { id: rid }, update: {},
         create: { id: rid, name: c.name, email: c.email, designation: c.designation ?? q?.designation, resourceType: "Regular", location: c.location, joinedOn: utcDate(new Date().toISOString().slice(0, 10)), status: "ACTIVE" },
       });
       if (q) {
-        await tx.allocation.upsert({ where: { resourceId_programId: { resourceId: rid, programId: q.programId } }, update: {}, create: { resourceId: rid, programId: q.programId, pct: q.pct } });
+        if (!qClosed) await tx.allocation.upsert({ where: { resourceId_programId: { resourceId: rid, programId: q.programId } }, update: {}, create: { resourceId: rid, programId: q.programId, pct: q.pct } });
         await tx.resourceRequest.update({ where: { id: q.id }, data: { status: "FILLED", filledById: rid, filledAt: new Date() } });
       }
       await tx.staffLog.create({ data: { resourceId: rid, byId: user.id, what: `Joined from ${c.ref}${q ? `, fills ${q.ref}` : ""}` } });
