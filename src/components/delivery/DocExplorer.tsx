@@ -281,8 +281,8 @@ export default function DocExplorer({ items, emptyText, search }: { items: Explo
               <thead>
                 <tr>
                   {th("name", "Name", "xp-name")}
-                  {search && <th>Location</th>}
-                  {th("ref", "Reference")}{th("type", "Type")}{th("version", "Version")}{th("updated", "Modified")}{th("by", "By")}{th("size", "Size", "num")}
+                  {search && <th className="c-loc">Location</th>}
+                  {th("ref", "Reference", "c-ref")}{th("type", "Type")}{th("version", "Version", "c-ver")}{th("updated", "Modified", "c-mod")}{th("by", "By", "c-by")}{th("size", "Size", "num c-size")}
                   {showTags && <th>Tags</th>}
                 </tr>
               </thead>
@@ -293,13 +293,13 @@ export default function DocExplorer({ items, emptyText, search }: { items: Explo
                       <a href={it.href} onClick={(e) => e.preventDefault()} tabIndex={-1}><FileIcon item={it} size={16} /> {it.name}</a>
                       {it.internal && <span className="loz risk" style={{ marginLeft: 6 }}>Internal</span>}
                     </td>
-                    {search && <td className="muted small">{it.location}</td>}
-                    <td>{it.ref}</td>
+                    {search && <td className="muted small c-loc">{it.location}</td>}
+                    <td className="c-ref">{it.ref}</td>
                     <td>{it.kind === "folder" ? "Folder" : it.type || ext(it.fileName).toUpperCase()}</td>
-                    <td>{it.version ? `v${it.version}` : ""}</td>
-                    <td>{fmtDate(it.updated)}</td>
-                    <td>{it.by}</td>
-                    <td className="num">{it.kind === "folder" ? `${it.count ?? 0} files` : fmtSize(it.size)}</td>
+                    <td className="c-ver">{it.version ? `v${it.version}` : ""}</td>
+                    <td className="c-mod">{fmtDate(it.updated)}</td>
+                    <td className="c-by">{it.by}</td>
+                    <td className="num c-size">{it.kind === "folder" ? `${it.count ?? 0} files` : fmtSize(it.size)}</td>
                     {showTags && <td className="xp-tags"><TagLinks tags={it.tags} /></td>}
                   </tr>
                 ))}
