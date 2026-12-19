@@ -1,9 +1,11 @@
 "use server";
 // Sign-in (auth note): password or emailed 6-digit code on one screen; password reset by code; Request Access.
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
 import bcrypt from "bcryptjs";
 import type { Role } from "@prisma/client";
 import { db } from "@/lib/db";
+import { testLoginsAllowed } from "@/lib/testLogin";
 import { startSession } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { sendMail } from "@/lib/mail";
@@ -124,10 +126,10 @@ export async function requestAccess(form: FormData) {
   redirect("/request-access?sent=1");
 }
 
-/** Test sign-in (Manas, 19 Dec): pick any user from a list, no password. Only when AUTH_TEST_LOGINS=true on the
- *  server (his Mac); never set it on a hosted copy. Logged as SIGN_IN with method "test". */
+/** Test sign-in (Manas, 19 Dec): pick any user from a list, no password. Only when AUTH_TEST_LOGINS=true and the app is
+ *  opened as localhost (src/lib/testLogin.ts); never set it on a hosted copy. Logged as SIGN_IN with method "test". */
 export async function testSignIn(form: FormData) {
-  if (process.env.AUTH_TEST_LOGINS !== "true") redirect("/login");
+  if (!testLoginsAllowed((await headers()).get("host"))) redirect("/login");
   const user = await db.user.findUnique({ where: { id: str(form, "userId") } });
   if (!user?.active) redirect("/login?e=bad");
   await startSession(user!, false);

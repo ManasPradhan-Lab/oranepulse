@@ -7,6 +7,8 @@ export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
     changes: [
+      "Task template: required columns are marked * (in red), and new optional master setup sheets (Streams, Modules, Milestones, Team) set up a program in one upload, even with no tasks. Downloaded from a program, they come filled with its current setup to edit and re-import.",
+      "Test logins only work when Pulse is opened as localhost, even if the setting is left on.",
       "Program Settings › Program Details: rename a program and change its short code, portfolio, customer, dates and currency (logged). The project number and references never change.",
       "Test logins for local testing: with AUTH_TEST_LOGINS=true the sign-in page lists every user and signs in without a password. Off by default; never turn it on for a hosted copy.",
       "Sign-in: Remember Me keeps you signed in on that device for 30 days (AUTH_REMEMBER_DAYS; 0 hides it) and fills in your email next time; the browser's password manager can save the password. Signing out or a password reset still ends the session.",

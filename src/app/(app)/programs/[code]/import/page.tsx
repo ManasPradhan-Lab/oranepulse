@@ -33,7 +33,7 @@ export default async function ImportPage({ params, searchParams }: { params: Pro
               <span><b>Programme Workbook</b><br /><span className="muted small">The consolidated Excel plan with one &quot;Plan – Module&quot; sheet per module, plus Gaps, Dependencies, Risks, Open Items, Deliverables, RICEFW Register, Resources and Milestone Definitions (the EEP layout).</span></span>
             </label>
             <label><input type="radio" name="kind" value="TASK_TEMPLATE" />
-              <span><b>Pulse Task Template</b><br /><span className="muted small">One row per task. <a href={`/api/import/template?program=${encodeURIComponent(p.code)}`}>Download Template</a> (columns, an example row and notes).</span></span>
+              <span><b>Pulse Task Template</b><br /><span className="muted small">One row per task, plus optional master setup sheets (Streams, Modules, Milestones, Team) filled with this program&apos;s current setup. Required columns are marked *. <a href={`/api/import/template?program=${encodeURIComponent(p.code)}`}>Download Template</a></span></span>
             </label>
           </div>
           <label className="field">Excel File (.xlsx, up to 25 MB)<input type="file" name="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required /></label>

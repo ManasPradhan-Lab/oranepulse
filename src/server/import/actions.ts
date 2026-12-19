@@ -2,11 +2,11 @@
 // Upload -> preview -> confirm for plan imports (EEP workbook or the Pulse task template).
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import type { Prisma } from "@prisma/client";
+import type { Prisma, Role } from "@prisma/client";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
-import { canImportPlan, roleIn } from "@/lib/permissions";
+import { ALL_ROLES, canGrant, canImportPlan, isCustomer, roleIn, ROLE_LABEL } from "@/lib/permissions";
 import { loadWorkbook } from "./xlsx";
 import { parseEepWorkbook, summarize, type ParsedProgram } from "./eepWorkbook";
 import { parseTaskTemplate } from "./taskTemplate";
@@ -58,7 +58,9 @@ export async function commitImport(form: FormData) {
   const claimed = await db.importJob.updateMany({ where: { id, status: "PREVIEW" }, data: { status: "RUNNING" } });
   if (claimed.count !== 1) redirect(`/programs/${encodeURIComponent(program.code)}/import/${id}`);
   try {
-    const result = await writeProgram(program.id, job.parsed as unknown as ParsedProgram);
+    const parsed = job.parsed as unknown as ParsedProgram;
+    const result = await writeProgram(program.id, parsed);
+    if (parsed.members?.length) result.team = await addTeam(user, program.id, parsed.members);
     await db.importJob.update({ where: { id }, data: { status: "COMMITTED", result: result as unknown as Prisma.InputJsonValue, committedAt: new Date(), parsed: {} } });
     await audit("IMPORT_COMMITTED", { userId: user.id, entity: "ImportJob", entityId: id, detail: { program: program.code, created: result.created, updated: result.updated } });
   } catch (e) {
@@ -67,6 +69,26 @@ export async function commitImport(form: FormData) {
   }
   revalidatePath(`/programs/${program.code}`);
   redirect(`/programs/${encodeURIComponent(program.code)}/import/${id}`);
+}
+
+/** Team sheet: existing accounts join the program with the role given, within what the importer may grant. */
+async function addTeam(user: Awaited<ReturnType<typeof requireUser>>, programId: string, members: { email: string; role: string }[]) {
+  const mine = roleIn(user, programId);
+  const granter: Role = mine === "CEO" ? "ADMIN" : mine!;
+  const byLabel = new Map(ALL_ROLES.flatMap((r) => [[ROLE_LABEL[r].toLowerCase(), r], [r.toLowerCase(), r], [r.toLowerCase().replace(/_/g, " "), r]] as [string, Role][]));
+  byLabel.set("customer pm", "CUST_PM"); byLabel.set("cpm", "CUST_PM"); byLabel.set("module lead", "MODULE_LEAD");
+  const out = { added: 0, skipped: [] as string[] };
+  for (const m of members) {
+    const role = byLabel.get(m.role.trim().toLowerCase());
+    const u = await db.user.findUnique({ where: { email: m.email } });
+    if (!role || !u?.active) { out.skipped.push(`${m.email}: ${!role ? `role "${m.role}" not known` : "no active account"}`); continue; }
+    const side = isCustomer(u.orgRole) ? "CUSTOMER" : u.orgRole === "CONTRACTOR" ? "CONTRACTOR" : "ORANE";
+    if (!canGrant(granter, role, side)) { out.skipped.push(`${m.email}: you can't give ${ROLE_LABEL[role]}`); continue; }
+    await db.membership.upsert({ where: { userId_programId: { userId: u.id, programId } }, update: { role }, create: { userId: u.id, programId, role } });
+    await audit("MEMBERSHIP_SET", { userId: user.id, entity: "User", entityId: u.id, programId, ref: u.name, summary: `added ${u.name} as ${ROLE_LABEL[role]} (import)` });
+    out.added++;
+  }
+  return out;
 }
 
 export async function cancelImport(form: FormData) {
