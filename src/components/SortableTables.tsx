@@ -58,10 +58,12 @@ function titleFor(t: HTMLTableElement): string {
 
 async function download(t: HTMLTableElement, btn: HTMLButtonElement) {
   const hrow = t.tHead!.rows[t.tHead!.rows.length - 1];
-  const headers = Array.from(hrow.cells).map(text);
+  // columns hidden on screen (a Columns picker) are left out, like hidden rows
+  const keep = Array.from(hrow.cells).map((c) => getComputedStyle(c).display !== "none");
+  const headers = Array.from(hrow.cells).filter((_, i) => keep[i]).map(text);
   const rows = Array.from(t.tBodies).flatMap((b) => Array.from(b.rows))
     .filter((r) => (r as HTMLElement).offsetParent !== null)
-    .map((r) => Array.from(r.cells).map(text));
+    .map((r) => Array.from(r.cells).filter((_, i) => keep[i] ?? true).map(text));
   const title = titleFor(t);
   btn.disabled = true;
   try {
