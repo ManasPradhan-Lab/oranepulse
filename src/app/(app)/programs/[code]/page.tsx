@@ -38,9 +38,9 @@ export default async function ProgramPage({ params, searchParams }: { params: Pr
 
   return (
     <>
-      <div className="crumbs"><Link href="/programs">Programs</Link> › {p.code}</div>
-      <div className="page-head">
-        <h1>{p.number} · {p.name}</h1>
+      <div className="page-head slim-head">
+        <h1><Link className="slim-crumb" href="/programs">Programs ›</Link> {p.number} · {p.name}
+          <small className="muted">{p.customer?.name} · {p.portfolio.name} · As of {formatDate(asOf)}</small></h1>
         <span className="actions">
           <Link className="btn" href={`/programs/${p.code}/grid`}>Plan Grid</Link>
           <Link className="btn" href={`/programs/${p.code}/timeline`}>Timeline</Link>
@@ -49,7 +49,6 @@ export default async function ProgramPage({ params, searchParams }: { params: Pr
         </span>
       </div>
       {cloned && <p className="notice ok">Cloned from {cloned.slice(0, 20)}. Check Setup and Settings, then the Plan Grid.</p>}
-      <p className="muted">{p.customer?.name} · {p.portfolio.name} · As of {formatDate(asOf)}</p>
       <DeliveryLinks code={p.code} programId={p.id} role={roleIn(user, p.id)!} />
 
       <div className="tiles">

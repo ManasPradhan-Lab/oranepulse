@@ -15,6 +15,7 @@ import { expectedPct } from "@/lib/progress";
 import { isoDate, shortDate } from "@/lib/dates";
 import { splitOwners } from "@/lib/assignees";
 import { RelationDialog, type Mode, type Place } from "@/components/tasks/Relations";
+import { TaskPane } from "./TaskPane";
 import { deleteView, saveGrid, saveView, setDefaultView, type SavePayload, type ViewConfig } from "@/server/grid/actions";
 
 type Stream = { id: string; name: string; modules: { id: string; code: string; name: string }[] };
@@ -61,6 +62,10 @@ export function TaskGrid(p: Props) {
   // Right-click menu (Manas, 18 Dec): Open Task, Add Dependency, Link to Another Place.
   const [menu, setMenu] = useState<{ x: number; y: number; row: GridRow } | null>(null);
   const [rel, setRel] = useState<{ mode: Mode; row: GridRow } | null>(null);
+  // Task details pane (Manas 19 Dec, like Asana): Shift+Enter or right-click › Open Task Details. While it follows the
+  // selection, moving in the grid shows the selected task; a task opened from inside the pane stays until you move.
+  const [pane, setPane] = useState<{ id: string; follow: boolean } | null>(null);
+  const [saveStamp, setSaveStamp] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   // Enter/Tab/Esc/a pick close the editor; the blur that follows must not commit the old text again
   const closing = useRef(false);
@@ -169,6 +174,7 @@ export function TaskGrid(p: Props) {
   };
   /** Hover text of FRD and Gap cells: the FRD title, each Gap's title and description. */
   const tipFor = (r: GridRow, k: ColKey): string | undefined => {
+    if (k === "detail" && r.detail) return r.detail.slice(0, 1000);
     if ((k === "frd" || k === "frdTitle") && r.frdTitle) return r.frdTitle;
     if ((k === "gaps" || k === "gapTitle") && r.gaps) return gapCodes(r.gaps).map((c) => { const g = (p.gaps ?? []).find((x) => x.code.toUpperCase() === c && (!r.frd || x.frd === r.frd)); return g ? `${g.code}: ${g.title}${g.detail ? `\n${g.detail.slice(0, 300)}` : ""}` : c; }).join("\n\n");
     return undefined;
@@ -463,6 +469,7 @@ export function TaskGrid(p: Props) {
       setFocusId((f) => (f ? to(f) : f));
       setErrors({}); setFailedChg(-1);
       setSavedAt(new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }));
+      setSaveStamp((n) => n + 1);
       setMsg(auto ? null : { text: `Saved. ${res.saved} change(s) written to the Project Log.` });
       router.refresh();
     });
@@ -520,6 +527,7 @@ export function TaskGrid(p: Props) {
       const b = box.current!.getBoundingClientRect();
       setMenu({ x: b.left + 120, y: b.top + 40 + (sel.r + 1) * ROW_H - box.current!.scrollTop, row: r }); return;
     }
+    if (pane && !pane.follow && e.key.startsWith("Arrow")) setPane({ ...pane, follow: true });
     if (mod) return; // let copy/paste events through
     switch (e.key) {
       case "ArrowUp": e.preventDefault(); move(-1, 0, e.shiftKey); return;
@@ -533,7 +541,7 @@ export function TaskGrid(p: Props) {
       case "End": e.preventDefault(); move(0, cols.length, e.shiftKey); return;
       case "Enter":
         e.preventDefault();
-        if (e.shiftKey) { const r = view[sel.r]; if (r && !created.has(r.id) && !isBlank(r)) router.push(`/tasks/${encodeURIComponent(r.id)}`); }
+        if (e.shiftKey) { const r = view[sel.r]; if (r && !created.has(r.id) && !isBlank(r)) setPane({ id: r.id, follow: true }); else if (r) setMsg({ text: "Type the task's name first; details open once it is saved." }); }
         else startEdit();
         return;
       case "F2": e.preventDefault(); startEdit(); return;
@@ -541,7 +549,7 @@ export function TaskGrid(p: Props) {
         e.preventDefault();
         if (e.shiftKey || wholeRows()) deleteRows(); else clearSel();
         return;
-      case "Escape": setAnchor(null); return;
+      case "Escape": if (pane && !anchor) setPane(null); setAnchor(null); return;
     }
     if (e.key.length === 1 && !e.altKey) { e.preventDefault(); startEdit(e.key); }
   };
@@ -700,6 +708,20 @@ export function TaskGrid(p: Props) {
     setCfg((c) => ({ ...c, sort: c.sort?.col !== k ? { col: k, dir: "asc" } : c.sort.dir === "asc" ? { col: k, dir: "desc" } : null }));
   };
 
+  const selRow = view[sel.r];
+  const paneId = pane ? (pane.follow && selRow && !isBlank(selRow) && !created.has(selRow.id) ? selRow.id : pane.id) : null;
+  /** A field typed in the task pane: same checks as typing in the cell, then the row updates and auto-saves. */
+  const paneEdit = (k: ColKey, text: string): string | null => {
+    const r = rows.find((x) => x.id === paneId);
+    if (!r || !editable(r, k)) return "You can't change this field.";
+    if (cellText(r, k) === text.trim()) return null;
+    const col = allCols.find((c) => c.key === k);
+    const res = cellPatch(r, k, text, col?.type);
+    if ("error" in res) return res.error;
+    applyPatches([{ id: r.id, patch: res.patch }]);
+    return null;
+  };
+
   return (
     <div className="tg" ref={tg}>
       <div className="tg-views" role="tablist" aria-label="Views">
@@ -806,7 +828,7 @@ export function TaskGrid(p: Props) {
                       className={`tg-cell ${c.key} ${on ? "sel" : ""} ${active ? "act" : ""} ${dk?.has(c.key) ? "dirty" : ""} ${ro ? "ro" : ""} ${c.key === "status" ? `st-${r.status}` : ""}`}
                       style={c.key === "title" ? { paddingLeft: 8 + r.depth * 18 } : undefined}
                       onMouseEnter={() => { if (dragging.current) { setSel({ r: ri, c: dragging.current === "rows" ? cols.length - 1 : ci }); } }}
-                      onMouseDown={(e) => { if (!e.shiftKey && e.button === 0) startDrag("cells"); if (edit) { if (!commitText(edit.pos, edit.text)) return; closing.current = true; setEdit(null); } if (e.shiftKey) setAnchor((a) => a ?? sel); else setAnchor(null); setSel({ r: ri, c: ci }); box.current?.focus(); }}
+                      onMouseDown={(e) => { if (!e.shiftKey && e.button === 0) startDrag("cells"); if (edit) { if (!commitText(edit.pos, edit.text)) return; closing.current = true; setEdit(null); } if (e.shiftKey) setAnchor((a) => a ?? sel); else setAnchor(null); setSel({ r: ri, c: ci }); if (pane && !pane.follow) setPane({ ...pane, follow: true }); box.current?.focus(); }}
                       onDoubleClick={() => startEdit()} onContextMenu={(e) => { if (!isEdit) { setSel({ r: ri, c: ci }); openMenu(e, ri, r); } }}>
                       {!isEdit && !edit && ri === r1 && ci === c1 && !ro && (
                         <span className="tg-fill" title="Drag up or down to copy; double-click to fill down" onMouseDown={startFill} onDoubleClick={(e) => { e.stopPropagation(); fillToEnd(); }} />)}
@@ -859,7 +881,8 @@ export function TaskGrid(p: Props) {
             const go = (mode: Mode) => { setMenu(null); setRel({ mode, row: r }); };
             const why = unsaved ? "Save the new row first" : !isTask ? "Sections have no dependencies" : undefined;
             return (<>
-              <button role="menuitem" autoFocus disabled={unsaved} title={unsaved ? "Save the new row first" : undefined} onClick={() => { setMenu(null); router.push(`/tasks/${encodeURIComponent(r.id)}`); }}>Open Task <span className="muted small">Shift+Enter</span></button>
+              <button role="menuitem" autoFocus disabled={unsaved} title={unsaved ? "Save the new row first" : undefined} onClick={() => { setMenu(null); setPane({ id: r.id, follow: true }); box.current?.focus(); }}>Open Task Details <span className="muted small">Shift+Enter</span></button>
+              <button role="menuitem" disabled={unsaved} onClick={() => { setMenu(null); router.push(`/tasks/${encodeURIComponent(r.id)}`); }}>Open Full Page</button>
               <hr />
               <button role="menuitem" disabled={!!why} title={why} onClick={() => go("blocker")}>Add Dependency (Waiting On)…</button>
               <button role="menuitem" disabled={!!why} title={why} onClick={() => go("blocks")}>Holds Up Another Task…</button>
@@ -884,6 +907,11 @@ export function TaskGrid(p: Props) {
               title={x.tip} onMouseDown={(e) => { e.preventDefault(); choose(withPrefix(x.value)); }} onMouseEnter={() => setPick((q) => ({ ...q, hi: k, moved: true }))}>{x.label}</li>
           )) : <li className="muted">{editCol?.key === "milestone" && !allPicks?.length ? "No milestones for this module yet (Program Setup › Milestones)." : "No match. Enter keeps what you typed."}</li>}
         </ul>)}
+      {paneId && (
+        <TaskPane id={paneId} row={rows.find((x) => x.id === paneId)} stamp={saveStamp} customFields={p.customFields}
+          canEdit={(k) => { const x = rows.find((y) => y.id === paneId); return !!x && editable(x, k); }}
+          picks={(k) => { const x = rows.find((y) => y.id === paneId); return x ? picksFor(x, k) : null; }}
+          onEdit={paneEdit} onOpen={(id) => setPane({ id, follow: false })} onClose={() => { setPane(null); box.current?.focus(); }} />)}
       <div className="tg-bar tg-foot">
         <Link className="btn sm" href={`/programs/${p.code}`}>← Back to Program</Link>
         <span className="small muted" role="status">{status}</span>
@@ -895,7 +923,7 @@ export function TaskGrid(p: Props) {
       </div>
       <p className="small muted tg-help">
         Type in the blank rows at the bottom to add tasks · Owner, MS and Status are pick lists: type to filter, ↑/↓ and Enter to choose · Changes save on their own ·
-        Enter edit/next · Shift+Enter open task · Tab next cell · Shift+arrows select · Ctrl/Cmd+C/V copy and paste with Excel · Drag the corner square or Ctrl/Cmd+D to fill down ·
+        Enter edit/next · Shift+Enter task details on the right (Esc closes) · Tab next cell · Shift+arrows select · Ctrl/Cmd+C/V copy and paste with Excel · Drag the corner square or Ctrl/Cmd+D to fill down ·
         Delete clears · Click or drag over row numbers (Shift+click for more) then Delete, or Shift+Delete, to delete rows · Right-click for dependencies and links · Ctrl/Cmd+Enter new row · ⇥/⇤ or Alt+Shift+→/← indent: Section ⇄ Task ⇄ Subtask · Dates: DDMM.
       </p>
     </div>

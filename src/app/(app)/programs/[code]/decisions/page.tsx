@@ -25,11 +25,7 @@ export default async function DecisionsPage({ params, searchParams }: { params: 
 
   return (
     <>
-      <ProgramTabs program={program} may={may} on="decisions" />
-      <div className="bar-head">
-        <h1>Open Items and Decisions</h1>
-        {may.decision.edit && <ImportBox action={importOpenItems} programId={program.id} kind="decisions" label="open items and decisions" />}
-      </div>
+      <ProgramTabs program={program} may={may} on="decisions" actions={<>{may.decision.edit && <ImportBox action={importOpenItems} programId={program.id} kind="decisions" label="open items and decisions" />}</>} />
       <Flash e={sp.e} ok={sp.ok} />
       <div className="tiles">
         <Link className="tile" href="?view=open"><label>Open Items</label><b>{all.filter(isOpen).length}</b><span>waiting for an answer</span></Link>

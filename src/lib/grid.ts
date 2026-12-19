@@ -18,13 +18,14 @@ export type GridRow = {
   plannedStart: string | null; plannedEnd: string | null; actualStart: string | null; actualEnd: string | null; // ISO yyyy-mm-dd
   pct: number; status: GridStatus; gaps: string; sortOrder: number;
   frd?: string | null; frdTitle?: string | null; gapTitle?: string | null; // FRD and Gap columns (Manas 19 Dec)
+  detail?: string | null; // Description (Manas 19 Dec: a column you can show when needed; also in the task pane)
   waiting?: number; // open blockers (tasks not complete + open customer dependencies)
   linkedTo?: string[]; // other module ids this task is also shown in (TaskLink)
 } & { [k: CfKey]: string | null | undefined };
-export type ColKey = "ref" | "title" | "module" | "owner" | "milestone" | "plannedStart" | "plannedEnd" | "actualStart" | "actualEnd" | "pct" | "status" | "gaps" | "frd" | "frdTitle" | "gapTitle" | CfKey;
+export type ColKey = "ref" | "title" | "module" | "owner" | "milestone" | "plannedStart" | "plannedEnd" | "actualStart" | "actualEnd" | "pct" | "status" | "gaps" | "frd" | "frdTitle" | "gapTitle" | "detail" | CfKey;
 export type Col = { key: ColKey; label: string; width: number; edit: boolean; sectionEdit?: boolean; type?: CfType };
 /** Columns hidden until switched on in Columns (a view's own hidden list replaces this). */
-export const DEFAULT_HIDDEN: ColKey[] = ["frdTitle", "gapTitle"];
+export const DEFAULT_HIDDEN: ColKey[] = ["frdTitle", "gapTitle", "detail"];
 
 /** Grid columns for a program's custom fields, after the standard ones. */
 export const customCols = (fields: { slot: number; label: string; type: string }[]): Col[] =>
@@ -46,6 +47,7 @@ export const COLS: Col[] = [
   { key: "gaps", label: "Gap ID", width: 170, edit: true },
   { key: "frdTitle", label: "FRD Document Title", width: 220, edit: false },
   { key: "gapTitle", label: "Gap ID Title", width: 260, edit: false },
+  { key: "detail", label: "Description", width: 300, edit: true },
 ];
 export const DATE_COLS: ColKey[] = ["plannedStart", "plannedEnd", "actualStart", "actualEnd"];
 export const MAX_DEPTH = 2; // three levels: 0, 1, 2
@@ -78,7 +80,7 @@ export function cellText(r: GridRow, k: ColKey): string {
   }
 }
 
-export type Patch = Partial<Pick<GridRow, "title" | "owner" | "milestone" | "plannedStart" | "plannedEnd" | "actualStart" | "actualEnd" | "pct" | "status" | "frd" | "gaps" | "frdTitle" | "gapTitle">> & { [k: CfKey]: string | null | undefined };
+export type Patch = Partial<Pick<GridRow, "title" | "owner" | "milestone" | "plannedStart" | "plannedEnd" | "actualStart" | "actualEnd" | "pct" | "status" | "frd" | "gaps" | "frdTitle" | "gapTitle" | "detail">> & { [k: CfKey]: string | null | undefined };
 
 /** Checks one custom field value (client and server). Returns the stored text, or an error. */
 export function parseCustom(type: string | undefined, text: string, today = new Date()): { value: string | null } | { error: string } {
@@ -102,6 +104,7 @@ export function parseCell(k: ColKey, text: string, today = new Date(), cfType?: 
   if (isCf(k)) { const r = parseCustom(cfType, text, today); return "error" in r ? r : { patch: { [k]: r.value } as Patch }; }
   switch (k) {
     case "title": return t ? { patch: { title: t.slice(0, 500) } } : { error: "Task name cannot be empty." };
+    case "detail": return { patch: { detail: t ? t.slice(0, 20000) : null } };
     case "owner": return { patch: { owner: t || null } };
     case "milestone": return { patch: { milestone: t ? t.toUpperCase() : null } };
     case "plannedStart": case "plannedEnd": case "actualStart": case "actualEnd": {

@@ -7,7 +7,7 @@
 html, body { margin: 0; }
 body { font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: var(--text); background: var(--bg); }
 a { color: var(--link); text-decoration: none; } a:hover { text-decoration: underline; }
-h1 { font-size: 22px; font-weight: 600; margin: 4px 0 8px; display: flex; gap: 10px; align-items: center; }
+h1 { font-size: 19px; font-weight: 600; margin: 2px 0 6px; display: flex; gap: 10px; align-items: center; }
 .muted { color: var(--muted); } .small { font-size: 12px; }
 .btn { font: inherit; border: 1px solid var(--border); background: var(--surface); border-radius: 3px; padding: 6px 12px; cursor: pointer; color: var(--text); }
 .btn.primary { background: var(--link); border-color: var(--link); color: #fff; font-weight: 600; }
@@ -937,7 +937,15 @@ td.nowrap { white-space: nowrap; }
 .req-frdpane.full .req-quickgap { border-top: 0; padding-top: 0; max-height: calc(100vh - 150px); overflow: auto; }
 .req-pane.full:not(.req-frdpane) > * { max-width: 1100px; }
 body.no-scroll { overflow: hidden; }
-@media (max-width: 1280px) { .req-lib.with-pane { grid-template-columns: 200px minmax(0, 1fr); } .req-lib.with-pane > .req-pane { grid-column: 1 / -1; position: static; max-height: none; } }
+.req-list { overflow-x: auto; }
+/* Up to 1280px wide (e.g. 1024 laptops): the pane slides over the page from the right instead of taking a column,
+   the tree narrows and the list drops Module, Owner and Due so nothing runs off the edge. */
+@media (max-width: 1280px) {
+  .req-lib, .req-lib.with-pane { grid-template-columns: 180px minmax(0, 1fr); }
+  .req-lib.with-pane > .req-pane:not(.full) { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 92vw); max-height: none; z-index: 50; border-radius: 0; box-shadow: -8px 0 24px rgba(9,30,66,.18); }
+  .req-gaps .opt { display: none; }
+  .req-tree h6 { margin-left: 2px; } .req-tree-row .btn { padding: 2px 6px; }
+}
 @media (max-width: 900px) { .req-lib, .req-lib.with-pane { grid-template-columns: 1fr; } .req-steps { grid-template-columns: 1fr; } }
 @media (max-width: 760px) { .req-form.two { grid-template-columns: 1fr; } }
 /* Plan Grid: blank rows to type into, footer bar (Manas 19 Dec) */
@@ -1021,3 +1029,60 @@ table.sortable { font-size: 12px; }
 .req-cover dt { padding: 4px 8px; font-size: 11.5px; } .req-cover dd { padding: 4px 8px; }
 .req-cover dd.span3 { grid-column: span 3; }
 .req-frdpane.full .req-cover { max-width: 900px; }
+
+/* Task details pane in the Plan Grid (Manas 19 Dec, like Asana): slides in from the right over the grid. */
+.tp { position: fixed; top: 56px; right: 0; bottom: 28px; width: min(500px, 94vw); z-index: 70; display: flex; flex-direction: column;
+  background: var(--surface); border-left: 1px solid var(--border); box-shadow: -8px 0 24px rgba(9,30,66,.16); animation: tp-in .18s ease-out; }
+@keyframes tp-in { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+.tp-bar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--bg); }
+.tp-bar .btn.tp-done { background: #e3fcef; border-color: #57d9a3; color: #216e4e; }
+.tp-body { flex: 1; overflow: auto; padding: 10px 16px 24px; }
+.tp-parent { margin: 0 0 4px; }
+.tp-title { width: 100%; font: inherit; font-size: 19px; font-weight: 600; border: 1px solid transparent; border-radius: 3px; padding: 4px 6px; margin: 0 0 6px; background: transparent; color: var(--text); }
+input.tp-title:hover, input.tp-title:focus { border-color: var(--border); background: var(--surface); }
+.tp-wait { margin: 0 0 6px; }
+.tp-fields { display: grid; grid-template-columns: 96px 1fr; gap: 4px 10px; align-items: center; margin: 4px 0 10px; font-size: 13px; }
+.tp-fields dt { color: var(--muted); }
+.tp-fields dd { margin: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.tp-fields input, .tp-fields select { font: inherit; border: 1px solid transparent; border-radius: 3px; padding: 3px 6px; background: transparent; color: var(--text); min-width: 0; flex: 1; }
+.tp-fields input:hover, .tp-fields input:focus, .tp-fields select:hover, .tp-fields select:focus { border-color: var(--border); background: var(--surface); }
+.tp-fields input.tp-narrow { flex: 0 0 96px; width: 96px; }
+.tp-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; flex: 1; }
+.tp-chip { display: inline-flex; align-items: center; gap: 2px; padding: 1px 4px 1px 7px; border-radius: 10px; background: var(--row); font-size: 12px; }
+.tp-chip button { border: 0; background: none; cursor: pointer; color: var(--muted); padding: 0 3px; font-size: 13px; }
+.tp-sec { margin: 12px 0 0; }
+.tp-sec h6, .tp-more summary { margin: 0 0 4px; font-size: 11px; text-transform: uppercase; color: var(--muted); letter-spacing: .04em; display: flex; gap: 8px; align-items: center; }
+.tp-more summary { cursor: pointer; display: list-item; }
+.tp-desc { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 3px; background: var(--surface); color: var(--text); resize: vertical; }
+.tp-desc-ro { white-space: pre-wrap; margin: 0; }
+.tp-files { border: 1px dashed transparent; border-radius: 4px; }
+.tp-files.over { border-color: var(--link); background: var(--sel); }
+.tp-attach { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+.tp-attach select { font: inherit; font-size: 12px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 3px; background: var(--surface); color: var(--text); }
+.tp .widget.rel { margin: 12px 0 0; padding: 0; border: 0; box-shadow: none; background: none; }
+.tp .rel header { font-size: 11px; text-transform: uppercase; color: var(--muted); letter-spacing: .04em; }
+html[data-theme="paper"] .tp { background: var(--surface); border-left: 1px solid var(--text2); }
+html[data-theme="paper"] .tp-bar { background: var(--bg); }
+
+/* Slim program header (Manas 19 Dec): code + section tabs + hint + actions on one line */
+.phead { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--border); margin: 0 0 8px; min-height: 34px; flex-wrap: wrap; }
+.phead-prog { font-weight: 600; font-size: 13px; color: var(--text); padding: 2px 8px; border: 1px solid var(--border); border-radius: 3px; background: var(--surface); }
+.phead-prog::after { content: " ›"; color: var(--muted); font-weight: 400; }
+.phead .ptabs { margin: 0; border-bottom: 0; gap: 14px; font-size: 13px; flex-wrap: wrap; }
+.phead .ptabs a { padding: 7px 0; }
+.phead-hint { color: var(--muted); cursor: help; font-size: 13px; }
+.phead-actions { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+.phead-actions .importbox[open] { position: relative; }
+.phead-actions .btn, .phead-actions summary.btn { padding: 3px 10px; font-size: 13px; }
+.phead-actions .filters input { padding: 3px 8px; font-size: 13px; }
+.phead-note { margin: -2px 0 6px; }
+.phead ~ .crumbs { margin-top: 0; }
+
+/* Slim page heads: breadcrumb, title, details and actions on one line */
+.slim-head { margin-bottom: 4px; }
+.slim-head h1 { flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.slim-crumb { font-size: 12px; font-weight: 400; }
+.slim-head h1 small { font-size: 12px; font-weight: 400; }
+.page-head + .ptabs, .slim-head + .notice + .ptabs { margin-top: 0; }
+.crumbs + h1, .crumbs + .page-head h1, .crumbs + .bar-head h1 { margin-top: 0; }
+.page-head .actions .btn, .slim-head .btn { padding: 4px 11px; }

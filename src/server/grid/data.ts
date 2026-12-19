@@ -21,6 +21,7 @@ export async function gridData(programId: string) {
     pct: t.pctComplete, status: t.status, gaps: t.gaps.map((g) => g.gap.gapCode).join(", "), sortOrder: t.sortOrder,
     // FRD: the one picked on the task, else the FRD of its first Gap
     frd: t.frd ? frdCode(t.frd) : t.gaps[0] ? frdCode(t.gaps[0].gap.frd) : null,
+    detail: t.detail ?? null,
     frdTitle: (t.frd ?? t.gaps[0]?.gap.frd)?.title ?? null, gapTitle: t.gaps.map((g) => g.gap.title).join("; ") || null,
     waiting: t.waitsOn.filter((w) => w.blocker.status !== "COMPLETE").length + t.depLinks.filter((x) => x.dependency.status !== "CLOSED").length + t.dependencies.filter((x) => x.status !== "CLOSED").length,
     linkedTo: t.links.length ? t.links.map((l) => l.placeId) : undefined,

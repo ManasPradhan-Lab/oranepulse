@@ -7,17 +7,23 @@ import { deliveryRights, type DeliveryRights } from "@/server/delivery/rights";
 
 const ORDER: Section[] = ["requirements", "dependencies", "risks", "decisions", "deliverables", "scope", "documents", "settings"];
 
-export function ProgramTabs({ program, may, on }: { program: Pick<Program, "code" | "number" | "name">; may: DeliveryRights; on: Section }) {
+/**
+ * The slim program header (Manas 19 Dec, "make it slim across"): program code, the section tabs (the active tab is the
+ * page title), an optional info hint and the page's actions, all on one line.
+ */
+export function ProgramTabs({ program, may, on, actions, hint }: { program: Pick<Program, "code" | "number" | "name">; may: DeliveryRights; on: Section; actions?: React.ReactNode; hint?: string }) {
   return (
-    <>
-      <div className="crumbs"><Link href="/programs">Programs</Link> › <Link href={`/programs/${program.code}`}>{program.code}</Link> › {SECTION_LABEL[on]}</div>
-      <nav className="tabs ptabs">
-        <Link href={`/programs/${program.code}`}>Overview</Link>
+    <div className="phead">
+      <h1 className="sr-only">{SECTION_LABEL[on]} · {program.code}</h1>
+      <Link className="phead-prog" href={`/programs/${program.code}`} title={`${program.number} · ${program.name}: overview`}>{program.code}</Link>
+      <nav className="tabs ptabs" aria-label={`${program.code} sections`}>
         {ORDER.filter((s) => sectionVisible(may, s)).map((s) => (
-          <Link key={s} href={`/programs/${program.code}/${s}`} className={s === on ? "on" : ""}>{SECTION_LABEL[s]}</Link>
+          <Link key={s} href={`/programs/${program.code}/${s}`} className={s === on ? "on" : ""} aria-current={s === on ? "page" : undefined}>{SECTION_LABEL[s]}</Link>
         ))}
       </nav>
-    </>
+      {hint && <span className="phead-hint" title={hint} aria-label={hint}>ⓘ</span>}
+      {actions && <span className="phead-actions">{actions}</span>}
+    </div>
   );
 }
 

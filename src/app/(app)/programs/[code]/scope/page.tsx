@@ -39,11 +39,7 @@ export default async function ScopePage({ params, searchParams }: { params: Prom
 
   return (
     <>
-      <ProgramTabs program={program} may={may} on="scope" />
-      <div className="bar-head">
-        <h1>Scope</h1>
-        {may.scope.edit && <ImportBox action={importScope} programId={program.id} kind="scope" label="scope items" />}
-      </div>
+      <ProgramTabs program={program} may={may} on="scope" actions={<>{may.scope.edit && <ImportBox action={importScope} programId={program.id} kind="scope" label="scope items" />}</>} />
       <Flash e={sp.e} ok={sp.ok} />
       <div className="tiles">
         <Link className="tile" href="?source=CONTRACT"><label>Contract Scope</label><b>{all.filter((s) => s.source === "CONTRACT").length}</b><span>lines</span></Link>

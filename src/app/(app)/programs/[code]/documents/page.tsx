@@ -118,11 +118,7 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
 
   return (
     <>
-      <ProgramTabs program={program} may={may} on="documents" />
-      <div className="bar-head">
-        <h1>Documents</h1>
-        <form className="filters"><input name="q" data-screen-search defaultValue={q} placeholder="Search title, ref or #tag" aria-label="Search documents" /><button className="btn">Search</button></form>
-      </div>
+      <ProgramTabs program={program} may={may} on="documents" actions={<><form className="filters"><input name="q" data-screen-search defaultValue={q} placeholder="Search title, ref or #tag" aria-label="Search documents" /><button className="btn">Search</button></form></>} />
       <Flash e={sp.e} ok={sp.ok} />
       <div className="split xp-split dl-split">
         <section className="widget tree dl-tree">

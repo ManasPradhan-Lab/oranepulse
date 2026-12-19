@@ -150,23 +150,25 @@ export default async function RequirementsPage({ params, searchParams }: { param
 
   return (
     <>
-      <ProgramTabs program={program} may={may} on="requirements" />
-      <div className="bar-head">
-        <h1>Requirements</h1>
-        {may.req.edit && (
-          <details className="importbox" open={!!sp.mod || undefined}>
-            <summary className="btn">+ New FRD</summary>
-            <div className="req-pop wide"><FrdForm programId={program.id} programName={program.name} modules={modules} moduleId={sp.mod} docs={freeDocs} approve={may.req.approve} /></div>
-          </details>
-        )}
-        {may.req.edit && frds.length > 0 && (
-          <details className="importbox">
-            <summary className="btn primary">+ New Gap</summary>
-            <div className="req-pop wide"><NewGapForm frds={frds} frdId={frd?.id} milestones={milestones} ret={here} /></div>
-          </details>
-        )}
-        {may.req.edit && <ImportBox action={importGaps} programId={program.id} kind="gaps" label="the customer's Gap register (one row per Gap ID; FRDs are created per module when missing)" button="Import Gaps" />}
-      </div>
+      <ProgramTabs
+        program={program} may={may} on="requirements"
+        hint="Each FRD lists Gap IDs. Each Gap gets Solution IDs, and each Solution is split into tasks in the plan."
+        actions={<>
+          {may.req.edit && (
+            <details className="importbox" open={!!sp.mod || undefined}>
+              <summary className="btn">+ New FRD</summary>
+              <div className="req-pop wide"><FrdForm programId={program.id} programName={program.name} modules={modules} moduleId={sp.mod} docs={freeDocs} approve={may.req.approve} /></div>
+            </details>
+          )}
+          {may.req.edit && frds.length > 0 && (
+            <details className="importbox">
+              <summary className="btn primary">+ New Gap</summary>
+              <div className="req-pop wide"><NewGapForm frds={frds} frdId={frd?.id} milestones={milestones} ret={here} /></div>
+            </details>
+          )}
+          {may.req.edit && <ImportBox action={importGaps} programId={program.id} kind="gaps" label="the customer's Gap register (one row per Gap ID; FRDs are created per module when missing)" button="Import Gaps" />}
+        </>}
+      />
       <Flash e={sp.e} ok={sp.ok} />
 
       {allGaps.length === 0 && !grid && (
@@ -257,7 +259,7 @@ export default async function RequirementsPage({ params, searchParams }: { param
           </div>
           {gaps.length > 0 ? (
             <table className="req-gaps">
-              <thead><tr><th>Gap ID</th><th>Requirement</th>{!frd && <th>Module</th>}<th>Stage</th><th>Solution IDs</th><th>Tasks</th>{!paneOpen && <><th>Owner</th><th>Due</th></>}</tr></thead>
+              <thead><tr><th>Gap ID</th><th>Requirement</th>{!frd && <th className="opt">Module</th>}<th>Stage</th><th>Solution IDs</th><th>Tasks</th>{!paneOpen && <><th className="opt">Owner</th><th className="opt">Due</th></>}</tr></thead>
               <tbody>
                 {gaps.map((g) => {
                   const leaf = g.tasks.map((t) => t.task).filter((t) => t.kind === "TASK");
@@ -267,11 +269,11 @@ export default async function RequirementsPage({ params, searchParams }: { param
                     <tr key={g.id} className={`click${gapSel?.id === g.id ? " sel" : ""}`}>
                       <td className="nowrap"><Link href={href}><b>{g.gapCode}</b></Link></td>
                       <td><Link href={href} className="rowlink">{g.title.length > 90 ? g.title.slice(0, 90) + "…" : g.title}</Link></td>
-                      {!frd && <td>{g.frd.module.code}</td>}
+                      {!frd && <td className="opt">{g.frd.module.code}</td>}
                       <td><span className={stageLoz(g.stage)}>{stageLabel(g.stage)}</span></td>
                       <td className="small">{g.solutions.length ? g.solutions.map((s) => s.code).join(", ") : <span className="muted">–</span>}</td>
                       <td className="nowrap" data-sort={p}>{g.tasks.length ? <><span className="req-bar"><i style={{ width: `${Math.round(p * 100)}%` }} /></span> {g.tasks.length}</> : <span className="muted">–</span>}</td>
-                      {!paneOpen && <><td>{g.owner ?? "–"}</td><td className="nowrap">{formatDate(g.due) || "–"}</td></>}
+                      {!paneOpen && <><td className="opt">{g.owner ?? "–"}</td><td className="nowrap opt">{formatDate(g.due) || "–"}</td></>}
                     </tr>
                   );
                 })}
