@@ -26,7 +26,7 @@ type Props = {
   views: View[]; defaultViewId: string | null; initial: ViewConfig; userName: string; userId: string;
   canStructure: boolean; canEditAll: boolean; canPublish: boolean; canImport?: boolean; asOf: string; autoDefault: boolean;
   customFields: { slot: number; label: string; type: string }[];
-  frds?: { id: string; code: string; title: string; moduleId: string }[];
+  frds?: { id: string; code: string; title: string; moduleId: string; tip?: string }[];
   gaps?: { id: string; code: string; title: string; detail: string | null; frd: string }[];
 };
 type Pos = { r: number; c: number };
@@ -186,7 +186,7 @@ export function TaskGrid(p: Props) {
       case "status": return Object.values(STATUS_LABEL).map((l) => ({ value: l, label: l }));
       case "milestone": return milestonesFor(p.milestones, r).map((m) => ({ value: m.code, label: `${m.code} · ${m.name}` }));
       case "module": return [...moduleOf.values()].map((m) => ({ value: m.code, label: `${m.code} · ${m.name}` }));
-      case "frd": return [...(p.frds ?? [])].sort((a, b) => Number(b.moduleId === r.moduleId) - Number(a.moduleId === r.moduleId)).map((f) => ({ value: f.code, label: `${f.code} · ${f.title}`, tip: f.title }));
+      case "frd": return [...(p.frds ?? [])].sort((a, b) => Number(b.moduleId === r.moduleId) - Number(a.moduleId === r.moduleId)).map((f) => ({ value: f.code, label: `${f.code} · ${f.title}`, tip: f.tip ?? f.title }));
       case "gaps": return (p.gaps ?? []).filter((g) => !r.frd || g.frd === r.frd).map((g) => ({ value: g.code, label: `${g.code} · ${g.title}`, tip: g.detail || g.title }));
       default: return null;
     }

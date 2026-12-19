@@ -861,6 +861,93 @@ html[data-theme="paper"] .xp-tile { text-decoration: none; } html[data-theme="pa
 
 /* Manas (19 Dec): people with no email address show in red (noEmailCls in src/lib/people.ts). */
 .no-email, .no-email a, a.no-email, .no-email b { color: var(--r); }
+
+/* ==== Requirements library (19 Dec): tree | list | preview pane (pops out to full screen) ==== */
+.importbox[open] > .req-pop { position: absolute; right: 0; z-index: 30; background: var(--surface); border: 1px solid var(--border); border-radius: 3px; padding: 14px; width: 360px; max-width: 90vw; box-shadow: 0 4px 12px rgba(9,30,66,.15); }
+.importbox[open] > .req-pop.wide { width: 560px; }
+.importbox[open] > form.req-pop-form { position: absolute; right: 0; z-index: 30; background: var(--surface); border: 1px solid var(--border); border-radius: 3px; padding: 14px; width: 440px; max-width: 90vw; box-shadow: 0 4px 12px rgba(9,30,66,.15); }
+.req-form { display: grid; grid-template-columns: 1fr; gap: 10px; text-align: left; }
+.req-form.two { grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.req-form .wide { grid-column: 1 / -1; }
+.req-form .fld { align-items: stretch; }
+.req-form .fld input, .req-form .fld select, .req-form .fld textarea { width: 100%; box-sizing: border-box; }
+.req-start { margin-bottom: 10px; }
+.req-steps { list-style: none; counter-reset: rs; padding: 0; margin: 6px 0 2px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.req-steps > li { counter-increment: rs; position: relative; padding: 10px 12px 10px 46px; border: 1px solid var(--border); border-radius: 3px; display: flex; flex-direction: column; gap: 4px; }
+.req-steps > li::before { content: counter(rs); position: absolute; left: 12px; top: 10px; width: 24px; height: 24px; border-radius: 50%; background: var(--row); color: var(--text2); font-weight: 700; display: grid; place-items: center; font-size: 12px; }
+.req-steps > li.now { border-color: var(--link); } .req-steps > li.now::before { background: var(--link); color: #fff; }
+.req-steps > li.done::before { content: "✓"; background: #e3fcef; color: #216e4e; }
+.req-lib { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 12px; align-items: start; }
+.req-lib.with-pane { grid-template-columns: 210px minmax(0, 1fr) minmax(380px, 36%); }
+.req-lib > .widget { margin: 0; min-width: 0; }
+.req-tree { padding: 8px; font-size: 13px; }
+.req-tree h6 { margin: 12px 6px 4px; font-size: 10.5px; text-transform: uppercase; color: var(--muted); letter-spacing: .04em; }
+.req-tree a { display: grid; grid-template-columns: 1fr auto; gap: 0 6px; padding: 6px 8px; border-radius: 3px; color: var(--text); border-left: 3px solid transparent; }
+.req-tree a:hover { background: var(--sel); text-decoration: none; } .req-tree a.on { background: var(--sel); border-left-color: var(--link); }
+.req-tree-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .req-tree-t small { color: var(--text2); }
+.req-tree .n { color: var(--muted); font-size: 12px; }
+.req-tree-s { grid-column: 1 / -1; color: var(--muted); font-size: 11px; margin-top: 2px; } .req-tree-s .loz { font-size: 9.5px; }
+.req-tree-row { display: flex; align-items: center; gap: 6px; padding: 3px 8px; } .req-tree-row span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text2); }
+.req-list { padding-top: 10px; }
+.req-list-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: space-between; }
+.req-list-head > b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%; }
+.req-search { display: flex; gap: 8px; align-items: center; } .req-search input { font: inherit; border: 1px solid var(--border); border-radius: 3px; padding: 5px 8px; width: 280px; max-width: 100%; }
+.req-stages { margin: 8px 0; } .req-stages .chip.zero { opacity: .55; }
+.req-gaps td { vertical-align: top; } .req-gaps tr.click:hover td { background: var(--sel); cursor: pointer; }
+.req-gaps tr.sel td { background: var(--sel); box-shadow: inset 0 1px 0 var(--link), inset 0 -1px 0 var(--link); }
+.req-gaps a.rowlink { color: inherit; }
+td.nowrap { white-space: nowrap; }
+.req-list-foot { border-top: 1px solid var(--row); padding-top: 6px; margin-top: 6px; }
+.req-bar { display: inline-block; width: 36px; height: 6px; border-radius: 3px; background: var(--row); vertical-align: middle; overflow: hidden; }
+.req-bar i { display: block; height: 100%; background: var(--g); }
+.req-empty { padding: 18px 4px; }
+.req-pane { position: sticky; top: 8px; max-height: calc(100vh - 110px); overflow: auto; padding-top: 10px; }
+.req-pane .popout-btn { float: right; margin-left: 6px; }
+.req-pane-head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+.req-pane-head h2 { margin: 0 0 4px; font-size: 17px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.req-pane-actions { margin: 10px 0; }
+.req-pane h3 { font-size: 13px; margin: 0 0 6px; }
+.req-frd-body { display: flex; flex-direction: column; gap: 14px; }
+.req-pdf { width: 100%; height: 460px; border: 1px solid var(--border); border-radius: 3px; background: #fafbfc; }
+.req-nodoc { border: 1px dashed var(--border); border-radius: 3px; padding: 24px; text-align: center; display: flex; flex-direction: column; gap: 4px; }
+.req-quickgap { border-top: 1px solid var(--row); padding-top: 10px; }
+.req-mini { list-style: none; padding: 0; margin: 0; font-size: 12px; max-height: 220px; overflow: auto; } .req-mini li { padding: 3px 0; border-bottom: 1px solid var(--row); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.req-chain { display: flex; align-items: stretch; gap: 4px; margin: 12px 0; flex-wrap: wrap; }
+.req-chain > a, .req-chain > span { border: 1px solid var(--border); border-radius: 3px; padding: 4px 10px; font-weight: 600; font-size: 13px; color: var(--text); background: var(--surface); }
+.req-chain small { display: block; font-weight: 400; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.req-chain > .on { border-color: var(--link); background: var(--sel); }
+.req-chain i { font-style: normal; color: var(--muted); align-self: center; }
+.req-sec { border-top: 1px solid var(--row); padding-top: 10px; margin-top: 10px; }
+.req-sec .stepper span { font-size: 10px; }
+.req-sol { border: 1px solid var(--border); border-left: 3px solid var(--link); border-radius: 3px; padding: 8px 10px; margin-bottom: 8px; }
+.req-sol.none { border-left-color: var(--n); }
+.req-sol-head { display: flex; align-items: center; gap: 8px; } .req-sol-t { flex: 1; color: var(--text2); }
+.req-sol-doc { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0; } .req-sol-doc select { max-width: 220px; font-size: 12px; }
+.req-tasks { margin-top: 6px; font-size: 12.5px; } .req-tasks td { padding: 4px 6px; }
+.req-task-act { display: flex; gap: 4px; justify-content: flex-end; }
+.req-adds { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.req-add { border: 1px solid var(--border); border-radius: 3px; padding: 6px 10px; }
+.req-add > summary { color: var(--link); font-weight: 600; cursor: pointer; }
+.req-add[open] > summary { margin-bottom: 8px; }
+.req-add .picker { min-width: 0 !important; }
+/* Full screen: the pane covers the page; the FRD pane puts the PDF and the Gap form side by side. */
+.req-pane.full { position: fixed; inset: 0; z-index: 60; max-height: none; border-radius: 0; padding: 14px 20px; overflow: auto; }
+.req-frdpane.full .req-frd-body { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(340px, 1fr); align-items: start; }
+.req-frdpane.full .req-pdf { height: calc(100vh - 150px); }
+.req-frdpane.full .req-quickgap { border-top: 0; padding-top: 0; max-height: calc(100vh - 150px); overflow: auto; }
+.req-pane.full:not(.req-frdpane) > * { max-width: 1100px; }
+body.no-scroll { overflow: hidden; }
+.req-list { overflow-x: auto; }
+/* Up to 1280px wide (e.g. 1024 laptops): the pane slides over the page from the right instead of taking a column,
+   the tree narrows and the list drops Module, Owner and Due so nothing runs off the edge. */
+@media (max-width: 1280px) {
+  .req-lib, .req-lib.with-pane { grid-template-columns: 180px minmax(0, 1fr); }
+  .req-lib.with-pane > .req-pane:not(.full) { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 92vw); max-height: none; z-index: 50; border-radius: 0; box-shadow: -8px 0 24px rgba(9,30,66,.18); }
+  .req-gaps .opt { display: none; }
+  .req-tree h6 { margin-left: 2px; } .req-tree-row .btn { padding: 2px 6px; }
+}
+@media (max-width: 900px) { .req-lib, .req-lib.with-pane { grid-template-columns: 1fr; } .req-steps { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .req-form.two { grid-template-columns: 1fr; } }
 /* Plan Grid: blank rows to type into, footer bar (Manas 19 Dec) */
 .tg-row.blank .tg-num { color: var(--border); }
 .tg-foot { padding-top: 2px; }
@@ -915,6 +1002,33 @@ html[data-theme="paper"] .tg-row.sec .tg-cell { color: var(--text); }
 .sg-table th, .tg-box .tg-th { font-size: 11.5px; }
 table.sortable { font-size: 12px; }
 .sg-combo { font-size: 12.5px; }
+.req-cover { display: grid; grid-template-columns: max-content 1fr max-content 1fr; font-size: 12.5px !important; margin: 8px 0 12px; border: 1px solid var(--border); border-radius: 3px; font-size: 13px; }
+.req-cover dt { background: var(--row); color: var(--text2); font-weight: 600; padding: 5px 10px; border-bottom: 1px solid var(--surface); }
+.req-cover dd { margin: 0; padding: 5px 10px; border-bottom: 1px solid var(--row); min-width: 0; overflow-wrap: anywhere; }
+.req-cover dt:last-of-type, .req-cover dd:last-of-type { border-bottom: 0; }
+.req-attach { margin-bottom: 12px; }
+.req-att { display: flex; align-items: center; gap: 6px; padding: 5px 0; border-bottom: 1px solid var(--row); font-size: 13px; }
+.req-att > a:first-child { font-weight: 600; white-space: nowrap; }
+.req-att-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.req-att form { display: inline; }
+/* View switch (List | Grid Entry) and the Gap entry grid */
+.req-list-head .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 3px; overflow: hidden; margin-right: auto; }
+.req-list-head .seg a { padding: 4px 12px; font-size: 13px; color: var(--text2); } .req-list-head .seg a + a { border-left: 1px solid var(--border); }
+.req-list-head .seg a.on { background: var(--link); color: #fff; font-weight: 600; } .req-list-head .seg a:hover { text-decoration: none; }
+.gg-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
+.gg-actions { display: inline-flex; align-items: center; gap: 8px; }
+.gg-scroll { overflow: auto; max-height: calc(100vh - 290px); border: 1px solid var(--border); border-radius: 3px; }
+.gg-table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.gg-table th { position: sticky; top: 0; z-index: 1; background: var(--row); text-align: left; font-size: 12px; padding: 5px 6px; border: 1px solid var(--border); white-space: nowrap; }
+.gg-table td { padding: 0; border: 1px solid var(--border); }
+.gg-table td input { width: 100%; box-sizing: border-box; border: 0; padding: 5px 6px; font: inherit; background: transparent; }
+.gg-table td input:focus { outline: 2px solid var(--link); outline-offset: -2px; background: var(--surface); }
+.gg-table .gg-n { width: 34px; text-align: right; color: var(--muted); font-size: 11px; padding: 0 6px; background: var(--row); }
+.gg-table tr.old td:not(.gg-n) { background: #fafbfc; }
+.gg .flash ul { margin: 4px 0 0 18px; padding: 0; }
+.req-cover dt { padding: 4px 8px; font-size: 11.5px; } .req-cover dd { padding: 4px 8px; }
+.req-cover dd.span3 { grid-column: span 3; }
+.req-frdpane.full .req-cover { max-width: 900px; }
 
 /* Task details pane in the Plan Grid (Manas 19 Dec, like Asana): slides in from the right over the grid. */
 .tp { position: fixed; top: 56px; right: 0; bottom: 28px; width: min(500px, 94vw); z-index: 70; display: flex; flex-direction: column;
@@ -972,6 +1086,10 @@ html[data-theme="paper"] .tp-bar { background: var(--bg); }
 .page-head + .ptabs, .slim-head + .notice + .ptabs { margin-top: 0; }
 .crumbs + h1, .crumbs + .page-head h1, .crumbs + .bar-head h1 { margin-top: 0; }
 .page-head .actions .btn, .slim-head .btn { padding: 4px 11px; }
+.gg-all { display: inline-flex; gap: 4px; align-items: center; color: var(--text2); }
+.gg-table td.gg-more { padding: 1px 4px; white-space: nowrap; } .gg-more .btn.has { color: var(--link); border-color: var(--link); }
+.gg-dlg { border: 1px solid var(--border); border-radius: 4px; padding: 16px; width: min(680px, 92vw); box-shadow: 0 8px 32px rgba(9,30,66,.25); }
+.gg-dlg::backdrop { background: rgba(9,30,66,.35); }
 .tp-subs li input[type=checkbox] { margin: 0 2px 0 0; }
 .tp-addsub { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; padding: 5px 8px; margin-top: 6px; border: 1px dashed var(--border); border-radius: 3px; background: transparent; color: var(--text); }
 .tp-addsub:focus { border-style: solid; background: var(--surface); }

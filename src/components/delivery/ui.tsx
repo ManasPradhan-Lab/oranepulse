@@ -44,10 +44,10 @@ export function Flash({ e, ok }: { e?: string; ok?: string }) {
 }
 
 /** Import (xlsx/csv) with its Download Template link. `action` is a server action taking programId + file. */
-export function ImportBox({ action, programId, kind, label }: { action: (f: FormData) => Promise<void>; programId: string; kind: string; label: string }) {
+export function ImportBox({ action, programId, kind, label, button = "Import" }: { action: (f: FormData) => Promise<void>; programId: string; kind: string; label: string; button?: string }) {
   return (
     <details className="importbox">
-      <summary className="btn">Import</summary>
+      <summary className="btn">{button}</summary>
       <form action={action} className="stack">
         <input type="hidden" name="programId" value={programId} />
         <p className="small muted">Upload {label} as .xlsx or .csv. Rows with an existing ID are updated, new IDs are added.</p>

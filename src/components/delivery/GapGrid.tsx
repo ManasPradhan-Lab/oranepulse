@@ -1,0 +1,167 @@
+"use client";
+// Gap entry grid (Manas 19 Dec): one row per Gap, typed across like Excel. Tab/Enter/arrows move, a block copied from
+// Excel pastes into the cells from the one clicked (a header row is skipped). Nothing is saved until Save.
+import { useMemo, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { parseTsv } from "@/lib/setupColumns";
+import { saveGapGrid, type GapGridRow } from "@/server/delivery/gapGrid";
+
+type Col = { k: keyof GapGridRow; label: string; w: number; list?: string; long?: boolean };
+// Order follows Manas's Gap register (19 Dec) so a block pasted from it lines up: Source Document, Gap ID, Area, AS-IS,
+// TO-BE, Resolution, Priority, Status; then the Pulse fields. FRD (All Gaps only) is last.
+const COLS: Col[] = [
+  { k: "sourceDoc", label: "Source Document", w: 140 },
+  { k: "gapCode", label: "Gap ID *", w: 110 },
+  { k: "area", label: "Area", w: 120 },
+  { k: "asIs", label: "AS-IS", w: 220, long: true },
+  { k: "toBe", label: "TO-BE", w: 220, long: true },
+  { k: "resolution", label: "Resolution", w: 180, long: true },
+  { k: "priority", label: "Priority", w: 80, list: "gg-prio" },
+  { k: "status", label: "Status", w: 100, list: "gg-status" },
+  { k: "title", label: "Requirement", w: 220 },
+  { k: "owner", label: "Owner", w: 130, list: "gg-owner" },
+  { k: "gapType", label: "Gap Type", w: 120, list: "gg-type", long: true },
+  { k: "milestone", label: "Milestone", w: 90, list: "gg-ms" },
+  { k: "due", label: "Due", w: 90 },
+  { k: "detail", label: "Detail", w: 200, long: true },
+  { k: "frd", label: "FRD", w: 120, list: "gg-frd" },
+];
+const HEAD = /^(frd|gap ?id|requirement|source ?doc)/i;
+const blanks = (n: number): GapGridRow[] => Array.from({ length: n }, () => ({}));
+
+export function GapGrid({ programId, frdId, frdRef, rows: initial, frds, milestones, owners, types }: {
+  programId: string; frdId?: string; frdRef?: string; rows: GapGridRow[];
+  frds: string[]; milestones: string[]; owners: string[]; types: string[];
+}) {
+  // Manas 19 Dec: the grid keeps the key fields; the long ones (AS-IS, TO-BE, Resolution, Gap Type, Detail) open in a
+  // per-row dialog. "All register columns" shows every column in the register's order, for pasting a whole block.
+  const [all, setAll] = useState(false);
+  const [open, setOpen] = useState<number | null>(null);
+  const dlg = useRef<HTMLDialogElement>(null);
+  const cols = useMemo(() => COLS.filter((c) => (!frdId || c.k !== "frd") && (all || !c.long)), [frdId, all]);
+  const longCols = COLS.filter((c) => c.long);
+  const openRow = (i: number) => { setOpen(i); dlg.current?.showModal(); };
+  const [rows, setRows] = useState<GapGridRow[]>(() => [...initial, ...blanks(Math.max(5, 15 - initial.length))]);
+  const [dirty, setDirty] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string; errors: string[] } | null>(null);
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  const box = useRef<HTMLDivElement>(null);
+
+  const focus = (r: number, c: number) => {
+    const el = box.current?.querySelector<HTMLInputElement>(`input[data-r="${r}"][data-c="${c}"]`);
+    if (el) { el.focus(); el.select(); }
+  };
+  const set = (i: number, k: keyof GapGridRow, v: string) => {
+    setRows((rs) => {
+      const out = rs.map((r, j) => (j === i ? { ...r, [k]: v } : r));
+      return i >= out.length - 2 ? [...out, ...blanks(5)] : out; // always room below
+    });
+    setDirty(true);
+  };
+  function onPaste(e: React.ClipboardEvent<HTMLInputElement>, r: number, c: number) {
+    const text = e.clipboardData.getData("text/plain");
+    if (!text.includes("\t") && !text.includes("\n")) return;
+    e.preventDefault();
+    let m = parseTsv(text).filter((row) => row.some((x) => x.trim()));
+    if (m.length && HEAD.test(m[0][0]?.trim() ?? "")) m = m.slice(1);
+    setRows((rs) => {
+      const out = [...rs];
+      m.forEach((cells, di) => {
+        const at = r + di;
+        while (out.length <= at + 1) out.push({});
+        const row = { ...out[at] };
+        cells.forEach((v, dc) => { const col = cols[c + dc]; if (col) row[col.k] = v.trim(); });
+        out[at] = row;
+      });
+      return [...out, ...blanks(3)];
+    });
+    setDirty(true);
+  }
+  function onKey(e: React.KeyboardEvent<HTMLInputElement>, r: number, c: number) {
+    if (e.key === "Enter" || (e.key === "ArrowDown" && !e.altKey)) { e.preventDefault(); focus(r + 1, c); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); focus(r - 1, c); }
+  }
+  function save() {
+    setMsg(null);
+    start(async () => {
+      const res = await saveGapGrid({ programId, frdId, rows: rows.map((r) => (frdId ? { ...r, frd: undefined } : r)) });
+      if (!res.ok) { setMsg({ ok: false, text: "Nothing was saved. Fix these rows:", errors: res.errors }); return; }
+      setDirty(false);
+      setMsg({ ok: true, text: `Saved: ${res.added} new, ${res.updated} updated.`, errors: [] });
+      router.refresh();
+    });
+  }
+  const filled = rows.filter((r) => r.gapCode?.trim()).length;
+
+  return (
+    <div className="gg" ref={box}>
+      <div className="gg-bar">
+        <span className="muted small">
+          {frdRef ? `Gaps of ${frdRef}. ` : "Set the FRD on each row (last column). "}Type across like Excel, Enter goes down, or paste a block copied from Excel
+          ({cols.map((c) => c.label.replace(" *", "")).join(", ")}).
+        </span>
+        <span className="gg-actions">
+          {dirty && <span className="small" style={{ color: "#ae2a19" }}>Unsaved changes</span>}
+          <label className="small gg-all"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> All register columns</label>
+          <button type="button" className="btn sm" onClick={() => setRows((rs) => [...rs, ...blanks(10)])}>+ 10 Rows</button>
+          <button type="button" className="btn primary" onClick={save} disabled={pending || !dirty}>{pending ? "Saving…" : `Save ${filled} Gap${filled === 1 ? "" : "s"}`}</button>
+        </span>
+      </div>
+      {msg && (
+        <div className={`flash ${msg.ok ? "good" : "bad"}`} role={msg.ok ? "status" : "alert"}>
+          {msg.text}{msg.errors.length > 0 && <ul>{msg.errors.slice(0, 12).map((e) => <li key={e}>{e}</li>)}</ul>}
+        </div>
+      )}
+      <div className="gg-scroll">
+        <table className="gg-table" data-nosort data-noexport>
+          <thead><tr><th className="gg-n">#</th>{cols.map((c) => <th key={c.k} style={{ minWidth: c.w }}>{c.label}</th>)}{!all && <th title="AS-IS, TO-BE, Resolution, Gap Type, Detail">More</th>}</tr></thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i} className={r.id ? "old" : ""}>
+                <td className="gg-n">{i + 1}</td>
+                {cols.map((c, j) => (
+                  <td key={c.k}>
+                    <input
+                      data-r={i} data-c={j} value={r[c.k] ?? ""} list={c.list} aria-label={`${c.label} row ${i + 1}`}
+                      placeholder={i === 0 && !r.gapCode ? ({ due: "DDMM", gapCode: "FG-PS-001", priority: "High" } as Record<string, string>)[c.k] : undefined}
+                      onChange={(e) => set(i, c.k, e.target.value)} onPaste={(e) => onPaste(e, i, j)} onKeyDown={(e) => onKey(e, i, j)}
+                    />
+                  </td>
+                ))}
+                {!all && (
+                  <td className="gg-more">
+                    <button type="button" className={`btn sm${longCols.some((c) => r[c.k]?.trim()) ? " has" : ""}`} onClick={() => openRow(i)} title="AS-IS, TO-BE, Resolution, Gap Type, Detail">
+                      {longCols.some((c) => r[c.k]?.trim()) ? "Details ✓" : "Details"}
+                    </button>
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <dialog ref={dlg} className="gg-dlg" onClose={() => setOpen(null)}>
+        {open != null && (
+          <form method="dialog" className="req-form two">
+            <h3 className="wide" style={{ margin: 0 }}>{rows[open]?.gapCode || `Row ${open + 1}`} · details</h3>
+            {longCols.map((c) => (
+              <label key={c.k} className={`fld${c.k === "gapType" ? "" : " wide"}`}>{c.label}
+                {c.k === "gapType"
+                  ? <input value={rows[open]?.[c.k] ?? ""} list="gg-type" onChange={(e) => set(open, c.k, e.target.value)} />
+                  : <textarea rows={3} value={rows[open]?.[c.k] ?? ""} onChange={(e) => set(open, c.k, e.target.value)} />}
+              </label>
+            ))}
+            <div className="wide"><button className="btn primary">Done</button> <span className="muted small">Saved with the grid&apos;s Save.</span></div>
+          </form>
+        )}
+      </dialog>
+      <datalist id="gg-frd">{frds.map((x) => <option key={x} value={x} />)}</datalist>
+      <datalist id="gg-owner">{owners.map((x) => <option key={x} value={x} />)}</datalist>
+      <datalist id="gg-type">{types.map((x) => <option key={x} value={x} />)}</datalist>
+      <datalist id="gg-status"><option value="Open" /><option value="In Progress" /><option value="Resolved" /><option value="Closed" /></datalist>
+      <datalist id="gg-prio"><option value="High" /><option value="Medium" /><option value="Low" /></datalist>
+      <datalist id="gg-ms">{milestones.map((x) => <option key={x} value={x} />)}</datalist>
+    </div>
+  );
+}

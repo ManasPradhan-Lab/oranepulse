@@ -15,6 +15,11 @@ export const GAP_COLUMNS: Column[] = [
   { key: "due", label: "Due", note: "Date.", example: "31/01/2027" },
   { key: "deliveredBy", label: "Delivered By", note: "Internal, Customer or Contractor." },
   { key: "sourceStatus", label: "Source Status", note: "Status text as in the customer's register (kept as is)." },
+  { key: "sourceDoc", label: "Source Document", note: "Where the Gap comes from (FRD name, workshop, email)." },
+  { key: "area", label: "Area", note: "Process area, e.g. Asset Settlement." },
+  { key: "asIs", label: "AS-IS", note: "How it works today." },
+  { key: "toBe", label: "TO-BE", note: "How it must work." },
+  { key: "resolution", label: "Resolution", note: "How the Gap is closed (config, development, workaround)." },
 ];
 
 export const DEP_COLUMNS: Column[] = [

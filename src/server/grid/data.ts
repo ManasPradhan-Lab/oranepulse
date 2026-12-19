@@ -29,8 +29,9 @@ export async function gridData(programId: string) {
   } as GridRow))));
   const milestones = await db.milestone.findMany({ where: { programId }, orderBy: [{ due: "asc" }, { code: "asc" }], select: { id: true, code: true, name: true, due: true, streamId: true, moduleId: true } });
   // FRDs and Gaps of the program for the FRD / Gap ID pick lists
-  const frdRows = await db.frd.findMany({ where: { module: { stream: { programId } } }, select: { id: true, ref: true, title: true, moduleId: true, gaps: { select: { id: true, gapCode: true, title: true, detail: true }, orderBy: { gapCode: "asc" } } }, orderBy: { ref: "asc" } });
-  const frds = frdRows.map((f) => ({ id: f.id, code: frdCode(f), title: f.title, moduleId: f.moduleId }));
+  const frdRows = await db.frd.findMany({ where: { module: { stream: { programId } } }, select: { id: true, ref: true, title: true, moduleId: true, version: true, status: true, docDate: true, preparedBy: true, reviewedBy: true, project: true, sourceSessions: true, scope: true, signedOn: true, signedBy: true, gaps: { select: { id: true, gapCode: true, title: true, detail: true }, orderBy: { gapCode: "asc" } } }, orderBy: { ref: "asc" } });
+  // The pick list's tooltip shows the FRD's cover fields (title first).
+  const frds = frdRows.map((f) => ({ id: f.id, code: frdCode(f), title: f.title, moduleId: f.moduleId, tip: frdTip(f) }));
   const gaps = frdRows.flatMap((f) => f.gaps.map((g) => ({ id: g.id, code: g.gapCode, title: g.title, detail: g.detail, frd: frdCode(f) })));
   const people = await db.user.findMany({ where: { active: true, memberships: { some: { programId } } }, select: { name: true }, orderBy: { name: "asc" } });
   const resources = await db.resource.findMany({ select: { name: true }, orderBy: { name: "asc" } }).catch(() => [] as { name: string }[]);
@@ -49,6 +50,17 @@ export function customValue(custom: unknown, slot: number): string | null {
   if (!custom || typeof custom !== "object") return null;
   const v = (custom as Record<string, unknown>)[String(slot)];
   return v == null || v === "" ? null : v instanceof Date ? v.toISOString().slice(0, 10) : String(v);
+}
+
+/** FRD tooltip: title, then the cover fields that are filled in. */
+export function frdTip(f: { title: string; version: string | null; status: string; docDate: string | null; preparedBy: string | null; reviewedBy: string | null; project: string | null; sourceSessions: string | null; scope: string | null; signedOn: Date | null; signedBy: string | null }) {
+  const st: Record<string, string> = { DRAFT: "Draft", IN_REVIEW: "In Review", SIGNED: "Customer Signed" };
+  const rows: [string, string | null][] = [
+    ["Version", f.version], ["Status", st[f.status] ?? f.status], ["Date", f.docDate], ["Prepared By", f.preparedBy], ["Reviewed By", f.reviewedBy],
+    ["Project", f.project], ["Source Sessions", f.sourceSessions], ["Scope", f.scope],
+    ["Signed Off", f.signedOn ? `${f.signedOn.toISOString().slice(0, 10)}${f.signedBy ? ` by ${f.signedBy}` : ""}` : f.signedBy],
+  ];
+  return [f.title, ...rows.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`)].join("\n");
 }
 
 /** How an FRD shows in the grid: its reference (FRD-PS…), or its title when it has none. */

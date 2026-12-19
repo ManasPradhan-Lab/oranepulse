@@ -139,3 +139,6 @@ export function depTitle(d: { description: string | null; requestType: string | 
   const head = items[0] ? `${items[0]}${items.length > 1 ? ` (+${items.length - 1} more)` : ""}` : "";
   return [d.requestType, head].filter(Boolean).join(": ") || "(No description)";
 }
+
+/** Kinds of Solution ID a Gap can have (RICEFW objects, configuration, standard). */
+export const SOLUTION_TYPES = ["Report", "Interface", "Conversion", "Enhancement", "Form", "Workflow", "Configuration", "Standard", "Other"] as const;
