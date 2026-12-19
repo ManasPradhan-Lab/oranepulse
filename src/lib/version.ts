@@ -7,6 +7,7 @@ export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
     changes: [
+      "Setup › Team is a full-screen grid with blank rows and Back, Save and Next at the top and the bottom. Type a name to pick someone from the Resources master and their email (and phone) fill in; pick the role and allocation %. A new name with a new email (checked as a valid address) is added to the Resources master, gets a Pulse account (they set a password with Forgot Password) and joins the program on Save. Phone is optional. Existing members' role and allocation can be changed in the grid; allocation never goes over 100% across programs. Rows can be pasted from Excel (Name, Email, Phone, Role, Allocation %).",
       "Program Setup wizard: Back, Save and Next at the top of each step as well as the bottom. Next saves the step first (program details, financials, module leads or the grid) and stays on the step if the save fails.",
       "Setup grids: Excel-style fill handle (drag the small square at the bottom-right of a cell up or down to copy it; double-click to fill down), and dropdown cells (Stream, Parent, Module, Lead) are now type-to-filter lists drawn over the page, never clipped, with Up/Down, Enter, Esc and Alt+Down.",
       "Plan Grid: the same fill handle on the selection (drag to copy the selected cells up or down; double-click to fill to the last row).",

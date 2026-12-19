@@ -677,6 +677,21 @@ td.rag-G { color: var(--g); font-weight: 700; } td.rag-A { color: #a77b00; font-
 .sg-table td.sg-has-add { position: relative; } .sg-table td.sg-has-add input { padding-right: 76px; }
 .sg-addmod { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); font: inherit; font-size: 11px; padding: 1px 6px; border: 1px solid var(--border); border-radius: 3px; background: var(--bg); color: var(--link); cursor: pointer; }
 .sg-addmod:hover { background: var(--sel); }
+
+/* Program setup › Team grid: name lookup over the Resources master, blank rows, Save at the top and the bottom. */
+.team-grid td.combo { position: relative; }
+.team-grid .sg-table select { width: 100%; border: 0; padding: 6px 5px; font: inherit; background: transparent; color: var(--text); }
+.team-grid .sg-table select:focus { outline: 2px solid var(--link); outline-offset: -2px; }
+.team-grid .sg-table input[readonly] { color: var(--text2); }
+.team-grid tr.tg-member td { background: var(--bg); }
+.team-grid tr.tg-bad td { background: color-mix(in srgb, var(--r) 7%, var(--surface)); }
+.team-grid .sg-table input[aria-invalid="true"] { outline: 2px solid var(--r); outline-offset: -2px; }
+.team-grid .tg-err { color: var(--r); font-size: 12px; margin-left: 6px; white-space: normal; }
+.team-grid .sg-bar.bottom { position: static; margin-top: 10px; }
+.combo-list { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 2px); min-width: 280px; margin: 0; padding: 4px 0; list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 6px 18px rgba(9, 30, 66, .15); max-height: 300px; overflow: auto; }
+.combo-list li { display: flex; flex-direction: column; padding: 6px 10px; cursor: pointer; font-weight: 400; }
+.combo-list li.on { background: var(--sel); }
+.team-bar > .small.muted { flex: 1 1 320px; min-width: 0; }
 /* Setup grids: Excel-style fill handle */
 .sg-table td { position: relative; }
 .sg-table td.sg-cur { box-shadow: inset 0 0 0 2px var(--link); }

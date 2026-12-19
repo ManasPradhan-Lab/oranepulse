@@ -12,9 +12,10 @@ import { PAYMENT_MODELS, planBilling, type PaymentModel } from "@/lib/billingPla
 import { DateInput } from "@/components/DateInput";
 import { SubmitButton } from "@/components/SubmitButton";
 import { saveProgramDetails } from "@/server/programs/actions";
-import { addMember, removeMember, setMemberRole, setModuleLeads, uploadSetupDocument } from "@/server/programs/setup";
+import { setMemberRole, setModuleLeads, uploadSetupDocument } from "@/server/programs/setup";
 import { currentRows } from "@/server/programs/setupGrid";
 import { SetupGrid } from "@/components/SetupGrid";
+import { TeamGrid, type TeamMember, type TeamPerson } from "@/components/TeamGrid";
 import { StructureView } from "@/components/StructureTree";
 import { WizardNav } from "@/components/WizardNav";
 import { setupRollup, type Stat } from "@/lib/setupRollup";
@@ -82,7 +83,7 @@ export default async function Setup({ params, searchParams }: { params: Promise<
   const next = steps[idx + 1];
   const wizNav = () => <WizardNav back={idx > 0 ? href(steps[idx - 1].key) : undefined} next={next ? href(next.key) : undefined}
     nextLabel={next ? `${steps[idx].done || steps[idx].optional ? "Next" : "Skip for Now"}: ${next.title}` : ""} finish={`/programs/${p.code}`}
-    canSave={["master", "financial", "roles", "streams", "modules", "milestones"].includes(cur)} />;
+    canSave={["master", "financial", "team", "roles", "streams", "modules", "milestones"].includes(cur)} />;
   // New or unfinished programs start in the wizard; set-up ones open as tabs. The toggle switches either way.
   const mode: "tabs" | "wizard" = sp.mode === "wizard" || sp.mode === "tabs" ? sp.mode : sp.new || required.some((s) => !s.done) ? "wizard" : "tabs";
   const href = (step: string, m: string = mode) => `/programs/${p.code}/setup?step=${step}&mode=${m}`;
@@ -329,21 +330,34 @@ export default async function Setup({ params, searchParams }: { params: Promise<
       </>
     );
   } else if (cur === "team") {
+    // Team (Manas, 19 Dec): names shown, type-ahead over the Resources master, email/phone fill in, new email = new resource.
+    const memberIds = new Set(members.map((m) => m.userId));
+    const [resources, loose, allocs] = await Promise.all([
+      db.resource.findMany({ where: { status: { not: "EXITED" } }, orderBy: { name: "asc" }, select: { id: true, name: true, email: true, phone: true, designation: true, userId: true, user: { select: { email: true, active: true } }, allocations: { select: { programId: true, pct: true } } } }),
+      db.user.findMany({ where: { active: true, resource: null }, orderBy: { name: "asc" }, select: { id: true, name: true, email: true, title: true } }),
+      db.allocation.findMany({ where: { programId: p.id }, select: { pct: true, resource: { select: { userId: true, phone: true } } } }),
+    ]);
+    const people: TeamPerson[] = [
+      ...resources.filter((r) => !(r.userId && memberIds.has(r.userId)) && r.user?.active !== false).map((r) => ({
+        key: `r:${r.id}`, name: r.name, email: r.user?.email ?? r.email ?? "", phone: r.phone ?? "", designation: r.designation ?? "",
+        free: Math.max(0, 100 - r.allocations.filter((x) => x.programId !== p.id).reduce((s, x) => s + x.pct, 0)),
+      })),
+      ...loose.filter((u) => !memberIds.has(u.id)).map((u) => ({ key: `u:${u.id}`, name: u.name, email: u.email, phone: "", designation: u.title ?? "", free: 100 })),
+    ];
+    const allocOf = new Map(allocs.filter((x) => x.resource.userId).map((x) => [x.resource.userId!, x]));
+    const hasRes = new Set(resources.filter((r) => r.userId).map((r) => r.userId!));
+    const team: TeamMember[] = members.map((m) => {
+      const side = sideOf(m.user.orgRole);
+      const al = allocOf.get(m.userId);
+      return {
+        userId: m.userId, name: m.user.name, email: m.user.email, phone: al?.resource.phone ?? resources.find((r) => r.userId === m.userId)?.phone ?? "",
+        role: m.role, roleLabel: ROLE_LABEL[m.role], pct: al ? String(al.pct) : "", hasResource: hasRes.has(m.userId),
+        canRole: m.userId !== user.id && canGrant(granter, m.role, side), canRemove: m.userId !== user.id && grantable.includes(m.role), you: m.userId === user.id,
+      };
+    });
     body = (
       <>
-        <p className="small muted">Who works on the program. People need an account: others use Request Access on the sign-in page, or Admin adds them. Change roles and module leads under <Link href={href("roles")}>Roles</Link>.</p>
-        <table>
-          <thead><tr><th>Name</th><th>Email</th><th>Role</th><th /></tr></thead>
-          <tbody>{members.map((m) => (
-            <tr key={m.id}><td>{m.user.name}</td><td className="small">{m.user.email}</td><td>{ROLE_LABEL[m.role]}</td>
-              <td>{m.userId !== user.id && grantable.includes(m.role) && <form action={removeMember}>{hidden}<input type="hidden" name="userId" value={m.userId} /><button className="btn sm">Remove</button></form>}</td></tr>))}
-          </tbody>
-        </table>
-        <form action={addMember} className="form-row">{hidden}
-          <input name="email" type="email" required placeholder="name@company.com" aria-label="Email" />
-          <select name="role" defaultValue="ENGINEER" aria-label="Role">{grantable.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>
-          <SubmitButton>Add to Program</SubmitButton>
-        </form>
+        <TeamGrid program={p.code} mode={mode} members={team} people={people} roles={grantable.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} />
       </>
     );
   } else if (cur === "roles") {
