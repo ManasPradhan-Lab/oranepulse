@@ -9,6 +9,7 @@ import { addNote } from "@/server/delivery/notes";
 import { signOffDeliverable, updateDeliverable, uploadEvidence } from "@/server/delivery/registers";
 import { Flash, NotesPanel, Pill, ProgramTabs } from "@/components/delivery/ui";
 import { DelFields } from "@/components/delivery/DelForm";
+import { getOptions } from "@/server/masters/options";
 
 export default async function DeliverablePage({ params, searchParams }: { params: Promise<{ code: string; id: string }>; searchParams: Promise<{ e?: string; ok?: string }> }) {
   const { code, id } = await params;
@@ -67,7 +68,7 @@ export default async function DeliverablePage({ params, searchParams }: { params
           <summary className="btn">Edit Deliverable</summary>
           <form action={updateDeliverable} className="grid2" style={{ marginTop: 10 }}>
             <input type="hidden" name="id" value={d.id} />
-            <DelFields d={d} milestones={milestones} />
+            <DelFields d={d} milestones={milestones} buildStatuses={await getOptions("buildStatus")} />
             <div><button className="btn primary">Save</button></div>
           </form>
         </details>

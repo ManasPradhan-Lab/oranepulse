@@ -1,0 +1,37 @@
+/* Masters screen (/masters): list of masters on the left, editable grid on the right. Theme tokens only, so Paper White works. */
+.ms-wrap { display: grid; grid-template-columns: 250px 1fr; gap: 12px; align-items: start; margin-top: 12px; }
+.ms-nav { background: var(--surface); border: 1px solid var(--border); border-radius: 3px; padding: 8px; position: sticky; top: 64px; }
+.ms-nav h4 { margin: 10px 8px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.ms-nav h4:first-child { margin-top: 2px; }
+.ms-nav a { display: flex; justify-content: space-between; gap: 8px; padding: 5px 8px; border-radius: 3px; color: var(--text2); }
+.ms-nav a:hover { background: var(--sel); text-decoration: none; }
+.ms-nav a.on { background: var(--sel); color: var(--link); font-weight: 600; }
+.ms-nav a span { color: var(--muted); font-size: 12px; font-weight: 400; }
+.ms-nav a.ext span { font-size: 11px; }
+.ms-main { min-width: 0; }
+.ms-main .widget { margin-top: 0; }
+.ms-sys { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.ms-sys .tile b { font-size: 14px; }
+.ms-sys .tile ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+.mg-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.mg-table { width: 100%; }
+.mg-table td { padding: 3px 6px; }
+.mg-n { width: 36px; text-align: right; }
+.mg-c { width: 70px; text-align: center; }
+.mg-act { width: 74px; white-space: nowrap; }
+.mg-act .btn + .btn { margin-left: 2px; }
+.mg-cell { font: inherit; width: 100%; min-width: 180px; border: 1px solid transparent; background: transparent; color: var(--text); padding: 4px 6px; border-radius: 3px; }
+.mg-cell:hover { border-color: var(--border); }
+.mg-cell:focus { border-color: var(--link); outline: none; background: var(--surface); }
+.mg-cell[readonly] { cursor: default; }
+td:has(> .mg-lock) { position: relative; }
+.mg-lock { position: absolute; right: 8px; top: 8px; }
+.mg-dirty td { background: var(--sel); }
+.mg-off .mg-cell { color: var(--muted); text-decoration: line-through; }
+.mg-bad td { background: #ffebe6; }
+.mg-paste { border: 1px dashed var(--border); border-radius: 3px; padding: 10px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 6px; }
+.mg-paste textarea { font: inherit; border: 1px solid var(--border); border-radius: 3px; padding: 6px; background: var(--surface); color: var(--text); }
+.mg-stray { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--row); }
+@media (max-width: 900px) { .ms-wrap { grid-template-columns: 1fr; } .ms-nav { position: static; } }
+.mg-bar .m6-input { width: 220px; flex: 0 1 220px; }
+.mg .btn:disabled { opacity: .45; cursor: default; }

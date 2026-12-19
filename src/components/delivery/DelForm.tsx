@@ -1,10 +1,11 @@
 import type { Deliverable, Milestone, Stream } from "@prisma/client";
 import { DateInput } from "@/components/DateInput";
 
+/** Built-in values; the live list is Admin > Masters › Deliverable Build Statuses, passed in as buildStatuses. */
 export const BUILD_STATUSES = ["Not Started", "In Progress", "Ready for Review", "Delivered"];
 
-export function DelFields({ d, milestones }: { d?: Deliverable | null; milestones: (Milestone & { stream: Stream | null })[] }) {
-  const statuses = d?.buildStatus && !BUILD_STATUSES.includes(d.buildStatus) ? [d.buildStatus, ...BUILD_STATUSES] : BUILD_STATUSES;
+export function DelFields({ d, milestones, buildStatuses = BUILD_STATUSES }: { d?: Deliverable | null; milestones: (Milestone & { stream: Stream | null })[]; buildStatuses?: string[] }) {
+  const statuses = d?.buildStatus && !buildStatuses.includes(d.buildStatus) ? [d.buildStatus, ...buildStatuses] : buildStatuses;
   return (
     <>
       <label className="wide">Deliverable<input name="title" defaultValue={d?.title ?? ""} required maxLength={500} /></label>

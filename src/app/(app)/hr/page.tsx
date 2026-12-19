@@ -4,8 +4,10 @@ import type { Role } from "@prisma/client";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { formatDate } from "@/lib/dates";
-import { HR_SOURCES, HR_STAGES, monthlyCost, REQ_STATUS_LOZ, STAGE_LABEL, utilisation, canHrEdit, canSeePay } from "@/lib/people";
+import { HR_STAGES, monthlyCost, REQ_STATUS_LOZ, STAGE_LABEL, utilisation, canHrEdit, canSeePay } from "@/lib/people";
 import { fillFromBench, raiseResourceRequest } from "@/server/people/actions";
+import { MasterSelect } from "@/components/masters/MasterSelect";
+import { getOptions, getOptionsMap } from "@/server/masters/options";
 import { addCandidate, importCandidates, interviewFeedback, moveCandidate, saveJd, saveTargets, scheduleInterview, updateRequest } from "@/server/hr/actions";
 import { DateInput } from "@/components/DateInput";
 
@@ -148,7 +150,7 @@ async function Requests({ ed, roles, memberships, orgRole }: { ed: boolean; user
           <form action={raiseResourceRequest} className="form-row">
             <select name="programId">{raiseProgs.map((p) => <option key={p.id} value={p.id}>{p.number} · {p.code}</option>)}</select>
             <select name="type"><option value="NEW">New</option><option value="REPLACEMENT">Replacement</option><option value="BACKFILL">Backfill</option></select>
-            <input name="designation" placeholder="Role / Designation" required />
+            <MasterSelect name="designation" options={await getOptions("designation")} blank="" required aria-label="Role / Designation" />
             <input name="pct" type="number" min={10} max={100} step={10} defaultValue={100} style={{ width: 70 }} aria-label="Allocation %" />%
             <DateInput name="needBy" label="Needed By" />
             <input name="reason" placeholder="Reason" />
@@ -190,15 +192,16 @@ async function Requests({ ed, roles, memberships, orgRole }: { ed: boolean; user
 async function Pipeline({ ed, req }: { ed: boolean; req?: string }) {
   const cands = await db.candidate.findMany({ where: { ...(req ? { requestId: req } : {}), stage: { notIn: ["REJECTED", "DROPPED"] } }, include: { request: true }, orderBy: { updatedAt: "desc" }, take: 300 });
   const open = await db.resourceRequest.findMany({ where: { status: { in: ["OPEN", "SOURCING"] } }, orderBy: { ref: "asc" } });
+  const opts = ed ? await getOptionsMap(["designation", "hrSource"]) : { designation: [], hrSource: [] };
   return (
     <>
       {ed && (
         <section className="widget">
           <header>Add Candidate</header>
           <form action={addCandidate} className="form-row">
-            <input name="name" placeholder="Name" required /><input name="email" placeholder="Email" /><input name="designation" placeholder="Designation" />
+            <input name="name" placeholder="Name" required /><input name="email" placeholder="Email" /><MasterSelect name="designation" options={opts.designation} blank="Designation" aria-label="Designation" />
             <input name="skills" placeholder="Skills" /><input name="experience" type="number" step="0.5" placeholder="Years" style={{ width: 80 }} />
-            <select name="source"><option value="">Source</option>{HR_SOURCES.map((s) => <option key={s}>{s}</option>)}</select>
+            <MasterSelect name="source" options={opts.hrSource} blank="Source" aria-label="Source" />
             <select name="requestId" defaultValue={req ?? ""}><option value="">Request</option>{open.map((q) => <option key={q.id} value={q.id}>{q.ref} {q.designation}</option>)}</select>
             <button className="btn primary">Add</button>
           </form>
@@ -281,12 +284,13 @@ async function Interviews({ ed, name }: { ed: boolean; name: string }) {
 
 async function Jd({ ed }: { ed: boolean }) {
   const jds = await db.jobDescription.findMany({ orderBy: { ref: "asc" } });
+  const opts = ed ? await getOptionsMap(["designation", "location"]) : { designation: [], location: [] };
   const form = (j?: (typeof jds)[number]) => (
     <form action={saveJd} className="stack">
       <input type="hidden" name="id" value={j?.id ?? ""} />
       <div className="form-row">
-        <input name="title" defaultValue={j?.title} placeholder="Title" required /><input name="designation" defaultValue={j?.designation ?? ""} placeholder="Designation" />
-        <input name="experience" defaultValue={j?.experience ?? ""} placeholder="Experience" /><input name="location" defaultValue={j?.location ?? ""} placeholder="Location" />
+        <input name="title" defaultValue={j?.title} placeholder="Title" required /><MasterSelect name="designation" options={opts.designation} current={j?.designation} blank="Designation" aria-label="Designation" />
+        <input name="experience" defaultValue={j?.experience ?? ""} placeholder="Experience" /><MasterSelect name="location" options={opts.location} current={j?.location} blank="Location" aria-label="Location" />
       </div>
       <input name="skills" defaultValue={j?.skills ?? ""} placeholder="Skills" />
       <textarea name="summary" defaultValue={j?.summary ?? ""} rows={4} placeholder="Responsibilities and requirements" />

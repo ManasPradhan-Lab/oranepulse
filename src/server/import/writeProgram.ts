@@ -18,6 +18,9 @@ export type WriteResult = {
   ms: number;
   /** Team sheet result (task template), filled by the import action. */
   team?: { added: number; skipped: string[] };
+  /** Master template: Program sheet and Resources sheet results. */
+  program?: { changed: number; skipped: string[] };
+  people?: { added: number; allocated: number; skipped: string[] };
 };
 
 export async function writeProgram(programId: string, p: ParsedProgram): Promise<WriteResult> {
@@ -49,7 +52,8 @@ export async function writeProgram(programId: string, p: ParsedProgram): Promise
     for (const m of p.modules) {
       const found = (m.id ? await tx.module.findFirst({ where: { id: m.id, stream: { programId: pid } } }) : null)
         ?? await tx.module.findFirst({ where: { code: m.code, stream: { programId: pid } } });
-      const lead = m.leadEmail ? await tx.user.findUnique({ where: { email: m.leadEmail.toLowerCase() }, select: { id: true } }) : null;
+      const lead = m.leadEmail ? await tx.user.findUnique({ where: { email: m.leadEmail.toLowerCase() }, select: { id: true } })
+        : m.leadName ? await tx.user.findFirst({ where: { name: { equals: m.leadName, mode: "insensitive" }, active: true }, select: { id: true } }) : null;
       const data = { name: m.name, weightPct: m.weightPct, streamId: streamId.get(m.streamKey)!, ...(lead ? { leadId: lead.id } : {}) };
       const row = found
         ? await tx.module.update({ where: { id: found.id }, data: { ...data, code: m.code } })
@@ -57,26 +61,40 @@ export async function writeProgram(programId: string, p: ParsedProgram): Promise
       bump(found ? updated : created, "modules");
       moduleId.set(m.code, row.id);
     }
+    // sub-modules (Parent Module Code): same stream, no loops; a blank parent leaves an existing one alone
+    for (const m of p.modules) {
+      if (!m.parentCode) continue;
+      const me = moduleId.get(m.code)!;
+      const par = moduleId.get(m.parentCode) ?? (await tx.module.findFirst({ where: { code: m.parentCode, stream: { programId: pid } }, select: { id: true } }))?.id;
+      if (!par || par === me) continue;
+      const [a, b] = await Promise.all([tx.module.findUnique({ where: { id: me } }), tx.module.findUnique({ where: { id: par } })]);
+      if (!a || !b || a.streamId !== b.streamId) continue;
+      let up: string | null = b.parentId, loop = false;
+      for (let k = 0; up && k < 50; k++) { if (up === me) { loop = true; break; } up = (await tx.module.findUnique({ where: { id: up }, select: { parentId: true } }))?.parentId ?? null; }
+      if (!loop) await tx.module.update({ where: { id: me }, data: { parentId: par } });
+    }
 
     // ------------------------------------------------------------ milestones
     const msId = new Map<string, string>(); // `${streamKey}|${code}`
     for (const m of p.milestones) {
       const sid = m.streamKey ? streamId.get(m.streamKey) ?? null : null;
+      const mid = m.moduleCode ? moduleId.get(m.moduleCode) ?? null : null;
       const found = (m.id ? await tx.milestone.findFirst({ where: { programId: pid, id: m.id } }) : null)
-        ?? await tx.milestone.findFirst({ where: { programId: pid, streamId: sid, code: m.code } });
+        ?? await tx.milestone.findFirst({ where: { programId: pid, streamId: sid, code: m.code, moduleId: mid } });
       const data = {
-        name: m.name, due: day(m.due) ?? found?.due ?? null,
+        name: m.name, due: day(m.due) ?? found?.due ?? null, start: day(m.start ?? null) ?? found?.start ?? null, moduleId: mid ?? found?.moduleId ?? null,
         ...(m.value != null ? { value: m.value } : {}), ...(m.weightPct != null ? { weightPct: m.weightPct } : {}),
       };
       const row = found
         ? await tx.milestone.update({ where: { id: found.id }, data: m.id ? { ...data, code: m.code, streamId: sid } : data })
-        : await tx.milestone.create({ data: { id: `${pid}.MS-${m.streamKey ?? "ALL"}-${m.code}`, ref: milestoneRef(no, m.streamKey, m.code), programId: pid, streamId: sid, code: m.code, ...data } });
+        : await tx.milestone.create({ data: { id: `${pid}.MS-${m.streamKey ?? "ALL"}${m.moduleCode ? `-${m.moduleCode}` : ""}-${m.code}`, ref: milestoneRef(no, m.moduleCode ? `${m.streamKey}-${m.moduleCode}` : m.streamKey, m.code), programId: pid, streamId: sid, code: m.code, ...data } });
       bump(found ? updated : created, "milestones");
-      msId.set(`${m.streamKey}|${m.code}`, row.id);
+      if (!m.moduleCode) msId.set(`${m.streamKey}|${m.code}`, row.id);
+      if (m.moduleCode) msId.set(`mod:${m.moduleCode}|${m.code}`, row.id);
     }
     const streamOfModule = new Map(p.modules.map((m) => [m.code, m.streamKey]));
     // A task's milestone: its stream's milestone with that code, else a whole-program one (Milestones sheet, Stream blank).
-    const milestoneFor = (moduleCode: string, code: string | null) => (code ? msId.get(`${streamOfModule.get(moduleCode)}|${code}`) ?? msId.get(`null|${code}`) ?? null : null);
+    const milestoneFor = (moduleCode: string, code: string | null) => (code ? msId.get(`mod:${moduleCode}|${code}`) ?? msId.get(`${streamOfModule.get(moduleCode)}|${code}`) ?? msId.get(`null|${code}`) ?? null : null);
 
     // ------------------------------------------------------------ program settings: custom field labels, lifecycle
     // Custom fields are matched by label to the program's own slots (set in Custom Fields); a new label takes the

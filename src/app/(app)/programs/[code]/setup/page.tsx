@@ -12,12 +12,17 @@ import { PAYMENT_MODELS, planBilling, type PaymentModel } from "@/lib/billingPla
 import { DateInput } from "@/components/DateInput";
 import { SubmitButton } from "@/components/SubmitButton";
 import { saveProgramDetails } from "@/server/programs/actions";
-import { addMember, addMilestone, addModule, addStream, removeMember, removeMilestone, removeStructure, setMemberRole, setModuleLeads } from "@/server/programs/setup";
+import { addMember, removeMember, setMemberRole, setModuleLeads, uploadSetupDocument } from "@/server/programs/setup";
+import { currentRows } from "@/server/programs/setupGrid";
+import { SetupGrid } from "@/components/SetupGrid";
+import { setupRollup, type Stat } from "@/lib/setupRollup";
 import { addPaymentLine, createBillingPlan, removePaymentLine, saveFinancial } from "@/server/programs/financial";
+import { MasterSelect } from "@/components/masters/MasterSelect";
+import { getOptions } from "@/server/masters/options";
 
 export const metadata = { title: "Program Setup · Orane Pulse" };
 
-type SP = { step?: string; mode?: string; e?: string; new?: string; renamed?: string; saved?: string; fsaved?: string; planned?: string };
+type SP = { step?: string; mode?: string; e?: string; new?: string; renamed?: string; saved?: string; fsaved?: string; planned?: string; uploaded?: string };
 
 const PAY_KEYS = new Set(["finance.paymentModel", "finance.advancePct", "finance.retentionPct", "finance.paymentTermsDays", "finance.oneTimeOn", "finance.oneTimeDate"]);
 const KEY_ROLES: { role: Role; why: string }[] = [
@@ -50,10 +55,12 @@ export default async function Setup({ params, searchParams }: { params: Promise<
     db.programSetting.findMany({ where: { programId: p.id }, select: { key: true } }),
     money ? db.billingEvent.findMany({ where: { programId: p.id }, orderBy: { due: "asc" } }) : Promise.resolve([]),
     db.programFinance.findUnique({ where: { programId: p.id } }),
-    db.portfolio.findMany({ orderBy: { name: "asc" } }),
-    db.customer.findMany({ orderBy: { name: "asc" }, select: { name: true } }),
+    db.portfolio.findMany({ where: { OR: [{ active: true }, { id: p.portfolioId }] }, orderBy: [{ sort: "asc" }, { name: "asc" }] }),
+    db.customer.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { name: true } }),
     allSettings(p.id),
   ]);
+  const docCount = await db.document.count({ where: { programId: p.id } });
+  const currencies = await getOptions("currency");
   const setting = (k: string) => settings.find((s) => s.def.key === k)?.value;
   const model = String(setting("finance.paymentModel") ?? "MILESTONE") as PaymentModel;
   const settingsChanged = settingRows.filter((r) => !PAY_KEYS.has(r.key)).length;
@@ -62,7 +69,8 @@ export default async function Setup({ params, searchParams }: { params: Promise<
   const steps = setupSteps({
     streams: streams.length, modules: modules.length, milestones: milestones.length, members: members.length, customFields, tasks, settingsChanged,
     contractValue: p.contractValue != null, billingLines: billing.length, paymentModel: model,
-    programManagers: members.filter((m) => m.role === "PROGRAM_MGR").length, modulesWithoutLead: modules.filter((m) => !m.leadId).length,
+    programManagers: members.filter((m) => m.role === "PROGRAM_MGR").length, modulesWithoutLead: modules.filter((m) => !m.leadId && !m.parentId).length,
+    documents: docCount, detailsSet: !!(p.customerId && p.start && p.end),
   });
   const required = steps.filter((s) => !s.optional);
   const firstOpen = required.find((s) => !s.done)?.key ?? "plan";
@@ -75,7 +83,6 @@ export default async function Setup({ params, searchParams }: { params: Promise<
   const href = (step: string, m: string = mode) => `/programs/${p.code}/setup?step=${step}&mode=${m}`;
   const granter: Role = role === "CEO" ? "ADMIN" : role;
   const grantable = ALL_ROLES.filter((r) => canGrant(granter, r, "ORANE") || canGrant(granter, r, "CUSTOMER") || canGrant(granter, r, "CONTRACTOR"));
-  const leads = members.filter((m) => ["MODULE_LEAD", "DELIVERY_MGR", "PROGRAM_MGR"].includes(m.role));
   const hidden = <><input type="hidden" name="program" value={p.code} /><input type="hidden" name="mode" value={mode} /></>;
   const done = steps.filter((s) => s.done).length;
   const cur$ = (n: number | null | undefined) => (n == null ? "–" : `${Number(n).toLocaleString(undefined, { maximumFractionDigits: 2 })}`);
@@ -95,36 +102,21 @@ export default async function Setup({ params, searchParams }: { params: Promise<
             <label><span>Portfolio</span><select name="portfolioId" defaultValue={p.portfolioId}>{portfolios.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
             <label><span>Customer</span><input name="customer" list="setup-customers" defaultValue={customerName} placeholder="Type a name or pick one" /></label>
             <datalist id="setup-customers">{customers.map((c) => <option key={c.name} value={c.name} />)}</datalist>
-            <label><span>Currency</span><input name="currency" defaultValue={p.currency} maxLength={3} style={{ width: 90 }} /></label>
+            <label><span>Currency</span><MasterSelect name="currency" options={currencies} current={p.currency} blank="" style={{ width: 90 }} /></label>
             <DateInput name="start" label="Start " defaultValue={p.start?.toISOString()} />
             <DateInput name="end" label="End " defaultValue={p.end?.toISOString()} />
           </div>
           <SubmitButton>Save Details</SubmitButton>
         </form>
 
-        <h3 className="setup-h">Streams and Modules</h3>
-        <p className="small muted">Streams group modules, for example SAP Stabilisation › MM, EWM, PS. Weights are set on the program page; Import Plan also creates them.</p>
-        {streams.map((s) => (
-          <div key={s.id} className="setup-block">
-            <div className="row-between"><b>{s.name}</b>
-              {!s.modules.length && <form action={removeStructure}>{hidden}<input type="hidden" name="kind" value="stream" /><input type="hidden" name="id" value={s.id} /><button className="btn sm">Remove</button></form>}
-            </div>
-            <table><tbody>{s.modules.map((m) => (
-              <tr key={m.id}><td style={{ width: 90 }}><b>{m.code}</b></td><td>{m.name}</td><td className="small muted">{m._count.tasks} tasks</td>
-                <td style={{ width: 90 }}>{!m._count.tasks && <form action={removeStructure}>{hidden}<input type="hidden" name="kind" value="module" /><input type="hidden" name="id" value={m.id} /><button className="btn sm">Remove</button></form>}</td></tr>))}
-              {!s.modules.length && <tr><td className="small muted">No modules yet.</td></tr>}
-            </tbody></table>
+        <div className="setup-oneshot">
+          <b>Set up everything in one go from Excel</b>
+          <span className="small muted">The master template has a sheet for each part (Program, Streams, Modules, Milestones, Team, Resources and Tasks) with the same columns as these grids. Fill it, upload it, check the preview and approve.</span>
+          <div className="form-row">
+            <a className="btn" href={`/api/import/template?program=${encodeURIComponent(p.code)}`}>Download Master Template</a>
+            <Link className="btn" href={`/programs/${p.code}/import?kind=TASK_TEMPLATE`}>Upload Master Template</Link>
           </div>
-        ))}
-        <form action={addStream} className="form-row">{hidden}<input name="name" required placeholder="New stream, e.g. Digital Apps" aria-label="Stream name" /><SubmitButton>Add Stream</SubmitButton></form>
-        {streams.length > 0 && (
-          <form action={addModule} className="form-row">{hidden}
-            <select name="streamId" aria-label="Stream">{streams.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
-            <input name="code" required placeholder="Code, e.g. MM" maxLength={12} style={{ width: 110 }} aria-label="Module code" />
-            <input name="name" required placeholder="Name, e.g. Materials Management" aria-label="Module name" />
-            <select name="leadId" aria-label="Module Lead"><option value="">No lead yet</option>{leads.map((m) => <option key={m.userId} value={m.userId}>{m.user.name}</option>)}</select>
-            <SubmitButton>Add Module</SubmitButton>
-          </form>)}
+        </div>
       </>
     );
   } else if (cur === "financial") {
@@ -179,25 +171,7 @@ export default async function Setup({ params, searchParams }: { params: Promise<
           </fieldset>
         </form>
 
-        <h3 className="setup-h">Milestones</h3>
-        <p className="small muted">Contract milestones with due dates and value. A milestone can belong to one stream or the whole program. Milestones without a value share the rest of the contract by weight, set on the <Link href={`/programs/${p.code}/milestones`}>Milestones</Link> page.</p>
-        <table>
-          <thead><tr><th>Ref</th><th>Name</th><th>Stream</th><th>Due</th><th className="num">Value ({p.currency})</th><th className="num">Weight</th><th className="num">Tasks</th><th /></tr></thead>
-          <tbody>{milestones.map((m) => (
-            <tr key={m.id}><td>{m.ref ?? m.code}</td><td>{m.name}</td><td>{m.stream?.name ?? "Whole Program"}</td><td>{m.due ? formatDate(m.due) : "–"}</td>
-              <td className="num">{m.value != null ? cur$(Number(m.value)) : "–"}</td><td className="num">{m.weightPct != null ? `${m.weightPct}%` : "–"}</td><td className="num">{m._count.tasks}</td>
-              <td>{!m._count.tasks && <form action={removeMilestone}>{hidden}<input type="hidden" name="id" value={m.id} /><button className="btn sm">Remove</button></form>}</td></tr>))}
-            {!milestones.length && <tr><td colSpan={8} className="small muted">No milestones yet.</td></tr>}
-          </tbody>
-        </table>
-        <form action={addMilestone} className="form-row">{hidden}
-          <input name="code" required placeholder="M1" maxLength={10} style={{ width: 80 }} aria-label="Milestone code" />
-          <input name="name" required placeholder="Name, e.g. Blueprint Sign-Off" aria-label="Milestone name" />
-          <select name="streamId" aria-label="Stream"><option value="">Whole Program</option>{streams.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
-          <DateInput name="due" label="Due " />
-          <input name="value" inputMode="decimal" placeholder={`Value (${p.currency})`} style={{ width: 130 }} aria-label="Value" />
-          <SubmitButton>Add Milestone</SubmitButton>
-        </form>
+        <p className="small muted">Milestone-wise payments use the value or weight of each milestone, set on the <Link href={href("milestones")}>Milestones</Link> tab ({milestones.length} milestone{milestones.length === 1 ? "" : "s"}, {milestones.filter((m) => m.value != null).length} with a value).</p>
 
         <h3 className="setup-h">Payment Schedule</h3>
         {model === "CUSTOM" ? <p className="small muted">Custom schedule: add each payment below.</p> : plan && (
@@ -243,6 +217,99 @@ export default async function Setup({ params, searchParams }: { params: Promise<
             </form>
           </details>)}
         <p className="small muted">Invoices and receipts are tracked on the <Link href={`/pnl/${p.code}`}>P&amp;L</Link> page.</p>
+      </>
+    );
+  } else if (cur === "documents") {
+    const docs = await db.document.findMany({ where: { programId: p.id, ...(money ? {} : { vault: "PROJECT" }) }, orderBy: { updatedAt: "desc" }, take: 12, select: { id: true, ref: true, title: true, kind: true, vault: true, currentVersion: true, updatedAt: true } });
+    body = (
+      <>
+        {sp.uploaded && <p className="notice ok">Document uploaded to the Program Setup folder.</p>}
+        <p className="small muted">The contract, SOW, solution documents and the baseline plan. They go into the program&apos;s document vault, folder Program Setup. Everything else is under <Link href={`/programs/${p.code}/documents`}>Documents</Link>.</p>
+        <table>
+          <thead><tr><th>Ref</th><th>Title</th><th>Kind</th><th>Vault</th><th className="num">Version</th><th>Updated</th></tr></thead>
+          <tbody>{docs.map((d) => (
+            <tr key={d.id}><td className="small">{d.ref ?? "–"}</td><td><Link href={`/programs/${p.code}/documents?doc=${d.id}`}>{d.title}</Link></td><td>{d.kind ?? "–"}</td><td>{d.vault === "FINANCIAL" ? "Financial" : "Project"}</td><td className="num">{d.currentVersion}</td><td>{formatDate(d.updatedAt)}</td></tr>))}
+            {!docs.length && <tr><td colSpan={6} className="small muted">No documents yet.</td></tr>}
+          </tbody>
+        </table>
+        <form action={uploadSetupDocument} className="form-row">{hidden}
+          <input type="file" name="file" required aria-label="File" />
+          <input name="title" placeholder="Title (default: file name)" aria-label="Title" />
+          <select name="kind" defaultValue="CONTRACT" aria-label="Kind">
+            <option value="CONTRACT">Contract or SOW</option><option value="SOLUTION">Solution or Design</option><option value="SIGNOFF">Sign-Off</option>
+            <option value="TRAINING">Training</option><option value="MINUTES">Minutes</option><option value="OTHER">Other</option>
+          </select>
+          {money && <select name="vault" defaultValue="PROJECT" aria-label="Vault"><option value="PROJECT">Project Vault</option><option value="FINANCIAL">Financial Vault (money roles only)</option></select>}
+          <SubmitButton pending="Uploading…">Upload</SubmitButton>
+        </form>
+      </>
+    );
+  } else if (cur === "streams" || cur === "modules" || cur === "milestones") {
+    const kind = cur;
+    const [rows, tasks] = await Promise.all([
+      currentRows(p.id, kind),
+      db.task.findMany({ where: { module: { stream: { programId: p.id } } }, select: { kind: true, plannedStart: true, plannedEnd: true, pctComplete: true, ownerId: true, ownerName: true, milestoneId: true, moduleId: true } }),
+    ]);
+    const allMods = await db.module.findMany({ where: { stream: { programId: p.id } }, select: { id: true, streamId: true, parentId: true, weightPct: true, code: true } });
+    const asOf = p.reportDate ?? new Date();
+    const R = setupRollup(streams.map((x) => ({ id: x.id, weightPct: x.weightPct })), allMods, milestones.map((m) => ({ id: m.id, code: m.code, streamId: m.streamId, moduleId: m.moduleId })), tasks, asOf, { green: p.ragGreen, amber: p.ragAmber });
+    const pc = (x: number) => `${(x * 100).toFixed(1)}%`;
+    const RAGW: Record<string, string> = { G: "Green", A: "Amber", R: "Red", N: "Not Started" };
+    const ragCell = (x: Stat) => ({ text: RAGW[x.rag], cls: `rag-${x.rag}` });
+    const progress = (x: Stat | undefined) => (x ? [pc(x.actual), pc(x.expected), { text: `${x.variance >= 0 ? "+" : ""}${(x.variance * 100).toFixed(1)}%`, cls: x.variance < 0 ? "neg" : "" }, ragCell(x)] : []);
+    const lists = {
+      stream: streams.map((x) => x.name),
+      parent: allMods.map((m) => m.code), module: allMods.map((m) => m.code),
+      lead: members.filter((m) => !isCustomer(m.role)).map((m) => m.user.name),
+    };
+    const tpl = `/api/import/template?program=${encodeURIComponent(p.code)}`;
+    const intro: Record<typeof kind, string> = {
+      streams: "Workstreams are the top level of the program. Weight is each stream's share of program progress, as on your programme dashboard; blank weights split equally.",
+      modules: "Modules (apps) sit in a stream; a module can sit under another module as a sub-module (Parent Module Code). Weight is the module's share of its stream, for example its number of scope items.",
+      milestones: "Contract milestones for the whole program, a stream or one module (Module Code), with planned start and end. The same code (M1, M2 …) in several streams is combined below the way the dashboard does it.",
+    };
+    let grid: React.ReactNode;
+    if (kind === "streams") {
+      grid = <SetupGrid program={p.code} kind="streams" rows={rows} templateHref={tpl} lists={lists}
+        statHeads={["Modules", "Activity Lines", "% Complete", "Expected %", "Variance", "RAG", "Contribution", "Team"]}
+        stats={Object.fromEntries(streams.map((x) => { const st = R.streams.get(x.id)!; return [x.id, [String(st.modules), st.lines.toLocaleString(), ...progress(st), pc(st.contribution), String(st.people)]]; }))}
+        totals={[String(allMods.length), R.program.lines.toLocaleString(), ...progress(R.program), pc(R.program.actual), String(R.program.people)]} />;
+    } else if (kind === "modules") {
+      grid = <SetupGrid program={p.code} kind="modules" rows={rows} templateHref={tpl} lists={lists}
+        statHeads={["Activity Lines", "% Complete", "Expected %", "Variance", "RAG"]}
+        stats={Object.fromEntries(allMods.map((m) => { const st = R.modules.get(m.id)!; return [m.id, [st.lines.toLocaleString(), ...progress(st)]]; }))} />;
+    } else {
+      grid = <SetupGrid program={p.code} kind="milestones" rows={rows} templateHref={tpl} lists={lists}
+        statHeads={["Tasks", "% Complete", "Expected %", "Variance", "RAG"]}
+        stats={Object.fromEntries(milestones.map((m) => { const st = R.milestones.get(m.id)!; return [m.id, [String(st.lines), ...progress(st)]]; }))} />;
+    }
+    const codes = [...new Set(milestones.map((m) => m.code))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    const msStreams = streams.filter((x) => milestones.some((m) => m.streamId === x.id));
+    body = (
+      <>
+        <p className="small muted">{intro[kind]} The figures on the right are worked out from the plan (as of {formatDate(asOf)}) so you can check them against your programme sheet.</p>
+        {grid}
+        {kind === "milestones" && codes.length > 0 && (
+          <>
+            <h3 className="setup-h">Milestone Progress, All Streams</h3>
+            <div className="table-scroll">
+              <table className="sg-summary">
+                <thead><tr><th>Milestone</th><th>Planned Start</th><th>Planned End</th>{msStreams.map((x) => <th key={x.id} className="num">{x.name.split(/[ (,]/)[0]} %</th>)}<th className="num">Combined %</th><th className="num">Expected %</th><th className="num">Variance</th><th>RAG</th></tr></thead>
+                <tbody>{codes.map((c) => {
+                  const rowsC = milestones.filter((m) => m.code === c);
+                  const starts = rowsC.map((m) => m.start).filter((d): d is Date => !!d), ends = rowsC.map((m) => m.due).filter((d): d is Date => !!d);
+                  const cb = R.combined.get(c)!;
+                  return (
+                    <tr key={c}><td><b>{c}</b> {rowsC[0].name}</td>
+                      <td>{starts.length ? formatDate(new Date(Math.min(...starts.map(Number)))) : "–"}</td><td>{ends.length ? formatDate(new Date(Math.max(...ends.map(Number)))) : "–"}</td>
+                      {msStreams.map((x) => { const m = rowsC.find((y) => y.streamId === x.id && !y.moduleId); const st = m ? R.milestones.get(m.id) : null; return <td key={x.id} className="num">{st && st.lines ? `${Math.round(st.actual * 100)}%` : "—"}</td>; })}
+                      <td className="num"><b>{cb.lines ? pc(cb.actual) : "—"}</b></td><td className="num">{cb.lines ? pc(cb.expected) : "—"}</td>
+                      <td className={`num ${cb.variance < 0 ? "neg" : ""}`}>{cb.lines ? `${cb.variance >= 0 ? "+" : ""}${(cb.variance * 100).toFixed(1)}%` : "—"}</td>
+                      <td className={`rag-${cb.rag}`}>{RAGW[cb.rag]}</td></tr>);
+                })}</tbody>
+              </table>
+            </div>
+          </>)}
       </>
     );
   } else if (cur === "team") {

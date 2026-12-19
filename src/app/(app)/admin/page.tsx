@@ -276,7 +276,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     <>
       <div className="crumbs">Admin</div>
       <h1>Admin {!editor && <span className="loz">View Only</span>}</h1>
-      <div className="tabs">{tabs.map(([k, l]) => <Link key={k} href={`/admin?tab=${k}`} className={tab === k ? "on" : ""}>{l}</Link>)}</div>
+      <div className="tabs">{tabs.map(([k, l]) => <Link key={k} href={`/admin?tab=${k}`} className={tab === k ? "on" : ""}>{l}</Link>)}<Link href="/masters" title="Every dropdown list: portfolios, customers, designations, locations…">Masters ↗</Link></div>
       {sp.e && <p className="err" style={{ marginTop: 8 }}>{sp.e}</p>}
       {sp.saved && <p className="ok small" style={{ marginTop: 8 }}>Saved.</p>}
       {sp.imported && <p className="ok small" style={{ marginTop: 8 }}>Imported {sp.imported} users.</p>}

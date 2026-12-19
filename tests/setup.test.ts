@@ -8,7 +8,8 @@ describe("setup wizard", () => {
   });
   it("needs a stream and a module, and a second team member", () => {
     const s = setupSteps({ ...zero, streams: 1, modules: 0, members: 2 });
-    expect(s.find((x) => x.key === "master")!.done).toBe(false);
+    expect(s.find((x) => x.key === "streams")!.done).toBe(true);
+    expect(s.find((x) => x.key === "modules")!.done).toBe(false);
     expect(s.find((x) => x.key === "team")!.done).toBe(true);
   });
   it("marks settings optional and done when anything changed", () => {
@@ -16,8 +17,8 @@ describe("setup wizard", () => {
     expect(f.optional).toBe(true);
     expect(f.done).toBe(true);
   });
-  it("has the Master, Financial, Team and Roles categories in wizard order", () => {
-    expect(setupSteps(zero).map((s) => s.key)).toEqual(["master", "financial", "team", "roles", "fields", "plan"]);
+  it("follows Manas's order: program, financials, documents, streams, modules, milestones, team, roles", () => {
+    expect(setupSteps(zero).map((s) => s.key)).toEqual(["master", "financial", "documents", "streams", "modules", "milestones", "team", "roles", "fields", "plan"]);
   });
   it("marks Financial done with a contract value and a billing plan, or Time and Material", () => {
     const f = (c: Partial<typeof zero & { contractValue: boolean; billingLines: number; paymentModel: string }>) => setupSteps({ ...zero, ...c }).find((x) => x.key === "financial")!.done;
@@ -34,8 +35,8 @@ describe("setup wizard", () => {
     expect(r(1, 0).done).toBe(true);
   });
   it("maps old step links to the new tabs", () => {
-    expect(STEP_ALIAS.structure).toBe("master");
-    expect(STEP_ALIAS.milestones).toBe("financial");
+    expect(STEP_ALIAS.structure).toBe("streams");
+    expect(STEP_ALIAS.details).toBe("master");
   });
   it("makes stream keys", () => {
     expect(streamKey("SAP Stabilisation")).toBe("SAP-STABILISATION");

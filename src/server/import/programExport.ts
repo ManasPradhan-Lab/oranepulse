@@ -7,8 +7,9 @@ import ExcelJS from "exceljs";
 import { db } from "@/lib/db";
 import { ownerShown } from "@/lib/assignees";
 import { treeOrder } from "@/lib/grid";
-import { ROLE_LABEL } from "@/lib/permissions";
 import { EXPORT_COLUMNS, MASTER_SHEETS, TEMPLATE_COLUMNS, styleHeader } from "./taskTemplate";
+import { masterRows } from "./masterSheets";
+import { addProgramSheet, setupValues } from "./masterSheetDefs";
 
 const STATUS_TEXT: Record<string, string> = { NOT_STARTED: "Not Started", IN_PROGRESS: "In Progress", ON_HOLD: "On Hold", COMPLETE: "Complete" };
 const ID_FILL: ExcelJS.Fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEDEFF2" } };
@@ -30,9 +31,6 @@ export async function buildProgramExport(programId: string, opts: { money: boole
   });
   const ordered = treeOrder(tasks, streams.flatMap((s) => s.modules.map((m) => m.id)));
   const byId = new Map(tasks.map((t) => [t.id, t]));
-  const leads = await db.user.findMany({ where: { id: { in: [...moduleById.values()].map((m) => m.leadId).filter((x): x is string => !!x) } }, select: { id: true, email: true } });
-  const milestones = await db.milestone.findMany({ where: { programId }, orderBy: [{ due: "asc" }, { code: "asc" }], include: { stream: { select: { name: true } } } });
-  const team = await db.membership.findMany({ where: { programId, user: { active: true } }, include: { user: { select: { name: true, email: true } } }, orderBy: { user: { name: "asc" } } });
 
   const wb = new ExcelJS.Workbook();
   wb.creator = "Orane Pulse";
@@ -71,15 +69,18 @@ export async function buildProgramExport(programId: string, opts: { money: boole
     finish(sh, cols.length, idCols);
     return sh;
   };
-  sheet("Streams", ["Pulse ID", ...head(MASTER_SHEETS.Streams)], streams.map((s) => [s.id, s.name, s.weightPct || null]));
-  sheet("Modules", ["Pulse ID", ...head(MASTER_SHEETS.Modules)], streams.flatMap((s) => s.modules.map((m) => [m.id, s.name, m.code, m.name, m.weightPct || null, leads.find((l) => l.id === m.leadId)?.email ?? null])));
-  const msCols = ["Pulse ID", "Ref", ...head(MASTER_SHEETS.Milestones).filter((h) => opts.money || h !== "Value")];
-  const ms = sheet("Milestones", msCols, milestones.map((m) => {
-    const v: Record<string, unknown> = { "Pulse ID": m.id, Ref: m.ref, "Milestone Code *": m.code, "Milestone Name *": m.name, Stream: m.stream?.name ?? null, "Due Date": day(m.due), Value: m.value == null ? null : Number(m.value), "Weight %": m.weightPct };
-    return msCols.map((h) => v[h] ?? null);
-  }), [1, 2]);
-  ms.getColumn(msCols.indexOf("Due Date") + 1).numFmt = "dd mmm yyyy";
-  sheet("Team", [...head(MASTER_SHEETS.Team), "Name"], team.map((m) => [m.user.email, ROLE_LABEL[m.role], m.user.name]), [3]);
+  const M = await masterRows(programId, { money: opts.money, team: true });
+  addProgramSheet(wb, M.program, opts.money);
+  sheet("Streams", ["Pulse ID", ...head(MASTER_SHEETS.Streams)], M.Streams.map((r) => [r.id, ...setupValues("streams", r)]));
+  sheet("Modules", ["Pulse ID", ...head(MASTER_SHEETS.Modules)], M.Modules.map((r) => [r.id, ...setupValues("modules", r)]));
+  const msHead = head(MASTER_SHEETS.Milestones);
+  const keep = msHead.map((h) => opts.money || h !== "Value");
+  const msCols = ["Pulse ID", "Ref", ...msHead.filter((_, i) => keep[i])];
+  const ms = sheet("Milestones", msCols, M.Milestones.map((r) => [r.id, r.ref, ...setupValues("milestones", r).filter((_, i) => keep[i])]), [1, 2]);
+  for (const h of ["Planned Start", "Planned End"]) ms.getColumn(msCols.indexOf(h) + 1).numFmt = "dd mmm yyyy";
+  sheet("Team", [...head(MASTER_SHEETS.Team), "Name"], M.Team.map((r) => [r["Email *"], r["Role *"], r.Name]), [3]);
+  const resCols = head(MASTER_SHEETS.Resources);
+  sheet("Resources", resCols, M.Resources.map((r) => resCols.map((h) => (r as Record<string, unknown>)[h] ?? null)), []);
   sheet("Custom Fields", ["Slot", "Label", "Type"], fields.map((f) => [f.slot, f.label, f.type]), [1, 2, 3]);
 
   // ------------------------------------------------------------ Notes
@@ -103,7 +104,7 @@ export async function buildProgramExport(programId: string, opts: { money: boole
     ...TEMPLATE_COLUMNS.filter(([c]) => c !== "Row ID").map(([c, n]) => [c, n] as [string, string]),
   ];
   for (const [name, cols] of Object.entries(MASTER_SHEETS)) {
-    lines.push(["", ""], [`${name.toUpperCase()} SHEET`, name === "Team" ? "Existing users and their role in this program." : "Pulse ID first; change names, codes and weights here."]);
+    lines.push(["", ""], [`${name.toUpperCase()} SHEET`, name === "Team" ? "Existing users and their role in this program." : name === "Resources" ? "People allocated to this program. New people are added; existing ones keep their details and get this allocation." : "Pulse ID first; change names, codes and weights here."]);
     for (const [c, n] of cols) if (opts.money || c !== "Value") lines.push([c, n]);
   }
   for (const l of lines) notes.addRow(l);

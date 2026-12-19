@@ -6,6 +6,8 @@ import { db } from "@/lib/db";
 import { canCreateProgram } from "@/lib/permissions";
 import { DateInput } from "@/components/DateInput";
 import { SubmitButton } from "@/components/SubmitButton";
+import { MasterSelect } from "@/components/masters/MasterSelect";
+import { getOptions } from "@/server/masters/options";
 import { createProgram } from "@/server/programs/actions";
 
 export const metadata = { title: "New Program · Orane Pulse" };
@@ -16,9 +18,10 @@ export default async function NewProgram({ searchParams }: { searchParams: Promi
   const { e, name = "", code = "", customer = "" } = await searchParams;
   const [types, portfolios, customers] = await Promise.all([
     db.projectType.findMany({ orderBy: { digit: "asc" } }),
-    db.portfolio.findMany({ orderBy: { name: "asc" } }),
-    db.customer.findMany({ orderBy: { name: "asc" }, select: { name: true } }),
+    db.portfolio.findMany({ where: { active: true }, orderBy: [{ sort: "asc" }, { name: "asc" }] }),
+    db.customer.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { name: true } }),
   ]);
+  const currencies = await getOptions("currency");
   return (
     <>
       <div className="crumbs"><Link href="/programs">Programs</Link> / New Program</div>
@@ -40,10 +43,18 @@ export default async function NewProgram({ searchParams }: { searchParams: Promi
           </label>
           <label>Customer<input name="customer" list="customers" defaultValue={customer} placeholder="Type a name or pick one" /></label>
           <datalist id="customers">{customers.map((c) => <option key={c.name} value={c.name} />)}</datalist>
-          <label>Currency<input name="currency" defaultValue="USD" maxLength={3} /></label>
+          <label>Currency<MasterSelect name="currency" options={currencies} current="USD" blank="" /></label>
           <DateInput name="start" label="Start " />
           <DateInput name="end" label="End " />
-          <p className="small full">The project number is given automatically from the engagement type (2001, 2002… for Digital Transformation). Next a short setup takes you through streams, modules, milestones, team and the plan.</p>
+          <fieldset className="full master-box">
+            <legend>Set Up Everything in One Go (Optional)</legend>
+            <p className="small muted">Download the master template, fill its sheets in Excel (Program and financials, Streams, Modules, Milestones, Team, Resources and Tasks) and attach it here. After Create you see a preview of everything it will set up, and nothing is saved until you Approve.</p>
+            <div className="form-row">
+              <a className="btn" href="/api/import/template" download>Download Master Template</a>
+              <label className="small">Filled Master Template (.xlsx)<input type="file" name="master" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" /></label>
+            </div>
+          </fieldset>
+          <p className="small full">The project number is given automatically from the engagement type (2001, 2002… for Digital Transformation). Without a template, a short setup takes you through financials, documents, streams, modules, milestones, team and the plan.</p>
           <div className="full"><SubmitButton>Create Program</SubmitButton> <Link className="btn" href="/programs">Cancel</Link></div>
         </form>
       </section>
