@@ -17,6 +17,8 @@ h1 { font-size: 22px; font-weight: 600; margin: 4px 0 8px; display: flex; gap: 1
 .brand { display: flex; align-items: center; gap: 10px; color: #44546f; font-size: 15px; }
 .brand-sep { width: 1px; height: 20px; background: var(--border); }
 .search { flex: 0 1 420px; margin-left: 24px; border: 1px solid var(--border); border-radius: 3px; padding: 6px 10px; font: inherit; }
+.prog-switch select { font: inherit; font-size: 13px; max-width: 240px; height: 30px; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 3px; padding: 0 6px; cursor: pointer; }
+.prog-switch.on select { border-color: var(--link); background: var(--sel); font-weight: 600; }
 .top-right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
 .who { display: flex; align-items: center; gap: 8px; } .who small { display: block; color: var(--muted); font-size: 11px; }
 .avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--brand); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; }

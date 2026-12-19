@@ -50,8 +50,8 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
 
 async function Register({ sp, qs }: { sp: SP; qs: (o: Partial<SP>) => string }) {
   const user = await requireUser();
-  const r = await buildRegister(user, sp.m, { programId: sp.p, streamId: sp.s, moduleId: sp.mod, q: sp.q });
-  const prog = r.programs.find((p) => p.id === sp.p);
+  const r = await buildRegister(user, sp.m, { programId: sp.p || user.focusProgramId || undefined, streamId: sp.s, moduleId: sp.mod, q: sp.q });
+  const prog = r.programs.find((p) => p.id === (sp.p || user.focusProgramId));
   const streamProgs = r.programs.filter((p) => r.progSettings.get(p.id)?.projectLevel !== "PROGRAM");
   const showProject = prog ? r.progSettings.get(prog.id)?.projectLevel !== "PROGRAM" : streamProgs.length > 0;
   const streams = prog ? (showProject ? prog.streams : []) : streamProgs.flatMap((p) => p.streams);
@@ -78,7 +78,7 @@ async function Register({ sp, qs }: { sp: SP; qs: (o: Partial<SP>) => string }) 
         <AutoSubmit>
           <input type="hidden" name="tab" value="register" />
           <input type="hidden" name="m" value={r.month} />
-          <label className="small">Program <select name="p" defaultValue={sp.p ?? ""}><option value="">All</option>{r.programs.map((p) => <option key={p.id} value={p.id}>{p.number} · {p.code}</option>)}</select></label>
+          <label className="small">Program <select name="p" defaultValue={sp.p || user.focusProgramId || ""}><option value="">All</option>{r.programs.map((p) => <option key={p.id} value={p.id}>{p.number} · {p.code}</option>)}</select></label>
           {showProject && <label className="small">Project / Stream <select name="s" defaultValue={sp.s ?? ""}><option value="">All</option>{streams.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}
           <label className="small">Module <select name="mod" defaultValue={sp.mod ?? ""}><option value="">All</option>{modules.map((m) => <option key={m.id} value={m.id}>{m.code} · {m.name}</option>)}</select></label>
           <input name="q" defaultValue={sp.q ?? ""} placeholder="Find a Person" aria-label="Find a person" />

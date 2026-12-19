@@ -14,10 +14,11 @@ type SP = { p?: string; s?: string; mod?: string; q?: string; st?: string; e?: s
 export default async function ResourcesPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
   const user = await requireUser();
+  if (!sp.p && user.focusProgramId) sp.p = user.focusProgramId; // top-bar program switcher
   const roles = [user.orgRole, ...user.memberships.map((m) => m.role)];
   if (isCustomer(user.orgRole) || !roles.some((r) => canView(r, "RESOURCES"))) redirect("/attendance");
   const v = await loadViewer(user);
-  const all = await scopedPeople(v, { includeExited: sp.st === "EXITED" });
+  const all = await scopedPeople(v, { programId: user.focusProgramId ?? undefined, includeExited: sp.st === "EXITED" });
   const programs = await filterOptions(all);
   let rows = await scopedPeople(v, { programId: sp.p, streamId: sp.s, moduleId: sp.mod, q: sp.q, includeExited: sp.st === "EXITED" });
   if (sp.st) rows = rows.filter((r) => r.status === sp.st);

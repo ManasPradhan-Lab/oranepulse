@@ -4,15 +4,21 @@ import { redirect } from "next/navigation";
 import type { Role } from "@prisma/client";
 import { EMAIL_COOKIE, readSession, sessionHours, signSession, SESSION_COOKIE } from "./session";
 import { db } from "./db";
+import { PROGRAM_COOKIE } from "./prefs";
 import { canOpenProgram, roleIn, type Area, canView } from "./permissions";
 
 /** The signed-in user, or a redirect to /login. Always re-read from the DB so a disabled user or reset password is out at once. */
 export async function requireUser() {
-  const s = await readSession((await cookies()).get(SESSION_COOKIE)?.value);
+  const jar = await cookies();
+  const s = await readSession(jar.get(SESSION_COOKIE)?.value);
   if (!s) redirect("/login");
   const user = await db.user.findUnique({ where: { id: s.uid }, include: { memberships: true } });
   if (!user || !user.active || user.sessionVersion !== s.sv) redirect("/login");
-  return user;
+  // Top-bar program switcher: a chosen program the user may open narrows programScope() to it; else All Programs.
+  const code = jar.get(PROGRAM_COOKIE)?.value;
+  const focus = code ? await db.program.findUnique({ where: { code }, select: { id: true, code: true } }) : null;
+  const ok = focus && canOpenProgram(user, focus.id);
+  return { ...user, focusProgramId: ok ? focus.id : null, focusProgramCode: ok ? focus.code : null };
 }
 export type CurrentUser = Awaited<ReturnType<typeof requireUser>>;
 
