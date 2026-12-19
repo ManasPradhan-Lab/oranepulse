@@ -1,0 +1,39 @@
+"use server";
+// Files attached to a task from the Plan Grid's task pane (Manas, 19 Dec: "quickly write a description and attach a file").
+// They are ordinary vault documents linked to the task (linkedType TASK), filed under Tasks / <module> and tagged with
+// the task's stream, module and milestone, so they also show in Documents.
+import { z } from "zod";
+import { requireUser } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { audit } from "@/lib/audit";
+import { canEditItem, roleIn } from "@/lib/permissions";
+import { isOnTask } from "@/lib/assignees";
+import { checkUpload, ensureFolder, saveDocument } from "@/server/delivery/docstore";
+
+const KINDS = { REFERENCE: "Reference Document", FRD: "FRD", SOLUTION: "Solution Document", EVIDENCE: "Evidence", OTHER: "Document" } as const;
+type Res = { ok: true; note: string } | { ok: false; error: string };
+
+/** Uploads one file to the task. Same rights as editing the task. */
+export async function attachTaskFile(form: FormData): Promise<Res> {
+  const user = await requireUser();
+  const v = z.object({ taskId: z.string().min(1), kind: z.enum(Object.keys(KINDS) as [keyof typeof KINDS]).default("REFERENCE") })
+    .safeParse({ taskId: form.get("taskId"), kind: form.get("kind") || undefined });
+  if (!v.success) return { ok: false, error: "Choose a task and a file." };
+  const t = await db.task.findUnique({ where: { id: v.data.taskId }, include: { module: { include: { stream: true } }, assignees: { select: { userId: true } } } });
+  if (!t || t.kind === "SECTION") return { ok: false, error: "Task not found." };
+  const role = roleIn(user, t.module.stream.programId);
+  if (!role || !canEditItem(role, "PLAN", isOnTask(t, user.id))) return { ok: false, error: "You can't change this task." };
+  const file = form.get("file");
+  const err = checkUpload(file);
+  if (err) return { ok: false, error: err };
+  const f = file as File;
+  const programId = t.module.stream.programId;
+  const r = await saveDocument({
+    programId, userId: user.id, file: f, folderId: await ensureFolder(programId, "PROJECT", ["Tasks", t.module.code]),
+    title: `${t.ref ? `${t.ref} · ` : ""}${f.name}`, kind: v.data.kind === "REFERENCE" ? "OTHER" : v.data.kind, linkedType: "TASK", linkedId: t.id,
+    after: async (tx, docId) => { await tx.document.update({ where: { id: docId }, data: { streamId: t.module.streamId, moduleId: t.moduleId, milestoneId: t.milestoneId } }); },
+  });
+  const label = KINDS[v.data.kind];
+  await audit("DOCUMENT_UPLOADED", { userId: user.id, entity: "Document", entityId: r.documentId, programId, ref: t.ref, summary: `attached ${label} "${f.name.slice(0, 60)}" to ${t.ref ?? t.title.slice(0, 40)}` });
+  return { ok: true, note: `${label} attached.` };
+}

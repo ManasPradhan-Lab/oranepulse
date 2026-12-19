@@ -102,8 +102,12 @@ export type CustDep = { id: string; ref: string | null; description: string | nu
 export type LinkRow = { type: "MODULE" | "MILESTONE"; id: string; label: string };
 
 /** Task page panel: blockers first ("why it's waiting"), then what it holds up, then where else it is shown. */
-export function RelationsPanel({ taskId, taskLabel, waitsOn, blocks, customer, links, places, canEdit, autoDefault }: {
+export function RelationsPanel({ taskId, taskLabel, waitsOn, blocks, customer, links, places, canEdit, autoDefault, onOpen, onChanged }: {
   taskId: string; taskLabel: string; waitsOn: DepRow[]; blocks: DepRow[]; customer: CustDep[]; links: LinkRow[]; places: Place[]; canEdit: boolean; autoDefault: boolean;
+  /** In the grid's task pane: open another task in the pane instead of going to its page. */
+  onOpen?: (id: string) => void;
+  /** In the grid's task pane: reload the pane after a change. */
+  onChanged?: () => void;
 }) {
   const router = useRouter();
   const [mode, setMode] = useState<Mode | null>(null);
@@ -112,13 +116,13 @@ export function RelationsPanel({ taskId, taskLabel, waitsOn, blocks, customer, l
   const run = (f: () => Promise<{ ok: true; note?: string } | { ok: false; error: string }>) => start(async () => {
     const r = await f();
     setNote(r.ok ? (r.note ? { text: r.note } : null) : { text: r.error, bad: true });
-    router.refresh();
+    if (onChanged) onChanged(); else router.refresh();
   });
   const open = waitsOn.filter((d) => d.other.status !== "COMPLETE");
   const waiting = open.length + customer.length;
   const row = (d: DepRow, side: "waits" | "blocks") => (
     <li key={d.id} className={d.other.status === "COMPLETE" ? "done" : ""}>
-      <Link href={`/tasks/${d.other.id}`}><b>{d.other.ref ?? ""}</b> {d.other.title}</Link>
+      <Link href={`/tasks/${d.other.id}`} onClick={onOpen ? (e) => { e.preventDefault(); onOpen(d.other.id); } : undefined}><b>{d.other.ref ?? ""}</b> {d.other.title}</Link>
       <span className="muted small"> · {d.other.owner ?? "No owner"} · {STATUS[d.other.status]}{d.other.plannedEnd ? ` · due ${d.other.plannedEnd}` : ""}</span>
       {d.other.late && d.other.status !== "COMPLETE" && <span className="loz late">Late</span>}
       {canEdit ? (
@@ -157,7 +161,7 @@ export function RelationsPanel({ taskId, taskLabel, waitsOn, blocks, customer, l
         ))}
         {!links.length && <li className="muted">Only in its home module.</li>}
       </ul>
-      {mode && <RelationDialog taskId={taskId} taskLabel={taskLabel} mode={mode} places={places} autoDefault={autoDefault} onClose={() => setMode(null)} onDone={(n) => setNote(n ? { text: n } : null)} />}
+      {mode && <RelationDialog taskId={taskId} taskLabel={taskLabel} mode={mode} places={places} autoDefault={autoDefault} onClose={() => setMode(null)} onDone={(n) => { setNote(n ? { text: n } : null); onChanged?.(); }} />}
     </section>
   );
 }
