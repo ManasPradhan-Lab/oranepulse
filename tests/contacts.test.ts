@@ -25,3 +25,17 @@ describe("resource contacts", () => {
     }
   });
 });
+
+describe("add users rows", () => {
+  it("parses roles and organizations", async () => {
+    const { checkUserRow, isBlank, toRole } = await import("@/lib/userRows");
+    expect(toRole("module lead")).toBe("MODULE_LEAD");
+    expect(toRole("Customer Project Manager")).toBe("CUST_PM");
+    expect(isBlank({ org: "Orane" })).toBe(true);
+    const cust = [{ id: "EEP", name: "Ethiopian Electric Power" }], progs = [{ id: "p1", code: "EEPD", customerId: "EEP" }];
+    expect(checkUserRow({ name: "Ann Lee", email: "ann@x.com", role: "Engineer", org: "Orane", program: "eepd" }, cust, progs)).toMatchObject({ ok: true, row: { role: "ENGINEER", customerId: null, program: { id: "p1" } } });
+    expect(checkUserRow({ name: "Abe T", email: "abe@x.com", role: "Customer Sponsor", program: "EEPD" }, cust, progs)).toMatchObject({ ok: true, row: { customerId: "EEP" } });
+    expect(checkUserRow({ name: "Abe T", email: "abe@x.com", role: "Engineer", org: "Ethiopian Electric Power" }, cust, progs).ok).toBe(false);
+    expect(checkUserRow({ name: "Abe T", email: "abe@x.com", role: "Wizard" }, cust, progs).ok).toBe(false);
+  });
+});
