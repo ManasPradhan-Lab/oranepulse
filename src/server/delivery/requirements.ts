@@ -116,6 +116,24 @@ export async function updateFrd(form: FormData) {
 }
 
 /**
+ * Deletes an FRD with its Gaps (Manas 19 Dec: from the left pane). The Gaps' Solution IDs and task links go with them;
+ * the tasks stay in the plan (their FRD/Gap is cleared) and attached files stay in Documents, unlinked.
+ */
+export async function deleteFrd(form: FormData) {
+  const v = z.object({ id: z.string(), confirm: z.literal("yes") }).parse(Object.fromEntries(form));
+  const f = await db.frd.findUniqueOrThrow({ where: { id: v.id }, include: { module: { include: { stream: true } }, _count: { select: { gaps: true } } } });
+  const { program, may, user } = await programAction(f.module.stream.programId);
+  if (!may.req.edit || may.customer) throw new Error("Not allowed");
+  await db.$transaction([
+    db.document.updateMany({ where: { programId: program.id, linkedType: "FRD", linkedId: f.id }, data: { linkedType: null, linkedId: null } }),
+    db.frd.delete({ where: { id: f.id } }),
+  ]);
+  await audit("FRD_DELETED", { userId: user.id, programId: program.id, ref: f.ref ?? undefined, entity: "Frd", entityId: f.id, detail: { ref: f.ref, title: f.title, gaps: f._count.gaps } });
+  revalidatePath(reqPage(program.code));
+  back(reqPage(program.code), { ok: `${f.ref ?? f.title} deleted with its ${f._count.gaps} Gap${f._count.gaps === 1 ? "" : "s"}. Tasks and files were kept.` });
+}
+
+/**
  * Attaches files to an FRD (Manas 19 Dec: more than one document per FRD, each kept in the Documents vault too).
  * Every file becomes its own document under Project Vault › Requirements › <module>, linked to the FRD. The first one
  * becomes the FRD's main document (the preview). With `documentId`, the one file is a new version of that document instead.
