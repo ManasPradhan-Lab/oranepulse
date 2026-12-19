@@ -24,6 +24,14 @@ export const TEMPLATE_COLUMNS = [
   ["Status", "Not Started, In Progress, On Hold or Complete. Blank = from % Complete."],
   ["Gap IDs", "Optional. Requirement codes, comma separated, e.g. FG-PS-001, FG-PS-004."],
 ] as const;
+/** Extra Tasks columns of the whole-programme export (Download Whole Programme). The parser knows them, so they never
+ *  become custom fields; a plain template upload simply doesn't have them. */
+export const EXPORT_COLUMNS = [
+  ["Pulse ID", "Pulse's own ID of the row. Don't change it: re-uploading updates the row with this ID. Leave it blank on rows you add."],
+  ["Ref", "Task reference, e.g. 2001-TSK-0042 (for reading; set by Pulse)."],
+  ["Parent ID", "Pulse ID of the row this one sits under (a section or a parent task). Blank = top level, or the Section column."],
+  ["Type", "Task or Section. Only for new rows: an existing row keeps its type."],
+] as const;
 /** Master setup sheets (optional): fill them once to set up a program before or with its tasks. */
 export const MASTER_SHEETS = {
   Streams: [
@@ -55,6 +63,8 @@ const header = (h: string) => h.replace(/\s*\*\s*$/, "").trim().toLowerCase();
 const CUSTOM_NOTE = "Custom field of this program. Any extra column after Gap IDs becomes a custom field with that label (up to 10 per program).";
 
 const STATUS: Record<string, TaskStatus> = { "not started": "NOT_STARTED", "in progress": "IN_PROGRESS", "on hold": "ON_HOLD", complete: "COMPLETE", completed: "COMPLETE", done: "COMPLETE" };
+/** Short stable hash (FNV-1a, base 36) for keys of rows added to an export. */
+const hash = (x: string) => { let h = 0x811c9dc5; for (let i = 0; i < x.length; i++) h = Math.imul(h ^ x.charCodeAt(i), 0x01000193) >>> 0; return h.toString(36); };
 const safe = (x: string) => x.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60) || "x";
 
 /** The downloadable template: Tasks sheet with the exact columns and one example row, plus a Notes sheet. */
@@ -108,7 +118,7 @@ export async function buildTemplate(customLabels: string[] = [], master?: Master
 }
 
 /** Bold header; required columns (" *") get a red star colour and a light fill. */
-function styleHeader(ws: ExcelJS.Worksheet) {
+export function styleHeader(ws: ExcelJS.Worksheet) {
   const row = ws.getRow(1);
   row.font = { bold: true };
   row.eachCell((c) => {
@@ -139,62 +149,103 @@ export function parseTaskTemplate(wb: ExcelJS.Workbook, source = "tasks.xlsx"): 
   const issue = (k: string) => { issues[k] = (issues[k] ?? 0) + 1; };
   const v = (r: Cell[], name: string) => { const i = col(name); return i >= 0 ? r[i] ?? null : null; };
   // Extra columns = custom fields, by label (writeProgram matches them to the program's slots).
-  const known = new Set(TEMPLATE_COLUMNS.map(([c]) => header(c)));
+  const known = new Set([...TEMPLATE_COLUMNS, ...EXPORT_COLUMNS].map(([c]) => header(c)));
   const extra = (rows[0] ?? []).map((c, i) => ({ i, label: (s(c) ?? "").replace(/\s*\*\s*$/, "").trim() })).filter((x) => x.label && !known.has(header(x.label))).slice(0, 10);
 
   const out: ParsedProgram = {
-    source, reportDate: null, ragGreen: -0.05, ragAmber: -0.15, streams: [], modules: [], milestones: [],
+    source, origin: "TEMPLATE", reportDate: null, ragGreen: -0.05, ragAmber: -0.15, streams: [], modules: [], milestones: [],
     customFields: extra.map((x, k) => ({ slot: k + 1, label: x.label.slice(0, 40), type: /date|eta/i.test(x.label) ? "date" : "text" })), gaps: [], tasks: [],
     dependencies: [], risks: [], openItems: [], deliverables: [], scopeItems: [], resources: [], lifecycle: null, issues,
   };
   const streamKey = (name: string) => {
     let st = out.streams.find((x) => x.name === name);
-    if (!st) { st = { key: safe(name).toUpperCase().slice(0, 12), name, weightPct: 0 }; out.streams.push(st); }
+    if (!st) {
+      // Keys are cut to 12 characters, so "SAP Stabilisation" and "SAP Stabilisation 2" would share one: number the later.
+      const base = safe(name).toUpperCase().slice(0, 12);
+      let key = base;
+      for (let n = 2; out.streams.some((x) => x.key === key); n++) key = `${base}-${n}`;
+      st = { key, name, weightPct: 0 }; out.streams.push(st);
+    }
     return st.key;
   };
   readMaster(wb, out, streamKey, issue);
   const fixedStreams = new Map(out.streams.map((x) => [x.key, x.weightPct]));
   const fixedModules = new Map(out.modules.map((m) => [m.code, m.weightPct]));
   const seen = new Set<string>();
+  // Whole-programme export: rows carry a Pulse ID (update that task), Parent ID and Type. Rows added in Excel have none.
+  const exported = col("Pulse ID") >= 0;
+  type Row = ParsedProgram["tasks"][number];
+  const pending: { t: Row; parentPulseId: string | null; section: string | null; streamKey: string }[] = [];
+  const byPulseId = new Map<string, Row>();
   rows.slice(1).forEach((r, i) => {
     const title = s(v(r, "Task"));
     const mc = s(v(r, "Module Code"))?.toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 12);
     if (!title && !mc) return;
     if (!title || !mc) { issue("row without Module Code or Task: skipped"); return; }
-    const sk = streamKey(s(v(r, "Stream")) ?? "Main");
+    const pulseId = s(v(r, "Pulse ID"));
+    if (pulseId && byPulseId.has(pulseId)) { issue("same Pulse ID twice: later row skipped (copy rows without their Pulse ID)"); return; }
+    const isSection = /^section$/i.test(s(v(r, "Type")) ?? "");
+    // Blank Stream: the module's stream when the module is already known, else Main.
+    const sk = streamKey(s(v(r, "Stream")) ?? out.streams.find((x) => x.key === out.modules.find((m) => m.code === mc)?.streamKey)?.name ?? "Main");
     if (!out.modules.some((m) => m.code === mc)) out.modules.push({ code: mc, name: s(v(r, "Module Name")) ?? mc, streamKey: sk, sourceSheet: ws.name, weightPct: 0 });
-    const section = s(v(r, "Section"));
-    let parentKey: string | null = null;
-    if (section) {
-      parentKey = `${safe(mc)}-S-${safe(section.toLowerCase())}`;
-      if (!out.tasks.some((t) => t.key === parentKey))
-        out.tasks.push({ key: parentKey, parentKey: null, moduleCode: mc, kind: "SECTION", srcRowNo: null, activityCode: null, gapCodes: [], milestoneCode: null, title: section.slice(0, 200),
-          detail: null, ownerName: null, plannedStart: null, plannedEnd: null, actualStart: null, actualEnd: null, pct: 0, status: "NOT_STARTED", sourceStatus: null, custom: {}, itemType: "TASK", lifecycleStep: null });
-    }
-    const ms = s(v(r, "Milestone"))?.toUpperCase() ?? null;
+    const ms = isSection ? null : s(v(r, "Milestone"))?.toUpperCase() ?? null;
     if (ms && !out.milestones.some((m) => (m.streamKey === sk || m.streamKey === null) && m.code === ms)) out.milestones.push({ streamKey: sk, code: ms, name: ms, due: null });
     let pct = num(v(r, "% Complete")) ?? 0;
     if (pct > 1) pct = pct / 100;
     pct = Math.max(0, Math.min(1, pct));
-    const raw = s(v(r, "Status"));
+    const raw = isSection ? null : s(v(r, "Status"));
     let status: TaskStatus = raw ? STATUS[raw.toLowerCase()] ?? "NOT_STARTED" : pct >= 1 ? "COMPLETE" : pct > 0 ? "IN_PROGRESS" : "NOT_STARTED";
     if (raw && !STATUS[raw.toLowerCase()]) issue(`status not understood: "${raw}"`);
+    if (status === "COMPLETE" && pct < 1 && num(v(r, "% Complete")) !== null) issue("Status Complete with % Complete below 100: kept Complete (100%)");
     if (status === "COMPLETE") pct = 1;
     else if (pct >= 1) status = "COMPLETE";
-    const rowId = s(v(r, "Row ID")) ?? String(i + 2);
-    let key = `${safe(mc)}-R${safe(rowId)}`;
-    if (seen.has(key)) { issue("same Row ID twice: later rows renumbered"); let n = 2; while (seen.has(`${key}-${n}`)) n++; key = `${key}-${n}`; }
+    // Key: the Pulse ID when there is one; else Row ID / row number (template), or module + title for rows added to an export,
+    // so uploading the same edited file twice updates the new rows instead of adding them again.
+    const rowId = s(v(r, "Row ID")) ?? (exported ? `N${hash(`${isSection ? "S" : "T"}|${title}|${s(v(r, "Section")) ?? ""}|${s(v(r, "Parent ID")) ?? ""}`)}` : String(i + 2));
+    let key = pulseId ? `ID-${safe(pulseId)}` : `${safe(mc)}-R${safe(rowId)}`;
+    if (seen.has(key)) { issue(pulseId ? "same Pulse ID twice: later row skipped" : "same Row ID twice: later rows renumbered"); if (pulseId) return; let n = 2; while (seen.has(`${key}-${n}`)) n++; key = `${key}-${n}`; }
     seen.add(key);
-    const gapCodes = (s(v(r, "Gap IDs")) ?? "").split(/[,;\s]+/).map((x) => x.trim().toUpperCase()).filter(Boolean);
+    const gapCodes = isSection ? [] : (s(v(r, "Gap IDs")) ?? "").split(/[,;\s]+/).map((x) => x.trim().toUpperCase()).filter(Boolean);
     for (const g of gapCodes) if (!out.gaps.some((x) => x.gapCode === g))
       out.gaps.push({ gapCode: g, moduleCode: mc, title: null, milestone: ms ? { streamKey: sk, code: ms } : null, stage: "NOT_STARTED", sourceStatus: null, owner: null, gapType: null, deliveredBy: null, due: null });
-    out.tasks.push({
-      key, parentKey, moduleCode: mc, kind: "TASK", srcRowNo: i + 2, activityCode: null, gapCodes, milestoneCode: ms, title: title.slice(0, 200), detail: s(v(r, "Detail")),
-      ownerName: s(v(r, "Owner")), plannedStart: date(v(r, "Planned Start"), issue), plannedEnd: date(v(r, "Planned End"), issue),
-      actualStart: date(v(r, "Actual Start"), issue), actualEnd: date(v(r, "Actual End"), issue), pct, status, sourceStatus: raw, itemType: "TASK", lifecycleStep: null,
-      custom: Object.fromEntries(extra.flatMap((x, k) => { const c = r[x.i]; const val = c instanceof Date ? isoDate(c) : s(c); return val ? [[String(k + 1), val.slice(0, 500)]] : []; })),
-    });
+    const t: Row = {
+      key, parentKey: null, moduleCode: mc, kind: isSection ? "SECTION" : "TASK", srcRowNo: i + 2, activityCode: null, gapCodes, milestoneCode: ms, title: title.slice(0, 200), detail: s(v(r, "Detail")),
+      ownerName: isSection ? null : s(v(r, "Owner")), plannedStart: date(v(r, "Planned Start"), issue), plannedEnd: date(v(r, "Planned End"), issue),
+      actualStart: date(v(r, "Actual Start"), issue), actualEnd: date(v(r, "Actual End"), issue), pct: isSection ? 0 : pct, status: isSection ? "NOT_STARTED" : status, sourceStatus: raw, itemType: "TASK", lifecycleStep: null,
+      // A blank cell on an exported row clears the field; on a template row it leaves what Pulse has.
+      custom: Object.fromEntries(extra.flatMap((x, k) => { const c = r[x.i]; const val = c instanceof Date ? isoDate(c) : s(c); return val ? [[String(k + 1), val.slice(0, 500)]] : pulseId ? [[String(k + 1), ""]] : []; })),
+      ...(pulseId ? { id: pulseId } : {}),
+    };
+    if (pulseId) byPulseId.set(pulseId, t);
+    out.tasks.push(t);
+    pending.push({ t, parentPulseId: s(v(r, "Parent ID")), section: isSection ? null : s(v(r, "Section")), streamKey: sk });
   });
+  // Parents: Parent ID first (a row in the file, else an existing task checked at upload); then Section, which joins a
+  // Section row of the same module with that title, or makes one just above its first row.
+  for (const { t, parentPulseId, section } of pending) {
+    if (parentPulseId) {
+      const p = byPulseId.get(parentPulseId);
+      if (p && p !== t) t.parentKey = p.key;
+      else if (!p) t.parentId = parentPulseId;
+      continue;
+    }
+    if (!section) continue;
+    const named = out.tasks.find((x) => x.kind === "SECTION" && x.moduleCode === t.moduleCode && x.title.toLowerCase() === section.toLowerCase() && x !== t);
+    if (named) { t.parentKey = named.key; continue; }
+    const key = `${safe(t.moduleCode)}-S-${safe(section.toLowerCase())}`;
+    out.tasks.splice(out.tasks.indexOf(t), 0, { key, parentKey: null, moduleCode: t.moduleCode, kind: "SECTION", srcRowNo: null, activityCode: null, gapCodes: [], milestoneCode: null, title: section.slice(0, 200),
+      detail: null, ownerName: null, plannedStart: null, plannedEnd: null, actualStart: null, actualEnd: null, pct: 0, status: "NOT_STARTED", sourceStatus: null, custom: {}, itemType: "TASK", lifecycleStep: null });
+    t.parentKey = key;
+  }
+  // A parent must not be its own descendant (Parent IDs edited into a loop): break the loop at the row that closes it.
+  const byKey = new Map(out.tasks.map((x) => [x.key, x]));
+  for (const t of out.tasks) {
+    const path = new Set<string>([t.key]);
+    for (let p = t.parentKey ? byKey.get(t.parentKey) : undefined; p; p = p.parentKey ? byKey.get(p.parentKey) : undefined) {
+      if (path.has(p.key)) { issue("Parent IDs form a loop: row moved to the top level"); t.parentKey = null; break; }
+      path.add(p.key);
+    }
+  }
   if (!out.tasks.length && !out.streams.length && !out.modules.length && !out.milestones.length && !out.members?.length)
     throw new Error("Nothing to import: no task rows, and the Streams, Modules, Milestones and Team sheets are empty.");
   // Weights: given ones are kept; the rest share what is left of 100% equally.
@@ -218,20 +269,24 @@ function readMaster(wb: ExcelJS.Workbook, out: ParsedProgram, streamKey: (name: 
     const h = (rows[0] ?? []).map((c) => header(s(c) ?? ""));
     return { rows: rows.slice(1).filter((r) => r.some((c) => c !== null && c !== "")), get: (r: Cell[], col: string) => { const i = h.indexOf(header(col)); return i >= 0 ? r[i] ?? null : null; } };
   };
+  const pulseId = (v: Cell) => { const id = s(v); return id ? { id } : {}; };
   const pctOf = (v: Cell) => { const n = num(v); return n == null ? 0 : n <= 1 && n > 0 ? n * 100 : n; };
   const st = sheet("Streams");
   for (const r of st?.rows ?? []) {
     const name = s(st!.get(r, "Stream"));
     if (!name) { issue("Streams sheet: row without Stream skipped"); continue; }
     const k = streamKey(name);
-    out.streams.find((x) => x.key === k)!.weightPct = pctOf(st!.get(r, "Weight %"));
+    const row = out.streams.find((x) => x.key === k)!;
+    row.weightPct = pctOf(st!.get(r, "Weight %"));
+    const id = s(st!.get(r, "Pulse ID"));
+    if (id) row.id = id;
   }
   const md = sheet("Modules");
   for (const r of md?.rows ?? []) {
     const stream = s(md!.get(r, "Stream")), code = s(md!.get(r, "Module Code"))?.toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 12), name = s(md!.get(r, "Module Name"));
     if (!stream || !code || !name) { issue("Modules sheet: row missing Stream, Module Code or Module Name skipped"); continue; }
     if (out.modules.some((m) => m.code === code)) { issue("Modules sheet: same Module Code twice, later row skipped"); continue; }
-    out.modules.push({ code, name, streamKey: streamKey(stream), sourceSheet: "Modules", weightPct: pctOf(md!.get(r, "Weight %")), leadEmail: s(md!.get(r, "Module Lead Email"))?.toLowerCase() ?? null });
+    out.modules.push({ code, name, streamKey: streamKey(stream), sourceSheet: "Modules", weightPct: pctOf(md!.get(r, "Weight %")), leadEmail: s(md!.get(r, "Module Lead Email"))?.toLowerCase() ?? null, ...pulseId(md!.get(r, "Pulse ID")) });
   }
   const ms = sheet("Milestones");
   for (const r of ms?.rows ?? []) {
@@ -241,7 +296,7 @@ function readMaster(wb: ExcelJS.Workbook, out: ParsedProgram, streamKey: (name: 
     const sk = stream ? streamKey(stream) : null;
     if (out.milestones.some((m) => m.streamKey === sk && m.code === code)) { issue("Milestones sheet: same milestone twice, later row skipped"); continue; }
     const w = num(ms!.get(r, "Weight %"));
-    out.milestones.push({ streamKey: sk, code: code.slice(0, 10), name: name.slice(0, 200), due: date(ms!.get(r, "Due Date"), issue), value: num(ms!.get(r, "Value")), weightPct: w == null ? null : w <= 1 && w > 0 ? w * 100 : w });
+    out.milestones.push({ streamKey: sk, code: code.slice(0, 10), name: name.slice(0, 200), due: date(ms!.get(r, "Due Date"), issue), value: num(ms!.get(r, "Value")), weightPct: w == null ? null : w <= 1 && w > 0 ? w * 100 : w, ...pulseId(ms!.get(r, "Pulse ID")) });
   }
   const tm = sheet("Team");
   const members: { email: string; role: string }[] = [];
