@@ -161,6 +161,8 @@ export function canEditResource(v: Pick<Viewer, "orgRole" | "memberships">, p: P
   if (!pgm.length) return false;
   return !p.allocations.length || p.allocations.some((a) => pgm.includes(a.programId));
 }
+/** The Resource Type whose people belong to a Contractor Company (locked in Masters). */
+export const CONTRACTOR_TYPE = "Contractor";
 /** Allocation still free for one program row: 100 minus every other program's share. */
 export const freeFor = (current: { programId: string; pct: number }[], programId: string) =>
   Math.max(0, 100 - current.filter((a) => a.programId !== programId).reduce((s, a) => s + a.pct, 0));

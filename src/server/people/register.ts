@@ -20,7 +20,7 @@ export async function buildRegister(user: CurrentUser, month: string | undefined
   const today = todayIso();
   const { y, m, key } = parseMonth(month, today);
   const isoDays = monthDays(y, m);
-  const people = await scopedPeople(v, f);
+  const people = await scopedPeople(v, { ...f, attendanceOnly: true });
   const first = new Date(isoDays[0] + "T00:00:00Z"), last = new Date(isoDays[isoDays.length - 1] + "T00:00:00Z");
   const ids = people.map((p) => p.id);
   const [marks, hols, changes] = await Promise.all([

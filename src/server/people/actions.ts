@@ -8,7 +8,7 @@ import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { nextRef } from "@/lib/refs";
 import {
-  allocationError, canChangeAttendance, canEditResource, canSeePay, canDecideLeave, canMarkSelf, canRecommendLeave, canStaff, isAttCode, STAFF_STATUS,
+  allocationError, CONTRACTOR_TYPE, canChangeAttendance, canEditResource, canSeePay, canDecideLeave, canMarkSelf, canRecommendLeave, canStaff, isAttCode, STAFF_STATUS,
   utcDate, workingDays, addDaysIso, type AttCode,
 } from "@/lib/people";
 import { asPerson, loadViewer, todayIso } from "./context";
@@ -254,6 +254,8 @@ const DetailsIn = z.object({
   email: z.union([z.literal(""), z.string().trim().toLowerCase().email("Enter a valid email address.")]),
   phone: z.string().trim().max(30).regex(/^[0-9+()\-. ]*$/, "Phone may hold only digits, spaces and + ( ) - ."),
   resourceType: z.string().trim().max(60),
+  contractorCompany: z.string().trim().max(120).optional(),
+  attendanceApplicable: z.enum(["yes", "no"]).optional(),
   designation: z.string().trim().max(120),
   location: z.string().trim().max(120),
   joinedOn: z.union([z.literal(""), iso]),
@@ -278,16 +280,20 @@ export async function saveResourceDetails(form: FormData) {
   const pay = canSeePay(user.orgRole);
   const data = {
     name: x.name, employeeId: x.employeeId || null, email: x.email || null, phone: x.phone || null, resourceType: x.resourceType || null,
+    contractorCompany: x.resourceType === CONTRACTOR_TYPE ? x.contractorCompany || null : null,
+    ...(x.attendanceApplicable ? { attendanceApplicable: x.attendanceApplicable === "yes" } : {}),
     designation: x.designation || null, location: x.location || null, joinedOn: x.joinedOn ? utcDate(x.joinedOn) : null,
     weeklyHours: x.weeklyHours === "" ? null : x.weeklyHours,
     ...(pay ? { compType: x.compType || null, compAmount: x.compAmount === "" || x.compAmount == null ? null : x.compAmount } : {}),
   };
+  if (data.resourceType === CONTRACTOR_TYPE && !data.contractorCompany)
+    toTab(resourceId, "profile", "edit=1&e=" + encodeURIComponent("Pick the Contractor Company (add it in Admin › Masters if it is missing)."));
   if (data.employeeId && (await db.resource.findFirst({ where: { employeeId: data.employeeId, NOT: { id: resourceId } } })))
     toTab(resourceId, "profile", "edit=1&e=" + encodeURIComponent(`Employee ID ${data.employeeId} is already used by someone else.`));
   if (data.email && (await db.resource.findFirst({ where: { email: data.email, NOT: { id: resourceId } } })))
     toTab(resourceId, "profile", "edit=1&e=" + encodeURIComponent(`${data.email} is already on another person.`));
   const LABEL: Record<string, string> = {
-    name: "Name", employeeId: "Employee ID", email: "Email", phone: "Phone", resourceType: "Type", designation: "Designation", location: "Location",
+    name: "Name", employeeId: "Employee ID", email: "Email", phone: "Phone", resourceType: "Type", contractorCompany: "Contractor Company", attendanceApplicable: "Attendance Applicable", designation: "Designation", location: "Location",
     joinedOn: "Joined On", weeklyHours: "Weekly Hours", compType: "Pay Basis", compAmount: "Salary",
   };
   const changed: Record<string, { from: string; to: string }> = {};

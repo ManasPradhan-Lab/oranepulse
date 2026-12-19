@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import type { CurrentUser } from "@/lib/auth";
 import { ROLE_LABEL } from "@/lib/permissions";
+import { photoUrl } from "@/lib/photo";
 import { navFor } from "@/modules/registry";
 import { NavLinks } from "./NavLinks";
 import { TeamButton } from "./people/TeamButton";
@@ -50,13 +51,14 @@ export async function Shell({ user, children }: { user: CurrentUser; children: R
         <div className="top-right">
           <Link href="/notifications" className="bell" title="Notifications" aria-label={`Notifications, ${unread} unread`}>🔔{unread > 0 && <b>{unread > 99 ? "99+" : unread}</b>}</Link>
           {!user.orgRole.startsWith("CUST_") && <TeamButton />}
-          <span className="who">
-            <span className="avatar">{initials(user.name)}</span>
+          <Link href="/profile" className="who" title="My Profile: photo, phone, location and today's status">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {user.photoKey ? <img src={photoUrl(user)!} alt="" className="avatar" /> : <span className="avatar">{initials(user.name)}</span>}
             <span>
               {user.name}
               <small>{ROLE_LABEL[user.orgRole]}</small>
             </span>
-          </span>
+          </Link>
           <form action="/api/logout" method="post">
             <button className="btn">Sign Out</button>
           </form>

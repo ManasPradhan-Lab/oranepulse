@@ -7,6 +7,9 @@ export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
     changes: [
+      "My Profile (click your name in the top bar): change your own photo, phone and location, and set today's status (In Office, Work From Home, Onsite; Apply Leave opens a leave request). Email stays the sign-in and only Admin changes it. Admin can open anyone's profile from their resource page (Photo and Status). Logged.",
+      "Resource Edit Details: choosing Type Contractor asks for the Contractor Company, picked from the new Admin › Masters › Contractor Companies list (starts with Dyotis and Saltoris). Contractor is locked in Resource Types.",
+      "Attendance Applicable (yes/no) on each resource: people set to No are left out of the Attendance Register and its export, Who's Out, Team Today counts and the attendance part of their Discipline score.",
       "Setup wizard: the Team step uses the full width like Streams and Modules, and grid steps show one Save (in the wizard bar) instead of two.",
       "Program page: the action buttons wrap onto a second line in a narrow window instead of running off the right edge.",
       "Setup › Team is a full-screen grid with blank rows and Back, Save and Next at the top and the bottom. Type a name to pick someone from the Resources master and their email (and phone) fill in; pick the role and allocation %. A new name with a new email (checked as a valid address) is added to the Resources master, gets a Pulse account (they set a password with Forgot Password) and joins the program on Save. Phone is optional. Existing members' role and allocation can be changed in the grid; allocation never goes over 100% across programs. Rows can be pasted from Excel (Name, Email, Phone, Role, Allocation %).",
