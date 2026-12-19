@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   title: "Orane Pulse",
   description: "Orane Pulse · Delivery Hub",
   manifest: "/manifest.webmanifest",
-  icons: { icon: "/icon.png", apple: "/icon.png" },
+  icons: { icon: "/icon.png", apple: "/apple-touch-icon.png" },
 };
 export const viewport: Viewport = { themeColor: "#0073B1" };
 
@@ -26,7 +26,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body>
         {children}
         <SearchableSelects />
-        <script dangerouslySetInnerHTML={{ __html: `if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js')` }} />
+        <script dangerouslySetInnerHTML={{ __html: `if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(function(e){console.warn('Pulse service worker not registered:',e)})` }} />
       </body>
     </html>
   );

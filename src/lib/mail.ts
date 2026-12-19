@@ -5,7 +5,7 @@ import nodemailer from "nodemailer";
 
 export type Mail = { to: string; subject: string; text: string; cc?: string };
 
-let transport: nodemailer.Transporter | null = null;
+let transport: ReturnType<typeof nodemailer.createTransport> | null = null;
 
 export async function sendMail(m: Mail) {
   const url = process.env.SMTP_URL;
