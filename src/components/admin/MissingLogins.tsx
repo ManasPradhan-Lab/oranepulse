@@ -4,6 +4,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { saveContacts } from "@/server/admin/contacts";
+import { noEmailCls, NO_EMAIL_TITLE } from "@/lib/people";
 import { matchUsersAndResources } from "@/server/admin/userPanel";
 
 type Row = { id: string; name: string; designation: string; phone: string; email: string };
@@ -67,7 +68,7 @@ export function MissingLogins({ rows, users, resources, seats }: { rows: Row[]; 
             <thead><tr><th>Resource</th><th>Designation</th><th style={{ minWidth: 280 }}>Work Email</th></tr></thead>
             <tbody>{rows.map((r, i) => (
               <tr key={r.id}>
-                <td><b>{r.name}</b></td>
+                <td className={noEmailCls(r.email)} title={r.email ? undefined : NO_EMAIL_TITLE}><b>{r.name}</b></td>
                 <td className="small">{r.designation || "–"}</td>
                 <td className={`cg-cell${(emails[r.id] ?? "") ? " dirty" : ""}${errs[r.id] ? " bad" : ""}`}>
                   <input type="email" aria-label={`${r.name} email`} value={emails[r.id] ?? ""} placeholder="name@company.com" spellCheck={false}

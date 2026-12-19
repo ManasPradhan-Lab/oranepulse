@@ -2,7 +2,7 @@
 // Monthly Attendance Register (Manas's reference): staff rows x day columns, colour codes, totals on the right.
 // Click a cell to change it (only where the server said the viewer may); every change is logged on the server.
 import { useState, useTransition } from "react";
-import { ATT, type AttCode, type CellCode } from "@/lib/people";
+import { ATT, noEmailCls, NO_EMAIL_TITLE, type AttCode, type CellCode } from "@/lib/people";
 import { clearAttendance, setAttendance } from "@/server/people/actions";
 
 export type GridRow = {
@@ -50,7 +50,7 @@ export function AttendanceGrid({ days, rows }: { days: GridDay[]; rows: GridRow[
           <tbody>
             {rows.map((r) => (
               <tr key={r.id}>
-                <td className="arn"><a href={r.href}>{r.name}</a>{r.email && <small className="arn-mail">{r.email}</small>}<small>{r.sub}</small></td>
+                <td className={`arn ${noEmailCls(r.email)}`} title={r.email ? undefined : NO_EMAIL_TITLE}><a href={r.href}>{r.name}</a>{r.email && <small className="arn-mail">{r.email}</small>}<small>{r.sub}</small></td>
                 {days.map((d, i) => {
                   const c = r.cells[i];
                   const s = c.code ? STYLE[c.code] : null;
