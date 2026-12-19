@@ -62,6 +62,7 @@ table.sortable > thead th[aria-sort]::after { content: " ▲"; font-size: 9px; c
 table.sortable > thead th[aria-sort="descending"]::after { content: " ▼"; }
 /* Excel button on list tables (Program/Delivery Manager and above): at the end of the filter row, else a slim row. */
 .tbl-tools { display: flex; justify-content: flex-end; margin: 0 0 4px; }
+caption.tbl-cap { caption-side: top; text-align: right; padding: 0 0 4px; }
 .tbl-xl { padding: 2px 8px; font-size: 12px; white-space: nowrap; }
 .tbl-xl.in-row { margin-left: auto; }
 /* Searchable dropdowns (src/components/SearchableSelects.tsx): a select with 6+ choices is hidden and a text box takes its place. */
@@ -364,6 +365,7 @@ a.tile { color: inherit; } a.tile:hover { text-decoration: none; border-color: v
 .lane .card .btn { padding: 2px 6px; font-size: 11px; }
 .wkbars { display: flex; gap: 4px; align-items: flex-end; height: 70px; border-bottom: 1px solid var(--row); margin: 6px 0; }
 .wkbars span { display: flex; flex-direction: column-reverse; width: 14px; } .wkbars i { display: block; width: 14px; }
+.wkbars span.muted { display: block; width: auto; align-self: center; }
 .stack textarea, .stack input:not([type=checkbox]), .stack select { font: inherit; border: 1px solid var(--border); border-radius: 3px; padding: 5px 8px; }
 .pre { white-space: pre-wrap; }
 details.widget > summary { cursor: pointer; }

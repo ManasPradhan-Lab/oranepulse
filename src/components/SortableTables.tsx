@@ -105,9 +105,18 @@ function addButton(t: HTMLTableElement) {
   const anchor = t.parentElement?.matches(WRAP) ? t.parentElement : t;
   let prev = anchor.previousElementSibling;
   if (prev?.classList.contains("tbl-xl")) prev = null;
+  const box = anchor.parentElement ? getComputedStyle(anchor.parentElement).display : "";
   if (prev && (prev.matches("form, header, .filters, .form-row") )) {
     btn.classList.add("in-row");
     prev.appendChild(btn);
+  } else if (/grid|flex/.test(box)) {
+    // In a grid or flex layout (e.g. two columns side by side) a row of its own would become a column of its own,
+    // stretched tall beside the table. Keep the button with its table instead, in a caption above the header.
+    const cap = document.createElement("caption");
+    cap.className = "tbl-cap";
+    cap.appendChild(btn);
+    owner.set(cap, t);
+    t.prepend(cap);
   } else {
     const bar = document.createElement("div");
     bar.className = "tbl-tools";
@@ -119,7 +128,7 @@ function addButton(t: HTMLTableElement) {
 
 function mark(root: ParentNode, canExport: boolean) {
   // Drop buttons whose table went away (React re-rendered the page).
-  root.querySelectorAll(".tbl-tools, .tbl-xl").forEach((x) => { const t = owner.get(x); if (!t || !t.isConnected) x.remove(); });
+  root.querySelectorAll(".tbl-tools, .tbl-cap, .tbl-xl").forEach((x) => { const t = owner.get(x); if (!t || !t.isConnected) x.remove(); });
   root.querySelectorAll<HTMLTableElement>("main table").forEach((t) => {
     t.classList.toggle("sortable", eligible(t));
     if (canExport && !t.dataset.xl && exportable(t) && !hasOwnExport(t)) addButton(t);
