@@ -902,12 +902,12 @@ td.nowrap { white-space: nowrap; }
 .req-bar i { display: block; height: 100%; background: var(--g); }
 .req-empty { padding: 18px 4px; }
 .req-pane { position: sticky; top: 8px; max-height: calc(100vh - 110px); overflow: auto; padding-top: 10px; }
-.req-pane .popout-btn { float: right; margin-left: 6px; }
+.req-pane > .popout-btn { position: absolute; top: 10px; right: 12px; z-index: 2; }
+.req-pane:not(.full) .req-pane-head { padding-right: 104px; }
 .req-pane-head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
 .req-pane-head h2 { margin: 0 0 4px; font-size: 17px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .req-pane-actions { margin: 10px 0; }
 .req-pane h3 { font-size: 13px; margin: 0 0 6px; }
-.req-frd-body { display: flex; flex-direction: column; gap: 14px; }
 .req-pdf { width: 100%; height: 460px; border: 1px solid var(--border); border-radius: 3px; background: #fafbfc; }
 .req-nodoc { border: 1px dashed var(--border); border-radius: 3px; padding: 24px; text-align: center; display: flex; flex-direction: column; gap: 4px; }
 .req-quickgap { border-top: 1px solid var(--row); padding-top: 10px; }
@@ -932,10 +932,7 @@ td.nowrap { white-space: nowrap; }
 .req-add .picker { min-width: 0 !important; }
 /* Full screen: the pane covers the page; the FRD pane puts the PDF and the Gap form side by side. */
 .req-pane.full { position: fixed; inset: 0; z-index: 60; max-height: none; border-radius: 0; padding: 14px 20px; overflow: auto; }
-.req-frdpane.full .req-frd-body { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(340px, 1fr); align-items: start; }
-.req-frdpane.full .req-pdf { height: calc(100vh - 150px); }
-.req-frdpane.full .req-quickgap { border-top: 0; padding-top: 0; max-height: calc(100vh - 150px); overflow: auto; }
-.req-pane.full:not(.req-frdpane) > * { max-width: 1100px; }
+.req-pane.full:not(.req-frdpane) > *:not(.popout-btn) { box-sizing: border-box; width: 100%; max-width: 1100px; margin-left: auto; margin-right: auto; }
 body.no-scroll { overflow: hidden; }
 .req-list { overflow-x: auto; }
 /* Up to 1280px wide (e.g. 1024 laptops): the pane slides over the page from the right instead of taking a column,
@@ -1028,7 +1025,6 @@ table.sortable { font-size: 12px; }
 .gg .flash ul { margin: 4px 0 0 18px; padding: 0; }
 .req-cover dt { padding: 4px 8px; font-size: 11.5px; } .req-cover dd { padding: 4px 8px; }
 .req-cover dd.span3 { grid-column: span 3; }
-.req-frdpane.full .req-cover { max-width: 900px; }
 
 /* Task details pane in the Plan Grid (Manas 19 Dec, like Asana): slides in from the right over the grid. */
 .tp { position: fixed; top: 56px; right: 0; bottom: 28px; width: min(500px, 94vw); z-index: 70; display: flex; flex-direction: column;
@@ -1093,3 +1089,35 @@ html[data-theme="paper"] .tp-bar { background: var(--bg); }
 .tp-subs li input[type=checkbox] { margin: 0 2px 0 0; }
 .tp-addsub { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; padding: 5px 8px; margin-top: 6px; border: 1px dashed var(--border); border-radius: 3px; background: transparent; color: var(--text); }
 .tp-addsub:focus { border-style: solid; background: var(--surface); }
+.gg-table td.gg-linked input { color: var(--link); text-decoration: underline; text-decoration-color: rgba(0,115,177,.35); }
+.gg-table td.gg-unlinked input { color: #974f0c; }
+.gg-key-linked { color: var(--link); text-decoration: underline; } .gg-key-unlinked { color: #974f0c; }
+
+/* Requirements: FRD pane layout (19 Dec fix). Side pane = one column; full screen = details on the left, PDF filling the right. */
+.req-pane-actions { position: relative; }
+.req-pane-actions > .importbox { position: static; }
+.req-pane .req-pane-actions > .importbox[open] > .req-pop { left: 0; right: auto; top: calc(100% + 4px); width: min(560px, 100%); max-width: none; box-sizing: border-box; max-height: 70vh; overflow: auto; }
+.req-frd-wrap { display: flex; flex-direction: column; }
+.req-frd-side { display: contents; }
+.req-frd-wrap .req-doc { order: 1; margin-bottom: 14px; }
+.req-frd-wrap .req-quickgap { order: 2; }
+.req-frdpane:not(.full) .req-cover { grid-template-columns: max-content minmax(0, 1fr); }
+.req-frdpane:not(.full) .req-cover dd.span3 { grid-column: auto; }
+.req-pane.full { display: flex; flex-direction: column; }
+.req-pane.full > .popout-btn { position: static; align-self: flex-end; margin: 0 0 6px; }
+.req-frdpane.full .req-frd-wrap { flex: 1; min-height: 0; }
+.req-frdpane.full .req-frd-wrap.has-pdf { display: grid; grid-template-columns: minmax(420px, 1fr) minmax(0, 1.4fr); gap: 20px; }
+.req-frdpane.full .req-frd-wrap.has-pdf .req-frd-side { display: block; overflow: auto; min-height: 0; padding-right: 6px; }
+.req-frdpane.full .req-frd-wrap.has-pdf .req-doc { margin: 0; min-height: 0; display: flex; }
+.req-frdpane.full .req-frd-wrap.has-pdf .req-pdf { height: 100%; min-height: 400px; }
+.req-frdpane.full .req-frd-wrap:not(.has-pdf) { width: 100%; max-width: 1200px; margin: 0 auto; }
+.req-frdpane.full .req-frd-wrap:not(.has-pdf) .req-doc { order: 0; }
+.req-frdpane.full .req-frd-wrap.has-pdf .req-cover { grid-template-columns: max-content minmax(0, 1fr); }
+.req-frdpane.full .req-frd-wrap.has-pdf .req-cover dd.span3 { grid-column: auto; }
+.req-frdpane.full .req-quickgap .req-form.two { grid-template-columns: 1fr 1fr; }
+.req-nofrd { margin-top: 10px; }
+.req-nofrd > summary { white-space: nowrap; list-style: none; cursor: pointer; display: flex; justify-content: space-between; padding: 6px 6px 4px; font-size: 10.5px; text-transform: uppercase; color: var(--muted); letter-spacing: .04em; font-weight: 600; }
+.req-nofrd > summary::-webkit-details-marker { display: none; }
+.req-nofrd > summary::before { content: "▸"; margin-right: 4px; } .req-nofrd[open] > summary::before { content: "▾"; }
+.req-nofrd > summary .n { margin-left: auto; text-transform: none; }
+.req-nofrd a.req-tree-row { display: flex; padding: 4px 8px; border-left: 0; } .req-nofrd a.req-tree-row:hover span { color: var(--link); }
