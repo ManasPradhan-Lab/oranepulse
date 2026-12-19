@@ -53,7 +53,7 @@ export async function scopedPeople(v: Viewer, f: PeopleFilter = {}, test: (v: Vi
 export async function filterOptions(people: PersonRow[]) {
   const progIds = [...new Set(people.flatMap((p) => p.allocations.map((a) => a.programId)))];
   const programs = await db.program.findMany({
-    where: { id: { in: progIds } }, orderBy: { number: "asc" },
+    where: { id: { in: progIds }, closedAt: null }, orderBy: { number: "asc" },
     include: { streams: { orderBy: { name: "asc" }, include: { modules: { orderBy: { code: "asc" }, select: { id: true, code: true, name: true } } } } },
   });
   return programs;
