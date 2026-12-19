@@ -220,15 +220,12 @@ export default async function RequirementsPage({ params, searchParams }: { param
           ))}
           {!frds.length && <p className="muted small">No FRD yet.</p>}
           {withoutFrd.length > 0 && (
-            <>
-              <h6>Modules without an FRD</h6>
-              {withoutFrd.map((m) => (
-                <div key={m.id} className="req-tree-row">
-                  <span title={m.name}>{m.code} · {m.name}</span>
-                  {may.req.edit && <Link className="btn sm" href={`?mod=${m.id}`}>+ FRD</Link>}
-                </div>
-              ))}
-            </>
+            <details className="req-nofrd">
+              <summary title="Modules that have no FRD yet. Click one to create its FRD.">Modules, no FRD <span className="n">{withoutFrd.length}</span></summary>
+              {withoutFrd.map((m) => may.req.edit
+                ? <Link key={m.id} href={`?mod=${m.id}`} className="req-tree-row" title={`Create the FRD for ${m.name}`}><span>{m.code} · {m.name}</span></Link>
+                : <div key={m.id} className="req-tree-row"><span title={m.name}>{m.code} · {m.name}</span></div>)}
+            </details>
           )}
         </nav>
 
@@ -286,7 +283,7 @@ export default async function RequirementsPage({ params, searchParams }: { param
           ) : (
             <div className="req-empty">
               {sp.stage || sp.q ? <p className="muted">No Gaps match this filter. <Link href={url({ frd: frd?.id })}>Clear the filter</Link>.</p>
-                : frd ? <p className="muted">{frd.ref} has no Gaps yet. Add them with the form in the pane on the right, or Import Gaps.</p>
+                : frd ? <p className="muted">{frd.ref} has no Gaps yet. Use Grid Entry above, + New Gap, or Import Gaps to add them.</p>
                   : frds.length ? <p className="muted">No Gaps yet. Open an FRD on the left to add Gaps from it, or Import Gaps.</p>
                     : <p className="muted">No FRD yet. Start with + New FRD.</p>}
             </div>
@@ -301,6 +298,8 @@ export default async function RequirementsPage({ params, searchParams }: { param
           </PopOut>
         ) : frd ? (
           <PopOut className="widget req-pane req-frdpane" label={`FRD ${frd.ref}`}>
+            <div className={`req-frd-wrap${doc?.mime === "application/pdf" ? " has-pdf" : ""}`}>
+            <div className="req-frd-side">
             <div className="req-pane-head">
               <div>
                 <h2>{frd.ref} <span className={frdLoz(frd.status)}>{FRD_STATUS[frd.status]}</span></h2>
@@ -372,17 +371,11 @@ export default async function RequirementsPage({ params, searchParams }: { param
                 );
               })}
             </div>
-            <div className="req-frd-body">
-              <div className="req-doc">
-                {doc?.mime === "application/pdf" ? <iframe className="req-pdf" src={`/api/documents/${doc.id}?inline=1`} title={`${frd.ref} PDF`} />
-                  : doc ? <p className="muted">This file type has no preview. <a href={`/api/documents/${doc.id}`}>Download {doc.fileName}</a>.</p>
-                    : <div className="req-nodoc"><b>No FRD file yet</b><span className="muted small">Use Attach Documents to upload the FRD or pick it from Documents.</span></div>}
-              </div>
               {may.req.edit && (
                 <div className="req-quickgap">
                   <p><Link className="btn primary" href={url({ frd: frd.id, view: "grid" })}>Enter Gaps in a Grid</Link> <span className="muted small">fast entry, one row per Gap, paste from Excel</span></p>
                   <h3>Or add one Gap here</h3>
-                  <p className="muted small">Read the FRD, then type each Gap here. Full screen puts the PDF and this form side by side.</p>
+                  <p className="muted small">Read the FRD, then type each Gap here. Full screen shows the PDF beside this form.</p>
                   <NewGapForm frds={frds} frdId={frd.id} milestones={milestones} ret={here} compact />
                   {gaps.length > 0 && <>
                     <h3 style={{ marginTop: 14 }}>Gaps in {frd.ref} ({frd.gaps.length})</h3>
@@ -392,6 +385,12 @@ export default async function RequirementsPage({ params, searchParams }: { param
                   </>}
                 </div>
               )}
+            </div>
+              <div className="req-doc">
+                {doc?.mime === "application/pdf" ? <iframe className="req-pdf" src={`/api/documents/${doc.id}?inline=1`} title={`${frd.ref} PDF`} />
+                  : doc ? <p className="muted">This file type has no preview. <a href={`/api/documents/${doc.id}`}>Download {doc.fileName}</a>.</p>
+                    : <div className="req-nodoc"><b>No FRD file yet</b><span className="muted small">Use Attach Documents to upload the FRD or pick it from Documents.</span></div>}
+              </div>
             </div>
           </PopOut>
         ) : null}
