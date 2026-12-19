@@ -247,7 +247,7 @@ export default async function RequirementsPage({ params, searchParams }: { param
           {grid ? (
             <GapGrid
               key={`${frd?.id ?? "all"}-${gaps.length}`} programId={program.id} frdId={frd?.id} frdRef={frd?.ref ?? undefined}
-              rows={gaps.map((g) => ({ id: g.id, frd: g.frd.ref ?? g.frd.title, gapCode: g.gapCode, title: g.title, owner: g.owner ?? "", gapType: g.gapType ?? "", priority: g.priority ?? "", milestone: g.milestone?.code ?? "", due: g.due ? g.due.toISOString().slice(0, 10) : "", detail: g.detail ?? "" }))}
+              rows={gaps.map((g) => ({ id: g.id, frd: g.frd.ref ?? g.frd.title, gapCode: g.gapCode, title: g.title, owner: g.owner ?? "", gapType: g.gapType ?? "", priority: g.priority ?? "", milestone: g.milestone?.code ?? "", due: g.due ? g.due.toISOString().slice(0, 10) : "", detail: g.detail ?? "", sourceDoc: g.sourceDoc ?? "", area: g.area ?? "", asIs: g.asIs ?? "", toBe: g.toBe ?? "", resolution: g.resolution ?? "", status: g.sourceStatus ?? "" }))}
               frds={frds.map((f) => f.ref ?? f.title)} milestones={milestones.map((m) => m.code)} owners={owners} types={types}
             />
           ) : <>
@@ -422,6 +422,16 @@ function GapPane({ g, programId, code, may, here, docs, close }: {
         <Link href={close} className="btn sm" title="Close the pane">✕</Link>
       </div>
 
+      {(g.sourceDoc || g.area || g.asIs || g.toBe || g.resolution || g.sourceStatus || g.gapType) && (
+        <dl className="req-cover">
+          {g.sourceDoc && <><dt>Source Document</dt><dd className="span3">{g.sourceDoc}</dd></>}
+          {(g.area || g.sourceStatus) && <><dt>Area</dt><dd>{g.area ?? "–"}</dd><dt>Status</dt><dd>{g.sourceStatus ?? "–"}</dd></>}
+          {g.gapType && <><dt>Gap Type</dt><dd className="span3">{g.gapType}</dd></>}
+          {g.asIs && <><dt>AS-IS</dt><dd className="pre span3">{g.asIs}</dd></>}
+          {g.toBe && <><dt>TO-BE</dt><dd className="pre span3">{g.toBe}</dd></>}
+          {g.resolution && <><dt>Resolution</dt><dd className="pre span3">{g.resolution}</dd></>}
+        </dl>
+      )}
       <div className="req-chain" aria-label="Mapping">
         <Link href={`?frd=${g.frdId}`}><small>FRD</small>{g.frd.ref}</Link><i>→</i>
         <span className="on"><small>Gap ID</small>{g.gapCode}</span><i>→</i>

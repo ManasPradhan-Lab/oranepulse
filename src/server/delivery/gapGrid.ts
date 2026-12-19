@@ -13,6 +13,8 @@ import { logNote } from "./log";
 const Row = z.object({
   id: z.string().optional(), frd: z.string().optional(), gapCode: z.string().optional(), title: z.string().optional(), owner: z.string().optional(),
   gapType: z.string().optional(), priority: z.string().optional(), milestone: z.string().optional(), due: z.string().optional(), detail: z.string().optional(),
+  sourceDoc: z.string().optional(), area: z.string().optional(), asIs: z.string().optional(), toBe: z.string().optional(), resolution: z.string().optional(),
+  status: z.string().optional(),
 });
 export type GapGridRow = z.infer<typeof Row>;
 const t = (s: string | undefined, n: number) => (s?.trim() ? s.trim().slice(0, n) : null);
@@ -32,15 +34,19 @@ export async function saveGapGrid(input: { programId: string; frdId?: string; ro
   const seen = new Map<string, number>();
   v.rows.forEach((r, i) => {
     const line = i + 1;
-    if (![r.gapCode, r.title, r.owner, r.gapType, r.priority, r.milestone, r.due, r.detail].some((x) => x?.trim())) return; // blank row
-    const gapCode = t(r.gapCode, 40), title = t(r.title, 500);
+    if (![r.gapCode, r.title, r.owner, r.gapType, r.priority, r.milestone, r.due, r.detail, r.sourceDoc, r.area, r.asIs, r.toBe, r.resolution, r.status].some((x) => x?.trim())) return; // blank row
+    // Requirement is optional in the register layout: TO-BE, then AS-IS, then Area names the Gap when it is empty.
+    const gapCode = t(r.gapCode, 40), title = t(r.title, 500) ?? t(r.toBe, 500) ?? t(r.asIs, 500) ?? t(r.area, 500);
     if (!gapCode) { errors.push(`Row ${line}: Gap ID is missing`); return; }
-    if (!title) { errors.push(`Row ${line}: Requirement is missing`); return; }
+    if (!title) { errors.push(`Row ${line}: write the Requirement or TO-BE`); return; }
     const k = gapCode.toLowerCase();
     if (seen.has(k)) { errors.push(`Row ${line}: Gap ID ${gapCode} is also on row ${seen.get(k)}`); return; }
     seen.set(k, line);
+    // FRD: the open FRD, else the FRD column, else a Source Document that names an FRD (its ref or title).
+    const find = (q: string) => frds.find((f) => f.id === q || f.ref?.toLowerCase() === q || f.title.toLowerCase() === q);
     const fq = r.frd?.trim().toLowerCase();
-    const frd = fq ? frds.find((f) => f.id === r.frd || f.ref?.toLowerCase() === fq || f.title.toLowerCase() === fq) : frds.find((f) => f.id === v.frdId);
+    const sq = r.sourceDoc?.trim().toLowerCase();
+    const frd = v.frdId ? frds.find((f) => f.id === v.frdId) : fq ? find(fq) : sq ? find(sq) : frds.length === 1 ? frds[0] : undefined;
     if (!frd) { errors.push(`Row ${line}: ${fq ? `FRD "${r.frd}" not found` : "pick the FRD"}`); return; }
     const mq = r.milestone?.trim().toLowerCase();
     const ms = mq ? milestones.find((m) => m.ref?.toLowerCase() === mq || m.code.toLowerCase() === mq || `${m.code} ${m.name}`.toLowerCase() === mq) : null;
@@ -53,7 +59,10 @@ export async function saveGapGrid(input: { programId: string; frdId?: string; ro
     if (existing && r.id && existing.id !== r.id) { errors.push(`Row ${line}: Gap ID ${gapCode} is already used`); return; }
     work.push({
       line, id: existing?.id ?? null, frdId: frd.id, gapCode,
-      data: { title, owner: t(r.owner, 120), gapType: t(r.gapType, 60), priority: pr, milestoneId: ms?.id ?? null, due, detail: t(r.detail, 4000) },
+      data: {
+        title, owner: t(r.owner, 120), gapType: t(r.gapType, 60), priority: pr, milestoneId: ms?.id ?? null, due, detail: t(r.detail, 4000),
+        sourceDoc: t(r.sourceDoc, 300), area: t(r.area, 200), asIs: t(r.asIs, 4000), toBe: t(r.toBe, 4000), resolution: t(r.resolution, 4000), sourceStatus: t(r.status, 120),
+      },
     });
   });
   if (errors.length) return { ok: false as const, errors, added: 0, updated: 0 };

@@ -144,6 +144,12 @@ export default async function GapPage({ params, searchParams }: { params: Promis
             <label>Delivered By<input name="deliveredBy" defaultValue={g.deliveredBy ?? ""} maxLength={60} /></label>
             <label>Milestone<select name="milestoneId" defaultValue={g.milestoneId ?? ""}><option value="">–</option>{milestones.map((m) => <option key={m.id} value={m.id}>{m.stream?.name ?? "Program"} · {m.code} {m.name}</option>)}</select></label>
             <span className="fld"><DateInput name="due" label="Due " defaultValue={g.due} /></span>
+            <label>Source Document<input name="sourceDoc" defaultValue={g.sourceDoc ?? ""} maxLength={300} /></label>
+            <label>Area<input name="area" defaultValue={g.area ?? ""} maxLength={200} /></label>
+            <label>Status (register)<input name="sourceStatus" defaultValue={g.sourceStatus ?? ""} maxLength={120} /></label>
+            <label className="wide">AS-IS<textarea name="asIs" rows={2} defaultValue={g.asIs ?? ""} maxLength={4000} /></label>
+            <label className="wide">TO-BE<textarea name="toBe" rows={2} defaultValue={g.toBe ?? ""} maxLength={4000} /></label>
+            <label className="wide">Resolution<textarea name="resolution" rows={2} defaultValue={g.resolution ?? ""} maxLength={4000} /></label>
             <label className="wide">Detail<textarea name="detail" rows={3} defaultValue={g.detail ?? ""} maxLength={4000} /></label>
             <div><button className="btn primary">Save Gap</button></div>
           </form>

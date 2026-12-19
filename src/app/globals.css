@@ -1086,3 +1086,7 @@ html[data-theme="paper"] .tp-bar { background: var(--bg); }
 .page-head + .ptabs, .slim-head + .notice + .ptabs { margin-top: 0; }
 .crumbs + h1, .crumbs + .page-head h1, .crumbs + .bar-head h1 { margin-top: 0; }
 .page-head .actions .btn, .slim-head .btn { padding: 4px 11px; }
+.gg-all { display: inline-flex; gap: 4px; align-items: center; color: var(--text2); }
+.gg-table td.gg-more { padding: 1px 4px; white-space: nowrap; } .gg-more .btn.has { color: var(--link); border-color: var(--link); }
+.gg-dlg { border: 1px solid var(--border); border-radius: 4px; padding: 16px; width: min(680px, 92vw); box-shadow: 0 8px 32px rgba(9,30,66,.25); }
+.gg-dlg::backdrop { background: rgba(9,30,66,.35); }

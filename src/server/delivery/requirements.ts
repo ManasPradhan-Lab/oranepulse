@@ -180,6 +180,7 @@ export async function frdAttachment(form: FormData) {
 // ---------------------------------------------------------------- Gaps
 const GapFields = z.object({
   title: z.string().trim().min(1).max(500), detail: opt, owner: opt, milestoneId: opt, due: isoOpt, gapType: opt, priority: opt, deliveredBy: opt,
+  sourceDoc: opt, area: opt, asIs: opt, toBe: opt, resolution: opt, sourceStatus: opt,
 });
 
 async function checkMilestone(programId: string, milestoneId: string | null) {
@@ -417,6 +418,7 @@ export async function importGaps(form: FormData) {
     const data = {
       title: r.title.slice(0, 500), detail: r.detail || null, owner: r.owner || null, gapType: r.type || null, priority: r.priority || null,
       deliveredBy: r.deliveredBy || null, sourceStatus: r.sourceStatus || null, due, milestoneId: ms?.id ?? null, ...(stage ? { stage } : {}),
+      sourceDoc: r.sourceDoc || null, area: r.area || null, asIs: r.asIs || null, toBe: r.toBe || null, resolution: r.resolution || null,
     };
     const ex = gaps.find((g) => g.gapCode.toLowerCase() === r.gapCode.toLowerCase());
     if (ex) { await db.gap.update({ where: { id: ex.id }, data }); updated++; }

@@ -279,6 +279,12 @@ model Gap {
   signedOffById  String?
   signedOffAt    DateTime?
   signoffComment String?
+  /// Gap register columns (Manas 19 Dec): Source Document, Area, AS-IS, TO-BE, Resolution. Status = sourceStatus.
+  sourceDoc      String?
+  area           String?
+  asIs           String?
+  toBe           String?
+  resolution     String?
   frd            Frd        @relation(fields: [frdId], references: [id], onDelete: Cascade)
   milestone      Milestone? @relation(fields: [milestoneId], references: [id])
   tasks          TaskGap[]
