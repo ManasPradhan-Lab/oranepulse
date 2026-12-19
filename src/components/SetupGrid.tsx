@@ -35,7 +35,6 @@ export function SetupGrid({ program, kind, rows: initial, stats = {}, statHeads 
   const [pending, start] = useTransition();
   const router = useRouter();
   const file = useRef<HTMLInputElement>(null);
-  const listId = (k: string) => `sg-${kind}-${k}`;
 
   const set = (i: number, k: string, v: string) => {
     setRows((rs) => rs.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
@@ -80,7 +79,41 @@ export function SetupGrid({ program, kind, rows: initial, stats = {}, statHeads 
     setMsg({ ok: true, text: `${m.length} pasted rows. Check them, then Save.`, errors: [] });
   }
 
+  // Dropdown cells (Stream, Parent, Module, Lead): our own type-to-filter list, drawn over the page so it is never
+  // clipped by the grid (Manas 19 Dec: "dropdowns are not showing properly and give an option to type").
+  const [combo, setCombo] = useState<{ i: number; c: number; hi: number; top: number; left: number; width: number; all: boolean } | null>(null);
+  const options = (i: number, c: number, all: boolean) => {
+    const list = lists[cols[c].key] ?? [];
+    const q = (rows[i]?.[cols[c].key] ?? "").trim().toLowerCase();
+    if (all || !q) return list;
+    const starts = list.filter((x) => x.toLowerCase().startsWith(q)), has = list.filter((x) => !x.toLowerCase().startsWith(q) && x.toLowerCase().includes(q));
+    return [...starts, ...has];
+  };
+  function openCombo(el: HTMLInputElement, i: number, c: number, all = false) {
+    if (readOnly || !lists[cols[c].key]?.length) return;
+    const r = el.getBoundingClientRect();
+    setCombo({ i, c, hi: 0, top: r.bottom + 2, left: r.left, width: Math.max(r.width, 220), all });
+  }
+  useEffect(() => {
+    if (!combo) return;
+    const close = (e: Event) => { if (!(e.target instanceof Element && e.target.closest(".sg-combo"))) setCombo(null); };
+    window.addEventListener("scroll", close, true); window.addEventListener("resize", close);
+    return () => { window.removeEventListener("scroll", close, true); window.removeEventListener("resize", close); };
+  }, [combo]);
+  function pick(v: string) {
+    if (!combo) return;
+    set(combo.i, cols[combo.c].key, v);
+    setCombo(null);
+  }
+
   function onKey(e: React.KeyboardEvent<HTMLInputElement>, i: number, c: number) {
+    if (combo && combo.i === i && combo.c === c) {
+      const opts = options(i, c, combo.all);
+      if (e.key === "ArrowDown" && opts.length) { e.preventDefault(); setCombo({ ...combo, hi: Math.min(combo.hi + 1, opts.length - 1) }); return; }
+      if (e.key === "ArrowUp" && opts.length) { e.preventDefault(); setCombo({ ...combo, hi: Math.max(combo.hi - 1, 0) }); return; }
+      if (e.key === "Escape") { e.preventDefault(); setCombo(null); return; }
+      if ((e.key === "Enter" || e.key === "Tab") && opts[combo.hi] && (rows[i]?.[cols[c].key] ?? "").trim()) { pick(opts[combo.hi]); if (e.key === "Tab") return; }
+    } else if (e.key === "ArrowDown" && e.altKey) { e.preventDefault(); openCombo(e.currentTarget, i, c, true); return; }
     const move = (di: number, dc: number) => {
       const el = document.querySelector<HTMLInputElement>(`[data-sg="${kind}:${i + di}:${c + dc}"]`);
       if (el) { e.preventDefault(); el.focus(); el.select(); }
@@ -103,8 +136,8 @@ export function SetupGrid({ program, kind, rows: initial, stats = {}, statHeads 
     if (i < 0) return "";
     return `Row ${i + 1} needs ${req.filter((c) => !rows[i][c.key]?.trim()).map((c) => c.label).join(" and ")} before it saves.`;
   }, [rows, cols]);
-  function save(auto = false) {
-    if (saving.current || (auto && waiting)) return;
+  function save(auto = false, done?: (ok: boolean) => void) {
+    if (saving.current || (auto && waiting)) { done?.(false); return; }
     const sent = rows, at = rev.current;
     saving.current = true;
     start(async () => {
@@ -120,12 +153,57 @@ export function SetupGrid({ program, kind, rows: initial, stats = {}, statHeads 
           .filter((x, i) => !removed(i)).filter((x) => x.id || Object.values(x).some((v) => v?.trim()))));
       }
       if (r.ok && !r.errors.length && rev.current === at) setDirty(false);
+      done?.(r.ok && !r.errors.length);
       if (r.ok) router.refresh();
     });
   }
   const [savedAt, setSavedAt] = useState("");
+
+  // Excel-style fill handle: the small square at the bottom-right of the selected cell; drag it up or down to copy
+  // the cell's value into those rows, or double-click it to fill down to the last filled row.
+  const [cur, setCur] = useState<{ i: number; c: number } | null>(null);
+  const [fillTo, setFillTo] = useState<number | null>(null);
+  function fill(from: { i: number; c: number }, to: number) {
+    const k = cols[from.c].key;
+    setRows((rs) => {
+      const v = rs[from.i]?.[k] ?? "";
+      const out = rs.map((r, j) => (j !== from.i && j >= Math.min(from.i, to) && j <= Math.max(from.i, to) ? { ...r, [k]: v } : r));
+      return Object.values(out[out.length - 1]).some((x) => x) ? [...out, blank()] : out;
+    });
+    setDirty(true);
+  }
+  function startFill(e: React.MouseEvent) {
+    if (!cur) return;
+    e.preventDefault();
+    const from = cur;
+    const rowAt = (ev: MouseEvent) => {
+      const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest("tr")?.querySelector<HTMLInputElement>(`[data-sg^="${kind}:"]`);
+      return el ? Number(el.dataset.sg!.split(":")[1]) : null;
+    };
+    let last = from.i;
+    const move = (ev: MouseEvent) => { const r = rowAt(ev); if (r != null) { last = r; setFillTo(r); } };
+    const up = () => {
+      document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up);
+      setFillTo(null);
+      if (last !== from.i) fill(from, last);
+    };
+    document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);
+  }
+  function fillDown() {
+    if (!cur) return;
+    let last = -1;
+    rows.forEach((r, j) => { if (Object.entries(r).some(([k, v]) => k !== "id" && k !== cols[cur.c].key && v?.trim())) last = j; });
+    if (last > cur.i) fill(cur, last);
+  }
+  const inFill = (i: number, c: number) => cur && fillTo != null && c === cur.c && i !== cur.i && i >= Math.min(cur.i, fillTo) && i <= Math.max(cur.i, fillTo);
   const saveRef = useRef(save);
   useEffect(() => { saveRef.current = save; });
+  // the wizard's Save / Next buttons (WizardNav) ask the grid to save
+  useEffect(() => {
+    const on = (e: Event) => saveRef.current(false, (e as CustomEvent<(ok: boolean) => void>).detail);
+    window.addEventListener("pulse:grid-save", on);
+    return () => window.removeEventListener("pulse:grid-save", on);
+  }, []);
   useEffect(() => {
     if (!dirty || readOnly) return;
     const tm = setTimeout(() => saveRef.current(true), 1500);
@@ -171,7 +249,7 @@ export function SetupGrid({ program, kind, rows: initial, stats = {}, statHeads 
     typeof x === "object" && x ? <td key={`s${k}`} className={`num sg-stat ${x.cls ?? ""}`}>{x.text}</td> : <td key={`s${k}`} className="num sg-stat">{x ?? ""}</td>;
 
   return (
-    <div className="sg">
+    <div className="sg" data-dirty={dirty ? "true" : "false"}>
       {!readOnly && (
         <div className="sg-bar">
           <button type="button" className="btn primary" onClick={() => save()} disabled={pending || !dirty} aria-busy={pending}>{pending ? "Saving…" : dirty ? "Save" : "Saved"}</button>
@@ -185,7 +263,15 @@ export function SetupGrid({ program, kind, rows: initial, stats = {}, statHeads 
         <div className={`notice ${msg.ok ? "ok" : "err"}`}>{msg.text}
           {msg.errors.length > 0 && <ul className="sg-errs">{msg.errors.slice(0, 15).map((e) => <li key={e}>{e}</li>)}{msg.errors.length > 15 && <li>and {msg.errors.length - 15} more</li>}</ul>}
         </div>)}
-      {Object.entries(lists).map(([k, v]) => <datalist key={k} id={listId(k)}>{v!.map((x) => <option key={x} value={x} />)}</datalist>)}
+      {combo && (() => {
+        const opts = options(combo.i, combo.c, combo.all);
+        return opts.length > 0 && (
+          <ul className="sg-combo" role="listbox" style={{ top: combo.top, left: combo.left, minWidth: combo.width }}>
+            {opts.slice(0, 200).map((x, k) => (
+              <li key={x} role="option" aria-selected={k === combo.hi} className={k === combo.hi ? "on" : undefined}
+                onMouseDown={(e) => { e.preventDefault(); pick(x); }} onMouseEnter={() => setCombo({ ...combo, hi: k })}>{x}</li>))}
+          </ul>);
+      })()}
       <div className="table-scroll sg-scroll">
         <table className="sg-table">
           <thead>
@@ -201,15 +287,20 @@ export function SetupGrid({ program, kind, rows: initial, stats = {}, statHeads 
               <tr className={r._del ? "sg-del" : ""}>
                 <td className="sg-n small muted" title={r.id ? `Pulse ID ${r.id}` : "New row"}>{i + 1}{!r.id && Object.values(r).some((v) => v) ? <span className="sg-new">new</span> : null}</td>
                 {cols.map((c, ci) => (
-                  <td key={c.key} className={ci === 0 && sub && r.id ? "sg-has-add" : undefined}>
+                  <td key={c.key} className={[ci === 0 && sub && r.id ? "sg-has-add" : "", inFill(i, ci) ? "sg-filling" : "", cur?.i === i && cur.c === ci ? "sg-cur" : ""].filter(Boolean).join(" ") || undefined}>
                     {ci === 0 && sub && r.id && !r._del && !readOnly && (
                       <button type="button" className="sg-addmod" title={`Add a module inside ${r.name}`}
                         onClick={() => window.dispatchEvent(new CustomEvent("pulse:add-module", { detail: r.id }))}>+ Module</button>)}
                     <input data-sg={`${kind}:${i}:${ci}`} value={r[c.key] ?? ""} readOnly={readOnly} aria-label={`${c.label} row ${i + 1}`}
-                      list={lists[c.key] ? listId(c.key) : undefined} inputMode={c.kind === "number" ? "decimal" : undefined}
+                      role={lists[c.key] ? "combobox" : undefined} aria-expanded={lists[c.key] ? combo?.i === i && combo.c === ci : undefined} autoComplete="off" inputMode={c.kind === "number" ? "decimal" : undefined}
                       placeholder={c.kind === "date" ? "DDMM" : undefined}
                       className={c.kind === "number" ? "num" : undefined}
-                      onChange={(e) => set(i, c.key, e.target.value)} onPaste={(e) => onPaste(e, i, ci)} onKeyDown={(e) => onKey(e, i, ci)} />
+                      onChange={(e) => { set(i, c.key, e.target.value); if (lists[c.key]) openCombo(e.currentTarget, i, ci); }}
+                      onClick={(e) => { if (lists[c.key]) openCombo(e.currentTarget, i, ci, true); }} onBlur={() => setCombo(null)} onPaste={(e) => onPaste(e, i, ci)} onKeyDown={(e) => onKey(e, i, ci)} onFocus={() => setCur({ i, c: ci })} />
+                    {!readOnly && lists[c.key] && <button type="button" tabIndex={-1} className="sg-caret" aria-label={`Show ${c.label} list`}
+                      onMouseDown={(e) => { e.preventDefault(); const el = e.currentTarget.parentElement!.querySelector("input")!; el.focus(); if (combo?.i === i && combo.c === ci) setCombo(null); else openCombo(el, i, ci, true); }}>▾</button>}
+                    {!readOnly && cur?.i === i && cur.c === ci && (
+                      <span className="sg-fill" title="Drag up or down to copy this value; double-click to fill down" onMouseDown={startFill} onDoubleClick={fillDown} />)}
                   </td>))}
                 {statHeads.map((_, k) => statCell(r.id ? stats[r.id]?.[k] : undefined, k))}
                 {!readOnly && (

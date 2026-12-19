@@ -7,6 +7,9 @@ export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
     changes: [
+      "Program Setup wizard: Back, Save and Next at the top of each step as well as the bottom. Next saves the step first (program details, financials, module leads or the grid) and stays on the step if the save fails.",
+      "Setup grids: Excel-style fill handle (drag the small square at the bottom-right of a cell up or down to copy it; double-click to fill down), and dropdown cells (Stream, Parent, Module, Lead) are now type-to-filter lists drawn over the page, never clipped, with Up/Down, Enter, Esc and Alt+Down.",
+      "Plan Grid: the same fill handle on the selection (drag to copy the selected cells up or down; double-click to fill to the last row).",
       "New Program: fields line up again (the Short Code hint is now its placeholder), and Admins get an \"Or Clone an Existing Program\" box that opens the Clone screen for the program picked.",
       "Setup › Streams and Modules: a Hierarchy button shows streams, modules and sub-modules as a tree, with + to add a child under any node.",
       "Setup grids fill the screen down to the bottom (at least 10 rows to type into) with the Save bar always in view, and save automatically 1.5 s after you stop typing. Rows a save refused stay on screen, and rows never move under the cursor.",
