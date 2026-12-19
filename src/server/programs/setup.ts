@@ -143,7 +143,7 @@ async function addOne(programId: string, byId: string, granter: Role, r: TeamRow
     let created = false;
     if (!u) {
       if (await tx.user.findUnique({ where: { email } })) throw new Error(`${email} already has a Pulse account.`);
-      u = await tx.user.create({ data: { name: res?.name ?? name, email, orgRole: wanted.data, title: res?.designation ?? null } });
+      u = await tx.user.create({ data: { active: true, name: res?.name ?? name, email, orgRole: wanted.data, title: res?.designation ?? null } });
       created = true;
     }
     let rr = res;

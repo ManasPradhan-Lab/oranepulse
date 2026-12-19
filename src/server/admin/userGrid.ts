@@ -43,7 +43,7 @@ export async function saveUserRows(rows: { i: number; row: UserRow }[]): Promise
       if (d.program) await setProgram(admin.id, u.id, d.program);
       out.push({ i, id: u.id });
     } else {
-      const u = await db.user.create({ data: { name: d.name, email: d.email, orgRole: d.role, title: d.title, customerId: d.customerId } });
+      const u = await db.user.create({ data: { active: true, name: d.name, email: d.email, orgRole: d.role, title: d.title, customerId: d.customerId } });
       await audit("USER_CREATED", { userId: admin.id, entity: "User", entityId: u.id, detail: { via: "Add Users grid", email: d.email, role: d.role, customerId: d.customerId } });
       if (d.program) await setProgram(admin.id, u.id, d.program);
       out.push({ i, id: u.id, created: true });

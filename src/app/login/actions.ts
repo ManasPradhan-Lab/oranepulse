@@ -58,22 +58,30 @@ export async function sendCode(form: FormData) {
     });
     await audit("OTP_SENT", { userId: user.id, detail: { purpose } });
   }
-  redirect(purpose === "RESET" ? `/login/reset?${q({ email, sent: "1" })}` : `/login?${q({ mode: "code", email, sent: "1", next })}`);
+  redirect(purpose === "RESET" ? `/login/reset?${q({ email, sent: "1" })}` : `/login?${q({ email, sent: "1", next })}`);
 }
 
 export async function signInWithCode(form: FormData) {
   const email = str(form, "email").toLowerCase();
   const next = safeNext(str(form, "next"));
-  if (await lockedOut(email)) redirect(`/login?${q({ mode: "code", e: "locked", email, next })}`);
+  if (await lockedOut(email)) redirect(`/login?${q({ e: "locked", email, sent: "1", next })}`);
   const user = await db.user.findUnique({ where: { email } });
   const ok = !!user?.active && (await verifyOtp(user.id, "LOGIN", str(form, "code")));
   if (!ok) {
     await audit("OTP_FAILED", { userId: user?.id, entity: "email", entityId: email });
-    redirect(`/login?${q({ mode: "code", e: "code", email, sent: "1", next })}`);
+    redirect(`/login?${q({ e: "code", email, sent: "1", next })}`);
   }
   await startSession(user!, form.get("remember") === "on");
   await audit("SIGN_IN", { userId: user!.id, detail: { method: "otp", remember: form.get("remember") === "on" } });
   redirect(next || landingPath(user!.orgRole));
+}
+
+/** One sign-in screen (Manas, 19 Dec): the Sign In button (and the Enter key) uses whatever was typed.
+ *  Password typed: password sign-in. Else a code typed: code sign-in. Else ask for one of them. */
+export async function signInAuto(form: FormData) {
+  if (str(form, "password")) return signIn(form);
+  if (str(form, "code")) return signInWithCode(form);
+  redirect(`/login?${q({ e: "empty", email: str(form, "email").toLowerCase(), next: safeNext(str(form, "next")) })}`);
 }
 
 /** Code + new password. Signs out every other session (sessionVersion bump), then signs in here. */
