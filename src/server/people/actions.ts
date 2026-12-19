@@ -8,7 +8,7 @@ import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { nextRef } from "@/lib/refs";
 import {
-  allocationError, canChangeAttendance, canDecideLeave, canMarkSelf, canRecommendLeave, canStaff, isAttCode, STAFF_STATUS,
+  allocationError, canChangeAttendance, canEditResource, canSeePay, canDecideLeave, canMarkSelf, canRecommendLeave, canStaff, isAttCode, STAFF_STATUS,
   utcDate, workingDays, addDaysIso, type AttCode,
 } from "@/lib/people";
 import { asPerson, loadViewer, todayIso } from "./context";
@@ -165,7 +165,6 @@ function mayStaffProgram(user: Awaited<ReturnType<typeof requireUser>>, programI
   return user.memberships.some((m) => m.programId === programId && (m.role === "PROGRAM_MGR" || m.role === "PORTFOLIO_MGR"));
 }
 const slog = (resourceId: string, what: string, byId: string) => db.staffLog.create({ data: { resourceId, what, byId } });
-const toRes = (id: string, q: string) => redirect(`/resources/${encodeURIComponent(id)}?${q}`);
 
 export async function setAllocation(form: FormData) {
   const user = await staffUser();
@@ -173,17 +172,17 @@ export async function setAllocation(form: FormData) {
   const programId = String(form.get("programId"));
   const moduleId = String(form.get("moduleId") || "") || null;
   const pct = Number(form.get("pct"));
-  if (!mayStaffProgram(user, programId)) toRes(resourceId, "e=" + encodeURIComponent("You can allocate only in your programs."));
+  if (!mayStaffProgram(user, programId)) toTab(resourceId, "allocation", "e=" + encodeURIComponent("You can allocate only in your programs."));
   const cur = await db.allocation.findMany({ where: { resourceId } });
   const err = allocationError(cur, programId, pct);
-  if (err) toRes(resourceId, "e=" + encodeURIComponent(err));
+  if (err) toTab(resourceId, "allocation", "e=" + encodeURIComponent(err));
   const p = await db.program.findUnique({ where: { id: programId } });
-  if (moduleId && !(await db.module.findFirst({ where: { id: moduleId, stream: { programId } } }))) toRes(resourceId, "e=" + encodeURIComponent("That module is not in this program."));
+  if (moduleId && !(await db.module.findFirst({ where: { id: moduleId, stream: { programId } } }))) toTab(resourceId, "allocation", "e=" + encodeURIComponent("That module is not in this program."));
   await db.allocation.upsert({ where: { resourceId_programId: { resourceId, programId } }, update: { pct, moduleId }, create: { resourceId, programId, pct, moduleId } });
   await db.resource.update({ where: { id: resourceId }, data: { status: "ACTIVE", benchFrom: null } }).catch(() => null);
   await slog(resourceId, `Allocated ${pct}% to ${p?.code}`, user.id);
   await audit("ALLOCATION_SET", { userId: user.id, entity: "Resource", entityId: resourceId, programId, detail: { programId, pct, moduleId }, summary: `allocated ${(await db.resource.findUnique({ where: { id: resourceId } }))?.name ?? resourceId} ${pct}% to ${p?.code}` });
-  toRes(resourceId, "ok=" + encodeURIComponent("Allocation saved."));
+  toTab(resourceId, "allocation", "ok=" + encodeURIComponent("Allocation saved."));
 }
 
 /** Release from a program; with no allocation left the person goes to the bench (HR sees them in Bench). */
@@ -196,7 +195,7 @@ export async function releaseFromProgram(form: FormData) {
   if (!mayStaffProgram(user, programId)) throw new Error("Not allowed");
   const r = await db.resource.findUniqueOrThrow({ where: { id: resourceId }, include: { allocations: true } });
   const a = r.allocations.find((x) => x.programId === programId);
-  if (!a) toRes(resourceId, "e=" + encodeURIComponent("Not allocated to that program."));
+  if (!a) toTab(resourceId, "allocation", "e=" + encodeURIComponent("Not allocated to that program."));
   const p = await db.program.findUniqueOrThrow({ where: { id: programId } });
   await db.$transaction(async (tx) => {
     await tx.allocation.delete({ where: { resourceId_programId: { resourceId, programId } } });
@@ -208,7 +207,7 @@ export async function releaseFromProgram(form: FormData) {
     await tx.staffLog.create({ data: { resourceId, byId: user.id, what: `Released from ${p.code}${reason ? ": " + reason : ""}${r.allocations.length === 1 ? ". Now on the bench." : ""}${replace ? " Replacement requested." : ""}` } });
   });
   await audit("RESOURCE_RELEASED", { userId: user.id, entity: "Resource", entityId: resourceId, programId, detail: { programId, reason }, summary: `released ${r.name} from ${p.code}${reason ? `: ${reason}` : ""}` });
-  toRes(resourceId, "ok=" + encodeURIComponent("Released."));
+  toTab(resourceId, "allocation", "ok=" + encodeURIComponent("Released."));
 }
 
 const StatusIn = z.object({
@@ -244,10 +243,71 @@ export async function setStaffStatus(form: FormData) {
   }
   await slog(r.id, `Status: ${STAFF_STATUS[x.status as keyof typeof STAFF_STATUS].label}${x.note ? " (" + x.note + ")" : ""}${reqRef ? `. Request ${reqRef} raised.` : ""}`, user.id);
   await audit("RESOURCE_STATUS", { userId: user.id, entity: "Resource", entityId: r.id, detail: { status: x.status } });
-  toRes(r.id, "ok=" + encodeURIComponent("Status saved." + (reqRef ? ` ${reqRef} raised for HR.` : "")));
+  toTab(r.id, "staffing", "ok=" + encodeURIComponent("Status saved." + (reqRef ? ` ${reqRef} raised for HR.` : "")));
 }
 
 /** People Manager (reporting manager). Admin, HR and staffing roles set it. */
+const toTab = (id: string, tab: string, q: string) => redirect(`/resources/${encodeURIComponent(id)}?tab=${tab}&${q}`);
+const DetailsIn = z.object({
+  name: z.string().trim().min(1, "Name is required.").max(120),
+  employeeId: z.string().trim().max(40),
+  email: z.union([z.literal(""), z.string().trim().toLowerCase().email("Enter a valid email address.")]),
+  phone: z.string().trim().max(30).regex(/^[0-9+()\-. ]*$/, "Phone may hold only digits, spaces and + ( ) - ."),
+  resourceType: z.string().trim().max(60),
+  designation: z.string().trim().max(120),
+  location: z.string().trim().max(120),
+  joinedOn: z.union([z.literal(""), iso]),
+  weeklyHours: z.union([z.literal(""), z.coerce.number().min(0, "Weekly hours must be 0 to 80.").max(80, "Weekly hours must be 0 to 80.")]),
+  compType: z.enum(["", "MONTHLY", "HOURLY"]).optional(),
+  compAmount: z.union([z.literal(""), z.coerce.number().min(0, "Salary cannot be negative.").max(1e10)]).optional(),
+});
+const fmt = (x: unknown) => (x == null || x === "" ? "blank" : x instanceof Date ? x.toISOString().slice(0, 10) : String(x));
+
+/** Saves a person's master data from the Profile tab. Pay fields are read only from roles that can see money. Logged field by field. */
+export async function saveResourceDetails(form: FormData) {
+  const user = await requireUser();
+  const v = await loadViewer(user);
+  const resourceId = String(form.get("resourceId"));
+  const r = await loadPerson(resourceId);
+  if (!r) throw new Error("Person not found");
+  if (!canEditResource(v, asPerson(r))) throw new Error("You cannot edit this person's details.");
+  const raw = Object.fromEntries(form) as Record<string, string>;
+  const parsed = DetailsIn.safeParse(raw);
+  if (!parsed.success) toTab(resourceId, "profile", "edit=1&e=" + encodeURIComponent(parsed.error.issues[0]?.message ?? "Check the fields."));
+  const x = parsed.data!;
+  const pay = canSeePay(user.orgRole);
+  const data = {
+    name: x.name, employeeId: x.employeeId || null, email: x.email || null, phone: x.phone || null, resourceType: x.resourceType || null,
+    designation: x.designation || null, location: x.location || null, joinedOn: x.joinedOn ? utcDate(x.joinedOn) : null,
+    weeklyHours: x.weeklyHours === "" ? null : x.weeklyHours,
+    ...(pay ? { compType: x.compType || null, compAmount: x.compAmount === "" || x.compAmount == null ? null : x.compAmount } : {}),
+  };
+  if (data.employeeId && (await db.resource.findFirst({ where: { employeeId: data.employeeId, NOT: { id: resourceId } } })))
+    toTab(resourceId, "profile", "edit=1&e=" + encodeURIComponent(`Employee ID ${data.employeeId} is already used by someone else.`));
+  if (data.email && (await db.resource.findFirst({ where: { email: data.email, NOT: { id: resourceId } } })))
+    toTab(resourceId, "profile", "edit=1&e=" + encodeURIComponent(`${data.email} is already on another person.`));
+  const LABEL: Record<string, string> = {
+    name: "Name", employeeId: "Employee ID", email: "Email", phone: "Phone", resourceType: "Type", designation: "Designation", location: "Location",
+    joinedOn: "Joined On", weeklyHours: "Weekly Hours", compType: "Pay Basis", compAmount: "Salary",
+  };
+  const changed: Record<string, { from: string; to: string }> = {};
+  for (const [k, nv] of Object.entries(data)) {
+    const ov = (r as Record<string, unknown>)[k];
+    const a = ov == null ? null : k === "compAmount" ? Number(ov) : ov instanceof Date ? ov.toISOString().slice(0, 10) : ov;
+    const b = nv == null ? null : nv instanceof Date ? nv.toISOString().slice(0, 10) : nv;
+    if (a !== b) changed[LABEL[k]] = k === "compAmount" ? { from: "hidden", to: "hidden" } : { from: fmt(a), to: fmt(b) };
+  }
+  if (!Object.keys(changed).length) toTab(resourceId, "profile", "ok=" + encodeURIComponent("Nothing changed."));
+  await db.resource.update({ where: { id: resourceId }, data });
+  await slog(resourceId, `Details changed: ${Object.keys(changed).join(", ")}`, user.id);
+  await audit("RESOURCE_UPDATED", {
+    userId: user.id, entity: "Resource", entityId: resourceId, detail: changed,
+    summary: `updated ${data.name}'s details (${Object.keys(changed).join(", ")})`,
+  });
+  revalidatePath("/resources");
+  toTab(resourceId, "profile", "ok=" + encodeURIComponent("Details saved."));
+}
+
 export async function setManager(form: FormData) {
   const user = await requireUser();
   if (!["ADMIN", "HR_HEAD", "HR_EXEC", "PORTFOLIO_MGR", "PROGRAM_MGR"].includes(user.orgRole)) throw new Error("Not allowed");
@@ -256,7 +316,7 @@ export async function setManager(form: FormData) {
   await db.resource.update({ where: { id: resourceId }, data: { managerId } });
   const m = managerId ? await db.user.findUnique({ where: { id: managerId } }) : null;
   await slog(resourceId, `People Manager: ${m?.name ?? "none"}`, user.id);
-  toRes(resourceId, "ok=" + encodeURIComponent("People Manager saved."));
+  toTab(resourceId, "staffing", "ok=" + encodeURIComponent("People Manager saved."));
 }
 
 /** Resource request raised by a Program Manager (New / Replacement / Backfill). */
