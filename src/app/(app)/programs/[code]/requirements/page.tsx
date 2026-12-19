@@ -41,12 +41,7 @@ export default async function RequirementsPage({ params, searchParams }: { param
 
   return (
     <>
-      <ProgramTabs program={program} may={may} on="requirements" />
-      <div className="bar-head">
-        <h1>Requirements</h1>
-        {may.req.edit && <ImportBox action={importGaps} programId={program.id} kind="gaps" label="Gaps (one row per Gap ID)" />}
-      </div>
-      <p className="muted small">Each module has a customer-signed FRD. Its Gap IDs carry the lifecycle from requirement to sign-off and documents.</p>
+      <ProgramTabs program={program} may={may} on="requirements" actions={<>{may.req.edit && <ImportBox action={importGaps} programId={program.id} kind="gaps" label="Gaps (one row per Gap ID)" />}</>} hint="Each module has a customer-signed FRD. Its Gap IDs carry the lifecycle from requirement to sign-off and documents." />
       <Flash e={sp.e} ok={sp.ok} />
       <div className="tiles">
         <div className="tile"><label>FRDs</label><b>{frds.length}</b><span>{frds.filter((f) => f.status === "SIGNED").length} customer signed</span></div>
