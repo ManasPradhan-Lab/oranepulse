@@ -624,6 +624,7 @@ export function TaskGrid(p: Props) {
   const status = saving ? "Saving…" : pending ? (failedChg === chg ? "Not saved: fix the rows marked red." : `${pending} unsaved change(s), saving in a moment…`) : savedAt ? `All changes saved (${savedAt}).` : "";
   const importLinks = p.canImport && (<>
     <Link className="btn sm" href={`/programs/${p.code}/import`} title="Upload the Pulse task template (Excel) to add tasks; download the template there">Import</Link>
+    <a className="btn sm" href={`/api/import/export?program=${encodeURIComponent(p.code)}`} download title="One .xlsx with the whole programme (tasks, streams, modules, milestones, team); edit it and upload it again on Import">Download Whole Programme</a>
     <Link className="btn sm" href={`/programs/${p.code}/update`} title="Download the whole plan to Excel, change it and upload it again">Update Plan</Link>
   </>);
 
