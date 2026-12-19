@@ -7,6 +7,8 @@ export const VERSIONS: Release[] = [
   {
     version: "Unreleased", date: "", title: "Next",
     changes: [
+      "Import Plan › Download Whole Programme: one Excel file with every task and section plus the Streams, Modules, Milestones, Team and Custom Fields sheets, each row with its Pulse ID. Edit it (or add rows) and upload it as a Pulse Task Template: rows update by Pulse ID with no duplicates, and a Changes to Save preview lists every new and changed row, field by field, before anything is saved. Rows taken out of the file are left as they are.",
+      "Task template re-imports no longer reset what the file doesn't carry: RAG thresholds, item type and lifecycle step of RICEFW objects, Gap details, and assignees of tasks whose owner didn't change. Changing a Team member's role needs the right to give both roles.",
       "Task template: required columns are marked * (in red), and new optional master setup sheets (Streams, Modules, Milestones, Team) set up a program in one upload, even with no tasks. Downloaded from a program, they come filled with its current setup to edit and re-import.",
       "Test logins only work when Pulse is opened as localhost, even if the setting is left on.",
       "Program Settings › Program Details: rename a program and change its short code, portfolio, customer, dates and currency (logged). The project number and references never change.",
