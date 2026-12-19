@@ -27,8 +27,8 @@ async function plan(ids: string[], raw: BulkSet) {
   if (!ids.length || ids.length > 500) throw new Error("Pick 1 to 500 people.");
   const roles = [user.orgRole, ...user.memberships.map((m) => m.role)];
   const allocPrograms = !roles.some(canStaff) ? [] : ["ADMIN", "PORTFOLIO_MGR", "HR_HEAD"].includes(user.orgRole)
-    ? (await db.program.findMany({ select: { id: true } })).map((p) => p.id)
-    : user.memberships.filter((m) => m.role === "PROGRAM_MGR" || m.role === "PORTFOLIO_MGR").map((m) => m.programId);
+    ? (await db.program.findMany({ where: { closedAt: null }, select: { id: true } })).map((p) => p.id)
+    : user.memberships.filter((m) => (m.role === "PROGRAM_MGR" || m.role === "PORTFOLIO_MGR") && !user.closedProgramIds.includes(m.programId)).map((m) => m.programId);
   const rights = {
     manager: ["ADMIN", "HR_HEAD", "HR_EXEC", "PORTFOLIO_MGR", "PROGRAM_MGR"].includes(user.orgRole),
     status: roles.some(canStaff), allocPrograms,

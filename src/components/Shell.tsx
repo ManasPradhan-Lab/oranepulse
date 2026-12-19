@@ -33,8 +33,9 @@ export async function Shell({ user, children }: { user: CurrentUser; children: R
   const theme = jar.get(THEME_COOKIE)?.value ?? "default";
   const counts = user.focusProgramId ? await navCounts(user.focusProgramId) : null; // sidebar counts for the picked program
   const access = accessScope(user);
+  // Closed programs leave the switcher (Manas 19 Dec), except the one picked now (opened from Programs › Closed).
   const switchable = await db.program.findMany({
-    where: access === "ALL" ? {} : { id: { in: access } }, orderBy: { number: "asc" },
+    where: { ...(access === "ALL" ? {} : { id: { in: access } }), OR: [{ closedAt: null }, ...(user.focusProgramId ? [{ id: user.focusProgramId }] : [])] }, orderBy: { number: "asc" },
     select: { code: true, number: true, name: true, closedAt: true },
   });
   return (

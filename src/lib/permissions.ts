@@ -75,7 +75,7 @@ export const canEditItem = (role: Role, area: Area, ownsItem: boolean) =>
 export const ownOnly = (role: Role, area: Area) => level(role, area) === "O";
 
 // ---------------------------------------------------------------- program scope
-type U = { orgRole: Role; memberships: { programId: string; role: Role }[]; focusProgramId?: string | null; globalAccess?: boolean };
+type U = { orgRole: Role; memberships: { programId: string; role: Role }[]; focusProgramId?: string | null; globalAccess?: boolean; closedProgramIds?: string[]; openProgramIds?: string[] };
 
 /** Global User (Manas 19 Dec, set by Admin): opens every program at their own org role's permission level, with no
  *  membership needed. It adds no rights: money still follows the role, and customer accounts can never be global. */
@@ -92,7 +92,18 @@ export function accessScope(u: U): string[] | "ALL" {
 export function programScope(u: U): string[] | "ALL" {
   const s = accessScope(u);
   const f = u.focusProgramId;
-  return f && (s === "ALL" || s.includes(f)) ? [f] : s;
+  if (f && (s === "ALL" || s.includes(f))) return [f];
+  return withoutClosed(s, u);
+}
+/**
+ * Closed programs (Manas 19 Dec) leave every list, picker and dashboard: they are reached only from the Closed
+ * section at the bottom of /programs, or by picking one in the switcher. requireUser() fills the two id lists.
+ */
+export function withoutClosed(s: string[] | "ALL", u: { closedProgramIds?: string[]; openProgramIds?: string[] }): string[] | "ALL" {
+  const closed = u.closedProgramIds;
+  if (!closed?.length) return s;
+  if (s === "ALL") return u.openProgramIds ?? "ALL";
+  return s.filter((id) => !closed.includes(id));
 }
 export function canOpenProgram(u: U, programId: string) {
   const s = accessScope(u);

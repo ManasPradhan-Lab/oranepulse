@@ -52,6 +52,14 @@ describe("program scope", () => {
     expect(programScope({ ...pm, focusProgramId: "C" })).toEqual(["A", "B"]);
     expect(programScope({ ...pm, focusProgramId: null })).toEqual(["A", "B"]);
   });
+  it("closed programs leave the lists unless picked in the switcher", () => {
+    const closed = { closedProgramIds: ["B"], openProgramIds: ["A", "C"] };
+    expect(programScope({ ...pm, ...closed })).toEqual(["A"]);
+    expect(programScope({ orgRole: "CEO", memberships: [], ...closed })).toEqual(["A", "C"]);
+    expect(programScope({ orgRole: "CEO", memberships: [], closedProgramIds: [], openProgramIds: ["A"] })).toBe("ALL");
+    expect(programScope({ ...pm, ...closed, focusProgramId: "B" })).toEqual(["B"]);
+    expect(canOpenProgram({ ...pm, ...closed }, "B")).toBe(true);
+  });
 });
 
 describe("granting access", () => {

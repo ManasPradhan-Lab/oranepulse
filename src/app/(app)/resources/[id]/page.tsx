@@ -237,12 +237,12 @@ export default async function ResourcePage({ params, searchParams }: { params: P
             </tbody>
           </table>
 
-          {myStaffProgs.some((p) => !r.allocations.some((a) => a.programId === p.id)) && (
+          {myStaffProgs.some((p) => !p.closedAt && !r.allocations.some((a) => a.programId === p.id)) && (
             <>
               <h3>Add to a Program</h3>
               {free > 0 ? (
                 <AddAllocationForm action={setAllocation} resourceId={r.id} free={free} projectRoles={projectRoles}
-                  programs={myStaffProgs.filter((p) => !r.allocations.some((a) => a.programId === p.id)).map((p) => ({
+                  programs={myStaffProgs.filter((p) => !p.closedAt && !r.allocations.some((a) => a.programId === p.id)).map((p) => ({
                     id: p.id, label: `${p.number} · ${p.code}`,
                     modules: p.streams.flatMap((s) => s.modules).map((m) => ({ id: m.id, label: m.name ? `${m.code} · ${m.name}` : m.code })),
                   }))} />
