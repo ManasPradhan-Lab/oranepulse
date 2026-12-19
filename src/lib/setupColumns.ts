@@ -10,12 +10,13 @@ export const SETUP_SHEET: Record<SetupKind, string> = { streams: "Streams", modu
 export const SETUP_COLUMNS: Record<SetupKind, SetupCol[]> = {
   streams: [
     { key: "name", label: "Stream", required: true, note: "Workstream name, e.g. SAP Stabilisation, Digital Apps.", width: 260, aliases: ["workstream", "stream name"] },
-    { key: "weight", label: "Weight %", kind: "number", note: "Optional. Share of the program, e.g. 40. Blank = split equally.", width: 90, aliases: ["weight"] },
+    { key: "weight", label: "Weight %", kind: "number", note: "Optional. Share of the program, e.g. 40, used for program progress. Blank = split equally.", width: 110, aliases: ["weight", "weightage", "weightage %", "weight % (optional)"] },
+    { key: "description", label: "Description", note: "Optional. What the stream covers.", width: 260, aliases: ["stream description", "notes"] },
   ],
   modules: [
     { key: "stream", label: "Stream", required: true, note: "Stream the module belongs to (as on the Streams sheet).", width: 200, aliases: ["workstream"] },
-    { key: "code", label: "Module Code", required: true, note: "Short code, e.g. MM, EWM, PS. Blank = taken from a name like \"Project System (PS)\".", width: 100, aliases: ["code"] },
     { key: "name", label: "Module Name", required: true, note: "Full name, e.g. Materials Management.", width: 230, aliases: ["module / app", "module", "module/app", "app", "name"] },
+    { key: "code", label: "Module Code", required: true, note: "Short code, e.g. MM, EWM, PS. Blank = taken from a name like \"Project System (PS)\".", width: 100, aliases: ["code"] },
     { key: "parent", label: "Parent Module Code", note: "Optional. For a sub-module: the code of the module it sits under (same stream).", width: 110, aliases: ["parent module", "parent"] },
     { key: "lead", label: "Module Lead", note: "Optional. Name or email of the lead (a Pulse user). \"A / B\" takes the first.", width: 180, aliases: ["module lead email", "lead", "lead email"] },
     { key: "weight", label: "Weight %", kind: "number", note: "Optional. Share of its stream, e.g. 164 scope items or 25%. Blank = split equally.", width: 90, aliases: ["weight", "weight (scope items)"] },

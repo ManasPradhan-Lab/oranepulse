@@ -15,6 +15,7 @@ import { saveProgramDetails } from "@/server/programs/actions";
 import { addMember, removeMember, setMemberRole, setModuleLeads, uploadSetupDocument } from "@/server/programs/setup";
 import { currentRows } from "@/server/programs/setupGrid";
 import { SetupGrid } from "@/components/SetupGrid";
+import { StructureView } from "@/components/StructureTree";
 import { setupRollup, type Stat } from "@/lib/setupRollup";
 import { addPaymentLine, createBillingPlan, removePaymentLine, saveFinancial } from "@/server/programs/financial";
 import { MasterSelect } from "@/components/masters/MasterSelect";
@@ -250,7 +251,7 @@ export default async function Setup({ params, searchParams }: { params: Promise<
       currentRows(p.id, kind),
       db.task.findMany({ where: { module: { stream: { programId: p.id } } }, select: { kind: true, plannedStart: true, plannedEnd: true, pctComplete: true, ownerId: true, ownerName: true, milestoneId: true, moduleId: true } }),
     ]);
-    const allMods = await db.module.findMany({ where: { stream: { programId: p.id } }, select: { id: true, streamId: true, parentId: true, weightPct: true, code: true } });
+    const allMods = await db.module.findMany({ where: { stream: { programId: p.id } }, select: { id: true, streamId: true, parentId: true, weightPct: true, code: true, name: true } });
     const asOf = p.reportDate ?? new Date();
     const R = setupRollup(streams.map((x) => ({ id: x.id, weightPct: x.weightPct })), allMods, milestones.map((m) => ({ id: m.id, code: m.code, streamId: m.streamId, moduleId: m.moduleId })), tasks, asOf, { green: p.ragGreen, amber: p.ragAmber });
     const pc = (x: number) => `${(x * 100).toFixed(1)}%`;
@@ -270,18 +271,29 @@ export default async function Setup({ params, searchParams }: { params: Promise<
     };
     let grid: React.ReactNode;
     if (kind === "streams") {
-      grid = <SetupGrid program={p.code} kind="streams" rows={rows} templateHref={tpl} lists={lists}
+      const subOf = (sid: string) => {
+        const out: { id: string; code: string; name: string; depth: number }[] = [];
+        const walk = (parent: string | null, depth: number) => allMods.filter((m) => m.streamId === sid && m.parentId === parent)
+          .sort((x, y) => x.code.localeCompare(y.code)).forEach((m) => { out.push({ id: m.id, code: m.code, name: m.name, depth }); walk(m.id, depth + 1); });
+        walk(null, 1);
+        return out;
+      };
+      grid = <SetupGrid key="streams" program={p.code} kind="streams" rows={rows} templateHref={tpl} lists={lists} sub={Object.fromEntries(streams.map((x) => [x.id, subOf(x.id)]))}
         statHeads={["Modules", "Activity Lines", "% Complete", "Expected %", "Variance", "RAG", "Contribution", "Team"]}
         stats={Object.fromEntries(streams.map((x) => { const st = R.streams.get(x.id)!; return [x.id, [String(st.modules), st.lines.toLocaleString(), ...progress(st), pc(st.contribution), String(st.people)]]; }))}
         totals={[String(allMods.length), R.program.lines.toLocaleString(), ...progress(R.program), pc(R.program.actual), String(R.program.people)]} />;
     } else if (kind === "modules") {
-      grid = <SetupGrid program={p.code} kind="modules" rows={rows} templateHref={tpl} lists={lists}
+      grid = <SetupGrid key="modules" program={p.code} kind="modules" rows={rows} templateHref={tpl} lists={lists}
         statHeads={["Activity Lines", "% Complete", "Expected %", "Variance", "RAG"]}
         stats={Object.fromEntries(allMods.map((m) => { const st = R.modules.get(m.id)!; return [m.id, [st.lines.toLocaleString(), ...progress(st)]]; }))} />;
     } else {
-      grid = <SetupGrid program={p.code} kind="milestones" rows={rows} templateHref={tpl} lists={lists}
+      grid = <SetupGrid key="milestones" program={p.code} kind="milestones" rows={rows} templateHref={tpl} lists={lists}
         statHeads={["Tasks", "% Complete", "Expected %", "Variance", "RAG"]}
         stats={Object.fromEntries(milestones.map((m) => { const st = R.milestones.get(m.id)!; return [m.id, [String(st.lines), ...progress(st)]]; }))} />;
+    }
+    if (kind !== "milestones") {
+      grid = <StructureView program={p.code} streams={streams.map((x) => ({ id: x.id, name: x.name, weightPct: x.weightPct }))}
+        modules={allMods.map((m) => ({ id: m.id, code: m.code, name: m.name, streamId: m.streamId, parentId: m.parentId }))}>{grid}</StructureView>;
     }
     const codes = [...new Set(milestones.map((m) => m.code))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     const msStreams = streams.filter((x) => milestones.some((m) => m.streamId === x.id));
@@ -457,7 +469,7 @@ export default async function Setup({ params, searchParams }: { params: Promise<
       ) : (
         <>
           <div className="setup-progress" aria-label={`Step ${idx + 1} of ${steps.length}`}><span style={{ width: `${((idx + 1) / steps.length) * 100}%` }} /></div>
-          <div className="setup">
+          <div className={`setup${cur === "streams" || cur === "modules" || cur === "milestones" ? " wide" : ""}`}>
             <ol className="setup-steps">
               {steps.map((s, i) => (
                 <li key={s.key} className={`${s.key === cur ? "on" : ""} ${s.done ? "done" : ""}`}>
