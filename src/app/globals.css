@@ -338,14 +338,15 @@ details.widget > summary { cursor: pointer; }
 .teamw { position: relative; }
 .teambtn { display: inline-flex; gap: 6px; align-items: center; }
 .teamon { background: var(--g); color: #fff; border-radius: 10px; font-size: 11px; font-weight: 700; padding: 0 6px; }
-.teampane { position: absolute; right: 0; top: 40px; width: 380px; max-height: 70vh; overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 3px; box-shadow: 0 8px 24px rgba(9,30,66,.25); z-index: 20; }
+.teampane { position: absolute; right: 0; top: 40px; width: 460px; max-width: calc(100vw - 24px); max-height: 70vh; overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 3px; box-shadow: 0 8px 24px rgba(9,30,66,.25); z-index: 20; }
 .teampane header { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-bottom: 1px solid var(--row); position: sticky; top: 0; background: var(--surface); }
 .teampane ul { list-style: none; margin: 0; padding: 4px 0; }
-.teampane li a { display: grid; grid-template-columns: 12px 1fr auto; gap: 8px; align-items: center; padding: 6px 12px; color: var(--text); }
-.teampane li a:hover { background: var(--sel); text-decoration: none; }
+.teampane li { display: grid; grid-template-columns: 12px 1fr auto; gap: 8px; align-items: center; padding: 6px 12px; color: var(--text); }
+.teampane li:hover { background: var(--sel); }
+.teampane .tname > a { color: var(--text); } .teampane .tname small a { color: var(--muted); white-space: nowrap; } .teampane .tname small a:hover { color: var(--link); }
 .teampane footer { border-top: 1px solid var(--row); padding: 8px 12px; font-size: 12px; }
 .pdot { width: 10px; height: 10px; border-radius: 50%; background: #dfe1e6; } .pdot.on { background: var(--g); box-shadow: 0 0 0 2px #e3fcef; }
-.tname { font-size: 13px; } .tname small { display: block; color: var(--muted); font-size: 11px; } .tname em { font-style: normal; color: var(--muted); font-size: 11px; }
+.tname { font-size: 13px; } .tname { min-width: 0; } .tname small { display: block; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; } .tname em { font-style: normal; color: var(--muted); font-size: 11px; }
 .tstat { font-size: 12px; white-space: nowrap; }
 
 /* ==== SHELL (core): foldable sidebar, status bar ==== */
