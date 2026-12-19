@@ -113,7 +113,7 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
         {may.customer ? "" : may.settings.hideInternalFolders ? " Folders marked Internal are hidden from customer users." : " Internal folders are visible to customers in this program (Settings)."}
       </p>
       <Flash e={sp.e} ok={sp.ok} />
-      <div className="split">
+      <div className="split xp-split">
         <section className="widget tree">
           {vaults.map((v) => (
             <div key={v}>
